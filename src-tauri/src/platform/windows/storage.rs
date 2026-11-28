@@ -80,3 +80,47 @@ pub fn reserved_name(name: &str) -> bool {
 pub fn invalid_name_char(c: char) -> bool {
     matches!(c, '<' | '>' | '"' | '|' | '?' | '*')
 }
+
+pub fn file_revision(path: &Path) -> Option<(u64, impl std::hash::Hash)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+    };
+    let file = open_options(0).read(true).open(path).ok()?;
+    let handle = file.as_raw_handle();
+    let mut id = BY_HANDLE_FILE_INFORMATION::default();
+    let mut basic = FILE_BASIC_INFO::default();
+    // Both outputs describe this open handle. ChangeTime also detects edits when
+    // another program restores LastWriteTime. Skip filesystems without this precision.
+    unsafe {
+        if GetFileInformationByHandle(handle, &mut id) == 0
+            || GetFileInformationByHandleEx(
+                handle,
+                FileBasicInfo,
+                (&raw mut basic).cast(),
+                size_of::<FILE_BASIC_INFO>() as u32,
+            ) == 0
+        {
+            return None;
+        }
+    }
+    if basic.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) != 0
+        || id.nFileIndexHigh == 0 && id.nFileIndexLow == 0
+        || basic.ChangeTime % 10_000_000 == 0
+    {
+        return None;
+    }
+    let len = (u64::from(id.nFileSizeHigh) << 32) | u64::from(id.nFileSizeLow);
+    Some((
+        len,
+        (
+            id.dwVolumeSerialNumber,
+            id.nFileIndexHigh,
+            id.nFileIndexLow,
+            basic.CreationTime,
+            basic.ChangeTime,
+            basic.LastWriteTime,
+        ),
+    ))
+}

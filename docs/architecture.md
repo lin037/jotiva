@@ -53,6 +53,8 @@ Jotiva 将**文档实体（文档 ID）**与**系统窗口句柄**彻底解耦�
 | `themes/` | 导入的 CSS 主题文件。 |
 | `filing.json` | Jev 归档开关、服务地址与模型名（API 密钥不落明文文件，仅存系统凭据库）。 |
 
+大资料库还会在 Tauri 的 `app_cache_dir()/note-records-v1/` 保存用于加快启动的便签快照。可以清理该目录，Jotiva 会从 `notes/<id>.json` 重建。
+
 ---
 
 ## 5. Jev 归档交互流程

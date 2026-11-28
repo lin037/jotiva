@@ -53,6 +53,8 @@ Application state lives under Tauri's `app_data_dir()` (`~/Library/Application S
 | `themes/` | Imported CSS theme files. |
 | `filing.json` | Jev filing toggle, service URL, and model name (API keys stay in the OS credential store). |
 
+For large libraries, Jotiva keeps copies of note snapshots under `app_cache_dir()/note-records-v1/` to speed up startup. Clearing this cache causes Jotiva to rebuild it from `notes/<id>.json`.
+
 ---
 
 ## 5. Jev Filing Protocol

@@ -1,3 +1,5 @@
+mod restore;
+
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs, io,
@@ -237,6 +239,7 @@ impl Entry {
 }
 
 pub struct Notes {
+    restore_cache: Option<PathBuf>,
     folder: PathBuf,
     sources_file: PathBuf,
     saved_sources: BTreeMap<NoteId, String>,
@@ -246,7 +249,7 @@ pub struct Notes {
     by_path: BTreeMap<PathBuf, NoteId>,
     recent: BTreeSet<(u64, NoteId)>,
     by_host: HashMap<HostId, BTreeSet<(u64, NoteId)>>,
-    by_origin: HashMap<NoteId, BTreeSet<NoteId>>,
+    by_origin: HashMap<NoteId, BTreeSet<(u64, NoteId)>>,
     next_id: NoteId,
 }
 
@@ -263,7 +266,12 @@ fn same_regular_file(left: &Path, right: &Path) -> io::Result<bool> {
 }
 
 impl Notes {
+    #[cfg(test)]
     pub fn load(folder: PathBuf) -> io::Result<Self> {
+        Self::load_cached(folder, None)
+    }
+
+    pub fn load_cached(folder: PathBuf, restore_cache: Option<PathBuf>) -> io::Result<Self> {
         fs::create_dir_all(&folder)?;
         if !fs::symlink_metadata(&folder)?.is_dir() {
             return Err(io::Error::other("便签存储目录已被替换"));
@@ -285,6 +293,7 @@ impl Notes {
             Err(error) => return Err(error),
         };
         let mut notes = Self {
+            restore_cache,
             folder,
             sources_file,
             saved_sources,
@@ -298,6 +307,7 @@ impl Notes {
             next_id,
         };
         let mut stages = Vec::new();
+        let mut records = Vec::new();
         for item in fs::read_dir(&notes.folder)? {
             let path = item?.path();
             let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
@@ -323,26 +333,17 @@ impl Notes {
                 continue;
             };
             notes.next_id = notes.next_id.max(next_id);
-            let record = fs::symlink_metadata(&path).and_then(|entry| {
-                if !entry.is_file() {
-                    return Err(io::Error::other("记录不是普通文件"));
-                }
-                Ok(serde_json::from_slice::<Note>(&fs::read(&path)?)?)
-            });
-            let mut note = match record {
-                Ok(note) if id == note.id && name == format!("{id}.json") => note,
-                _ => {
-                    // Reserve the id so a later capture cannot overwrite the damaged snapshot.
-                    eprintln!("无法读取便签记录 {}，已保留原文件", path.display());
-                    continue;
-                }
-            };
-            if note.version > 0 && note.disk_path().is_none() {
-                notes.publish_inbox(&mut note)?;
+            if name == format!("{id}.json") {
+                records.push((id, path));
+            } else {
+                eprintln!("无法读取便签记录 {}，已保留原文件", path.display());
             }
-            notes.next_id = notes.next_id.max(note.id.max(note.origin.unwrap_or(0)) + 1);
-            notes.insert(note, None);
         }
+        notes.restore_cache = notes
+            .restore_cache
+            .as_deref()
+            .and_then(|dir| restore::directory(dir, records.len()));
+        notes.restore_records(&records)?;
         // A crash after committing metadata may leave our staging hard link.
         for (id, stage) in stages {
             if let Some(path) = notes.records.get(&id).and_then(|e| e.note.disk_path())
@@ -372,6 +373,17 @@ impl Notes {
         Ok(notes)
     }
 
+    fn restore_records(&mut self, records: &[(NoteId, PathBuf)]) -> io::Result<()> {
+        for mut note in restore::read(records, self.restore_cache.as_deref()) {
+            if note.version > 0 && note.disk_path().is_none() {
+                self.publish_inbox(&mut note)?;
+            }
+            self.next_id = self.next_id.max(note.id.max(note.origin.unwrap_or(0)) + 1);
+            self.insert(note, None);
+        }
+        Ok(())
+    }
+
     fn insert(&mut self, note: Note, host: Option<HostId>) {
         let key = (note.updated, note.id);
         self.recent.insert(key);
@@ -381,16 +393,16 @@ impl Notes {
                 self.source_hosts.insert(host, origin);
             }
         }
-        let old_origin = self
+        let old_membership = self
             .records
             .get(&note.id)
-            .and_then(|entry| entry.note.origin);
-        if old_origin != note.origin {
-            if let Some(origin) = old_origin {
-                self.remove_origin_member(origin, note.id);
+            .and_then(|entry| entry.note.origin.map(|origin| (origin, entry.note.updated)));
+        if old_membership != note.origin.map(|origin| (origin, note.updated)) {
+            if let Some((origin, updated)) = old_membership {
+                self.remove_origin_member(origin, (updated, note.id));
             }
             if let Some(origin) = note.origin {
-                self.by_origin.entry(origin).or_default().insert(note.id);
+                self.by_origin.entry(origin).or_default().insert(key);
             }
         }
         let previous_path = self
@@ -404,6 +416,13 @@ impl Notes {
             if let Some(path) = note.disk_path() {
                 self.by_path.insert(path.to_owned(), note.id);
             }
+        }
+        if self
+            .records
+            .get(&note.id)
+            .is_some_and(|old| old.note.version != note.version)
+        {
+            restore::invalidate(self.restore_cache.as_deref(), note.id);
         }
         self.records.insert(note.id, Entry::new(note, host));
     }
@@ -450,9 +469,9 @@ impl Notes {
         self.source_hosts.get(&host).copied()
     }
 
-    fn remove_origin_member(&mut self, origin: NoteId, id: NoteId) {
+    fn remove_origin_member(&mut self, origin: NoteId, key: (u64, NoteId)) {
         if let Some(members) = self.by_origin.get_mut(&origin) {
-            members.remove(&id);
+            members.remove(&key);
             if members.is_empty() {
                 self.by_origin.remove(&origin);
             }
@@ -557,7 +576,7 @@ impl Notes {
             return false;
         }
         self.source_hosts.insert(host, origin);
-        for id in self.by_origin.get(&origin).into_iter().flatten() {
+        for (_, id) in self.by_origin.get(&origin).into_iter().flatten() {
             let entry = self.records.get_mut(id).expect("origin indexes its notes");
             entry.host = Some(host);
             entry.card.attached = true;
@@ -656,13 +675,14 @@ impl Notes {
         if let Some(host) = host {
             self.return_to_main(host);
         }
-        let ids: Vec<_> = self
+        let mut ids: Vec<_> = self
             .by_origin
             .get(&origin)
             .into_iter()
             .flatten()
-            .copied()
+            .map(|&(_, id)| id)
             .collect();
+        ids.sort_unstable();
         self.saved_sources.remove(&origin);
         self.bindings.remove(&origin);
         let mut written = write_json(&self.sources_file, &self.saved_sources)
@@ -844,6 +864,7 @@ impl Notes {
     }
 
     pub fn forget(&mut self, id: NoteId) {
+        restore::invalidate(self.restore_cache.as_deref(), id);
         let entry = &self.records[&id];
         if let Some(path) = entry.note.disk_path() {
             self.by_path.remove(path);
@@ -866,7 +887,7 @@ impl Notes {
         if let Some(entry) = self.records.remove(&id)
             && let Some(origin) = entry.note.origin
         {
-            self.remove_origin_member(origin, id);
+            self.remove_origin_member(origin, key);
         }
     }
 
@@ -875,6 +896,13 @@ impl Notes {
         let query = query.trim().to_lowercase();
         let keys = match scope {
             Some(Scope::Host { id }) => self.by_host.get(id),
+            Some(Scope::Source { key }) => match key.strip_prefix("window/") {
+                Some(id) => id
+                    .parse()
+                    .ok()
+                    .and_then(|origin| self.by_origin.get(&origin)),
+                None => Some(&self.recent),
+            },
             _ => Some(&self.recent),
         };
         let mut matches = keys
@@ -1576,13 +1604,36 @@ mod tests {
         let b = notes.new_note(Some(22), "会议".into());
         notes.save(a, 0, "A".into()).unwrap();
         notes.save(b, 0, "B".into()).unwrap();
+        let scope = Scope::Source { key: key.clone() };
+        let source_ids = |notes: &Notes| {
+            notes
+                .list("", 0, Some(&scope))
+                .items
+                .into_iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(source_ids(&notes), [b, a]);
+        notes.save(a, 1, "A updated".into()).unwrap();
+        // The same source index is rebuilt at startup, including timestamp ties.
+        let reopened = Notes::load(data.clone()).unwrap();
+        let expected: Vec<_> = notes
+            .list("", 0, None)
+            .items
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(source_ids(&notes), expected);
+        assert_eq!(source_ids(&reopened), expected);
         notes.detach(a).unwrap();
+        assert_eq!(source_ids(&notes), [b]);
         assert_eq!(notes.host(b), Some(22));
         assert!(notes.card(a).unwrap().source == "Jotiva");
         notes.close_source(&key).unwrap();
         let notes = Notes::load(data.clone()).unwrap();
         assert!(notes.sources().is_empty());
-        assert_eq!(notes.note(a).unwrap().markdown, "A");
+        assert!(source_ids(&notes).is_empty());
+        assert_eq!(notes.note(a).unwrap().markdown, "A updated");
         assert_eq!(notes.note(b).unwrap().markdown, "B");
         assert!(notes.pending_bindings().is_empty());
         fs::remove_dir_all(data).unwrap();
@@ -1672,6 +1723,7 @@ mod tests {
     fn many_bindings_keep_a_direct_host_index_and_search_page() {
         let folder = PathBuf::new();
         let mut notes = Notes {
+            restore_cache: None,
             folder,
             sources_file: PathBuf::new(),
             saved_sources: BTreeMap::new(),
@@ -1804,16 +1856,28 @@ mod tests {
         let mut notes = Notes::load(base.clone()).unwrap();
         let good = notes.new_note(None, "Jotiva".into());
         notes.save(good, 0, "完好的文件".into()).unwrap();
-        fs::write(base.join("20.json"), b"broken").unwrap();
+        // Cross several restore batches with valid records on both sides of a damaged one.
+        let mut fixture = notes.note(good).unwrap();
+        for id in 2..=300 {
+            fixture.id = id;
+            fixture.file = Some(base.join(format!("{id}.md")));
+            fixture.location = None;
+            write_json(&notes.metadata_path(id), &fixture).unwrap();
+        }
+        fs::write(base.join("180.json"), b"broken").unwrap();
+        fs::write(base.join("420.json"), b"broken").unwrap();
         let mut reopened = Notes::load(base.clone()).unwrap();
         assert_eq!(
             reopened.refresh_from_disk(good).unwrap().0.markdown,
             "完好的文件"
         );
         let new_id = reopened.new_note(None, "Jotiva".into());
-        assert!(new_id > 20);
+        assert!(new_id > 420);
+        assert_eq!(reopened.records.len(), 300);
+        assert!(reopened.note(180).is_none());
+        assert!(reopened.note(300).is_some());
         reopened.save(new_id, 0, "新文件".into()).unwrap();
-        assert_eq!(fs::read(base.join("20.json")).unwrap(), b"broken");
+        assert_eq!(fs::read(base.join("420.json")).unwrap(), b"broken");
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -1837,6 +1901,7 @@ mod tests {
     #[test]
     fn discarded_empty_draft_releases_its_host_entry() {
         let mut notes = Notes {
+            restore_cache: None,
             folder: PathBuf::new(),
             sources_file: PathBuf::new(),
             saved_sources: BTreeMap::new(),

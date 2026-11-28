@@ -909,7 +909,12 @@ fn main() {
         .setup(|app| {
             let data = storage::library_path(&app.path().app_data_dir()?)?;
             app.manage(storage::lock_library(&data)?);
-            app.manage(RwLock::new(Notes::load(data.join("notes"))?));
+            let cache = app
+                .path()
+                .app_cache_dir()
+                .ok()
+                .map(|dir| dir.join("note-records-v1"));
+            app.manage(RwLock::new(Notes::load_cached(data.join("notes"), cache)?));
             app.manage(Mutex::new(Settings::load(data.join("settings.json"))?));
             app.manage(Mutex::new(images::Images::load(data.join("images.json"))?));
             app.manage(Mutex::new(Filing::load(data.join("filing.json"))?));

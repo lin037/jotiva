@@ -1,5 +1,5 @@
 pub use crate::platform::unix_storage::{
-    TEMP_ROOTS, invalid_name_char, open_options, reserved_name,
+    TEMP_ROOTS, file_revision, invalid_name_char, open_options, reserved_name,
 };
 use std::{
     ffi::CString,
