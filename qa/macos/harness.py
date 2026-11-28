@@ -1,6 +1,7 @@
 """Build and drive isolated macOS QA applications."""
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -75,7 +76,12 @@ def build_test_app(work, identifier, samples, probe=HERE / "probe.js", query=Non
     subprocess.run([
         "cargo", "build", "--locked", "--target-dir", str(TARGET),
         "--features", "tauri/custom-protocol", *(["--release"] if release else []),
-    ], cwd=native, check=True)
+    ], cwd=native, check=True, env={
+        # Keep compiled dependencies across QA runs without retaining debug objects per probe.
+        "CARGO_PROFILE_DEV_DEBUG": "0",
+        "CARGO_PROFILE_DEV_INCREMENTAL": "false",
+        **os.environ,
+    })
     return TARGET / ("release" if release else "debug") / "Jotiva"
 
 
