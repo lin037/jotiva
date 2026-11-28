@@ -42,3 +42,42 @@ pub(crate) fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
     .join()
     .map_err(|_| "资源管理器调用中断".to_owned())?
 }
+
+pub(crate) fn clipboard_files() -> Result<Vec<std::path::PathBuf>, String> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::{
+        System::{
+            DataExchange::{
+                CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+            },
+            Ole::CF_HDROP,
+        },
+        UI::Shell::DragQueryFileW,
+    };
+    unsafe {
+        if IsClipboardFormatAvailable(CF_HDROP.into()) == 0 {
+            return Ok(vec![]);
+        }
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        let handle = GetClipboardData(CF_HDROP.into());
+        let result = if handle.is_null() {
+            Err(std::io::Error::last_os_error().to_string())
+        } else {
+            let count = DragQueryFileW(handle, u32::MAX, ptr::null_mut(), 0);
+            let mut paths = Vec::new();
+            for index in 0..count {
+                let len = DragQueryFileW(handle, index, ptr::null_mut(), 0);
+                let mut buf = vec![0; len as usize + 1];
+                let copied = DragQueryFileW(handle, index, buf.as_mut_ptr(), len + 1);
+                if copied > 0 {
+                    paths.push(std::ffi::OsString::from_wide(&buf[..copied as usize]).into());
+                }
+            }
+            Ok(paths)
+        };
+        CloseClipboard();
+        result
+    }
+}

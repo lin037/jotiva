@@ -26,3 +26,7 @@ pub(crate) use host::{pointer, screen_at, visible_screen, window_origin};
 pub(crate) fn prepare_caption(_: &tauri::WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
+
+pub(crate) fn clipboard_files() -> Result<Vec<std::path::PathBuf>, String> {
+    file_drop::pasteboard_paths(false)
+}

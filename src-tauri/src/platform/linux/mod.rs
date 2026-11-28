@@ -36,3 +36,12 @@ pub(crate) fn prepare_caption(window: &tauri::WebviewWindow) -> tauri::Result<()
         }
     })
 }
+
+pub(crate) fn clipboard_files() -> Result<Vec<std::path::PathBuf>, String> {
+    let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+    Ok(clipboard
+        .wait_for_uris()
+        .iter()
+        .filter_map(|uri| tauri::Url::parse(uri.as_str()).ok()?.to_file_path().ok())
+        .collect())
+}

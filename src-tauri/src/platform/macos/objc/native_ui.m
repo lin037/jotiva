@@ -171,8 +171,8 @@ void jot_configure_quick_titlebar(void *pointer, uint64_t note, void (*resized)(
 
 // WebKit's HTML drop supplies names but intentionally hides absolute paths.
 // Read the corresponding file URLs from this drag, leaving the general clipboard alone.
-char *jot_dropped_file_paths(void) {
-    NSPasteboard *board = [NSPasteboard pasteboardWithName:NSPasteboardNameDrag];
+char *jot_pasteboard_file_paths(bool dragging) {
+    NSPasteboard *board = dragging ? [NSPasteboard pasteboardWithName:NSPasteboardNameDrag] : NSPasteboard.generalPasteboard;
     NSArray<NSURL *> *files = [board readObjectsForClasses:@[NSURL.class]
         options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
     NSMutableArray<NSString *> *paths = [NSMutableArray array];

@@ -5,7 +5,7 @@ use std::{
     sync::{Mutex, RwLock},
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{
@@ -314,17 +314,123 @@ pub fn open_drop(app: &AppHandle, paths: Vec<PathBuf>) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = drop_paths(app, paths).await {
+        if let Err(e) = drop_documents(app, paths, None).await {
             folders::show_error(&e);
         }
     });
 }
 
-pub(crate) async fn drop_paths(app: AppHandle, paths: Vec<PathBuf>) -> Result<(), String> {
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ImportDestination {
+    Workspace { path: PathBuf },
+    Archive { folder: Option<folders::FolderId> },
+}
+
+impl ImportDestination {
+    fn directory(self, app: &AppHandle) -> Result<PathBuf, String> {
+        let directory = match self {
+            Self::Workspace { path } => app
+                .state::<Mutex<Workspace>>()
+                .lock()
+                .unwrap()
+                .resolve(&path)?,
+            Self::Archive { folder: Some(id) } => app
+                .state::<Mutex<folders::Folders>>()
+                .lock()
+                .unwrap()
+                .destination(id)?
+                .path
+                .clone(),
+            Self::Archive { folder: None } => app
+                .state::<RwLock<Notes>>()
+                .read()
+                .unwrap()
+                .inbox_directory(),
+        };
+        crate::storage::check_directory(&directory).map_err(|e| e.to_string())?;
+        Ok(directory)
+    }
+}
+
+fn import_document(source: &Path, directory: &Path) -> Result<PathBuf, String> {
+    if !source.is_file() || !is_document(source) {
+        return Err("请选择 Markdown 或文本文件".into());
+    }
+    let stem = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or("无效文件名")?;
+    let ext = source
+        .extension()
+        .and_then(|s| s.to_str())
+        .ok_or("无效扩展名")?;
+    let contents = fs::read_to_string(source).map_err(|e| format!("{}: {e}", source.display()))?;
+    crate::storage::numbered_path(directory, stem, ext, |target| {
+        crate::storage::create_markdown(target, &contents)
+    })
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn paste_documents(app: AppHandle, destination: ImportDestination) -> Result<(), String> {
+    let paths = windows::on_main_thread(crate::platform::clipboard_files).await?;
+    drop_documents(app, paths, Some(destination)).await
+}
+
+// Only a file list delivered by the native window may be claimed by its WebView.
+#[derive(Default)]
+pub struct NativeDrops(Mutex<std::collections::VecDeque<Vec<PathBuf>>>);
+
+impl NativeDrops {
+    pub fn received(&self, paths: Vec<PathBuf>) {
+        let mut pending = self.0.lock().unwrap();
+        if pending.len() == 16 {
+            pending.pop_front();
+        }
+        pending.push_back(paths);
+    }
+}
+
+#[tauri::command]
+pub async fn finish_document_drop(
+    window: tauri::WebviewWindow,
+    paths: Vec<PathBuf>,
+    destination: Option<ImportDestination>,
+) -> Result<(), String> {
+    if window.label() != windows::MAIN {
+        return Err("只有工作区可以接收此拖放".into());
+    }
+    let state = window.state::<NativeDrops>();
+    let paths = {
+        let mut pending = state.0.lock().unwrap();
+        let index = pending
+            .iter()
+            .position(|drop| drop == &paths)
+            .ok_or("拖放已结束")?;
+        pending.remove(index).unwrap()
+    };
+    drop_documents(window.app_handle().clone(), paths, destination).await
+}
+
+pub async fn drop_documents(
+    app: AppHandle,
+    paths: Vec<PathBuf>,
+    destination: Option<ImportDestination>,
+) -> Result<(), String> {
     let handle = app.clone();
-    let (ids, errors) = tauri::async_runtime::spawn_blocking(move || read_paths(&handle, paths))
-        .await
-        .map_err(|e| e.to_string())?;
+    let copying = destination.is_some();
+    let (ids, errors) = tauri::async_runtime::spawn_blocking(move || {
+        let directory = destination.map(|d| d.directory(&handle)).transpose()?;
+        let paths = paths.into_iter().filter(|p| is_document(p)).collect();
+        Ok::<_, String>(read_paths(&handle, paths, directory.as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if copying && !ids.is_empty() {
+        app.emit_to(windows::MAIN, "desktop:files-changed", ())
+            .map_err(|e| e.to_string())?;
+    }
     if !ids.is_empty() {
         let tabs = read_tab_titles(app.state::<RwLock<Notes>>(), ids);
         app.state::<DroppedTabs>().0.lock().unwrap().extend(tabs);
@@ -342,11 +448,29 @@ pub(crate) async fn drop_paths(app: AppHandle, paths: Vec<PathBuf>) -> Result<()
     }
 }
 
-fn read_paths(app: &AppHandle, paths: Vec<PathBuf>) -> (Vec<NoteId>, Vec<String>) {
+fn read_paths(
+    app: &AppHandle,
+    paths: Vec<PathBuf>,
+    directory: Option<&Path>,
+) -> (Vec<NoteId>, Vec<String>) {
     let mut selected = Vec::new();
     let mut unique = HashSet::new();
     let mut errors = Vec::new();
+    let mut seen = HashSet::new();
     for path in paths {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let path = match directory {
+            Some(dir) => match import_document(&path, dir) {
+                Ok(copy) => copy,
+                Err(e) => {
+                    errors.push(e);
+                    continue;
+                }
+            },
+            None => path,
+        };
         match app
             .state::<RwLock<Notes>>()
             .write()
@@ -365,7 +489,7 @@ fn read_paths(app: &AppHandle, paths: Vec<PathBuf>) -> (Vec<NoteId>, Vec<String>
 pub fn open_paths(app: &AppHandle, paths: Vec<PathBuf>) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (selected, errors) = read_paths(&app, paths);
+        let (selected, errors) = read_paths(&app, paths, None);
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
             if let Some((&first, others)) = selected.split_first() {
@@ -395,6 +519,31 @@ pub async fn menu_add(app: &AppHandle) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::platform::test_links::directory as symlink;
+
+    #[test]
+    fn folder_import_opens_the_copy_and_preserves_collisions() {
+        let base = std::env::temp_dir().join(format!("jot-import-{}", uuid::Uuid::new_v4()));
+        let directory = base.join("workspace");
+        fs::create_dir_all(&directory).unwrap();
+        let source = base.join("test.md");
+        fs::write(&source, "incoming").unwrap();
+        fs::write(directory.join("test.md"), "existing").unwrap();
+        let copy = import_document(&source, &directory).unwrap();
+        assert_eq!(copy, directory.join("test (2).md"));
+        let mut notes = Notes::load(base.join("notes")).unwrap();
+        let id = notes.open_file(&copy).unwrap();
+        assert_eq!(
+            notes.note(id).unwrap().file.unwrap(),
+            fs::canonicalize(&copy).unwrap()
+        );
+        fs::write(copy, "edited").unwrap();
+        assert_eq!(fs::read_to_string(&source).unwrap(), "incoming");
+        assert_eq!(
+            fs::read_to_string(directory.join("test.md")).unwrap(),
+            "existing"
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn discovers_unopened_files_across_overlapping_roots_and_shallow_archives() {
