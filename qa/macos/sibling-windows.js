@@ -5,8 +5,8 @@ const label = api.metadata.currentWindow.label;
 const run = (command, args = {}) => api.invoke(command, args);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const editor = () => document.querySelector("[data-jot-editor-ready] .cm-content[contenteditable=true]");
-async function wait(read, description) {
-  const end = Date.now() + 25000;
+async function wait(read, description, timeout = 25000) {
+  const end = Date.now() + timeout;
   do {
     const result = await read();
     if (result) return result;
@@ -26,13 +26,29 @@ async function type(text, id) {
 }
 async function checkRestart() {
   if (label !== "main") return;
+  async function frames(labels) {
+    return Promise.all(labels.map(async label => ({
+      origin: await run("plugin:window|outer_position", {label}),
+      size: await run("plugin:window|outer_size", {label}),
+    })));
+  }
   const previous = (await run("list_notes", {query:"#probe:pair", offset:0})).items[0];
   if (previous) {
     const marker = await run("read_note", {id:previous.id});
-    const { id, second } = JSON.parse(marker.markdown.split("\n")[1]);
+    const { id, second, geometry } = JSON.parse(marker.markdown.split("\n")[1]);
     await wait(async () => (await Promise.all([id, second].map(id => run("read_card", {id}))))
       .every(card => card.attached), "both attachments recovered");
     await record("bindings-restored", {});
+    const labels = ["quick", "quick-" + second];
+    await wait(async () => {
+      const open = await run("plugin:window|get_all_windows");
+      if (!labels.every(label => open.includes(label))) return false;
+      const actual = await frames(labels);
+      return actual.every(({origin,size}, i) =>
+        Math.abs(origin.x - geometry[i].origin.x) <= 2 && Math.abs(origin.y - geometry[i].origin.y) <= 2 &&
+        size.height === geometry[i].size.height);
+    }, "restored visible window positions and folded/expanded heights");
+    await record("layout-restored", {});
     return;
   }
   if (!await run("accessibility_trusted")) throw Error("The native restart probe needs macOS Accessibility access");
@@ -45,15 +61,144 @@ async function checkRestart() {
   await run("locate", {id});
   await wait(async () => (await run("quick_view")).id === id &&
     await run("plugin:window|is_visible", {label:"quick"}), "first note on the host");
+  const [expanded] = await frames(["quick"]);
+  await run("dismiss_quick");
+  const scale = await run("plugin:window|scale_factor", {label:"quick"});
+  await wait(async () => (await frames(["quick"]))[0].size.height / scale < 120, "folded first note");
+  const [folded] = await frames(["quick"]);
+  if (folded.size.width !== expanded.size.width || folded.origin.x !== expanded.origin.x ||
+      folded.origin.y !== expanded.origin.y) throw Error("The folded note moved or changed width");
   await run("locate", {id:second});
   await wait(async () => (await run("plugin:window|get_all_windows")).includes("quick-" + second) &&
     await run("plugin:window|is_visible", {label:"quick-" + second}), "second note on the host");
+  const [before] = await frames(["quick"]);
+  await record("move-folded", {x:before.origin.x/scale + before.size.width/scale/2, y:before.origin.y/scale + 15});
+  await wait(async () => Math.abs((await frames(["quick"]))[0].origin.x - before.origin.x) > 10, "user moved first folded note");
   const cards = await Promise.all([id, second].map(id => run("read_card", {id})));
-  await record("pair", {id, second, paths:cards.map(card => card.archivePath), source:cards[0].source});
+  const geometry = await frames(["quick", "quick-" + second]);
+  if (geometry[0].size.height >= geometry[1].size.height) throw Error("Fixture needs one folded and one expanded note");
+  await record("pair", {id, second, geometry, paths:cards.map(card => card.archivePath), source:cards[0].source});
   await run("quit");
 }
 
+async function checkDock() {
+  const snapshot = async label => ({
+    size: await run("plugin:window|outer_size", {label}),
+    at: await run("plugin:window|outer_position", {label}),
+  });
+  const windows = () => run("plugin:window|get_all_windows");
+  const visible = async label => (await windows()).includes(label) && await run("plugin:window|is_visible", {label});
+  if (label === "main") {
+    await record("main-ready", {});
+    const host = await wait(async () => (await run("source_choices"))?.find(row => row.title === "Fixture A"), "fixture");
+    const source = await run("register_source", {choice:host.choice});
+    const first = await run("create_from_text", {text:"dock-first", source});
+    await run("locate", {id:first});
+    const marker = await wait(async () => (await run("list_notes", {query:"#probe:restore-dock", offset:0})).items[0], "dock ready to restore");
+    const detail = JSON.parse((await run("read_note", {id:marker.id})).markdown.split("\n")[1]);
+    const firstWindow = "quick-" + first, secondWindow = "quick-" + detail.second;
+    await wait(async () => await visible(firstWindow) && await visible(secondWindow) &&
+      (await run("quick_view")).docked !== true, "restored group");
+    if (JSON.stringify(await snapshot(firstWindow)) !== JSON.stringify(detail.folded)) throw Error("layout lost on restore");
+    if ((await snapshot(secondWindow)).size.height !== detail.folded.size.height) throw Error("second note retained preview height");
+    await record("dock-restored", detail);
+    await wait(async () => (await run("read_card", {id:first})).source.endsWith("Fixture B"), "changed host in folded picker");
+    await record("change-to-b", {});
+    await wait(async () => await visible(firstWindow) && !await visible(secondWindow), "folded note followed B");
+    if ((await snapshot(firstWindow)).size.height !== detail.folded.size.height) throw Error("new host expanded the note");
+    await record("dock-verified", detail);
+    return;
+  }
+  if (label.startsWith("attach-")) {
+    const marker = async kind => (await run("list_notes", {query:"#probe:"+kind,offset:0})).items.length > 0;
+    const changedHost = label.includes("-quick-");
+    const attempt = await marker("picker-finished-1") ? 2 : 1;
+    const option = await wait(() => [...document.querySelectorAll(".window-picker-option")].find(row =>
+      row.firstElementChild.textContent === (changedHost ? "Fixture B" : "Fixture A")), "fixture in independent picker");
+    if (changedHost) { option.click(); return; }
+    await wait(() => marker("picker-measured-"+attempt), "owner measured picker");
+    if (attempt === 1) {
+      document.querySelector(".window-picker .sheet-actions button:last-child").click();
+    } else option.click();
+    return;
+  }
+  if (label.startsWith("quick-")) {
+    const marker = await wait(async () => (await run("list_notes", {query:"#probe:dock-restored", offset:0})).items[0], "dock restored");
+    const detail = JSON.parse((await run("read_note", {id:marker.id})).markdown.split("\n")[1]);
+    if (label === "quick-" + detail.id) {
+      const attach = await wait(() => document.querySelector('.quick-folded button[aria-label="拖动挂载或点选窗口"]'), "folded on first host");
+      attach.click();
+    }
+    return;
+  }
+  if (label !== "quick") return;
+  const control = name => document.querySelector('button[aria-label="' + name + '"]');
+  await wait(() => editor() && !document.querySelector(".quick-edit-pane").hidden, "first note");
+  const {id} = await run("quick_view");
+  control("折叠便签").click();
+  await wait(() => innerHeight < 120 && control("展开便签"), "fold");
+  const beforeDrag = await snapshot(label);
+  const scale = await run("plugin:window|scale_factor", {label});
+  const title = document.querySelector(".quick-summary-title");
+  const box = title.getBoundingClientRect();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  if (document.elementFromPoint(x, y) !== title) throw Error("folded title obscured");
+  const at = await run("plugin:window|inner_position", {label});
+  await record("move-title", {x:at.x / scale + x, y:at.y / scale + y});
+  await wait(async () => Math.abs((await snapshot(label)).at.x - beforeDrag.at.x) > 20, "physical drag on folded filename");
+  let lastX = beforeDrag.at.x, lastChange = performance.now();
+  await wait(async () => {
+    const {at} = await snapshot(label);
+    if (at.x !== lastX) { lastX = at.x; lastChange = performance.now(); }
+    return !title.matches(":active") && performance.now() - lastChange > 180;
+  }, "user released the title and the native window settled");
+  const folded = await snapshot(label);
+  if (document.querySelector(".quick-summary-excerpt").textContent !== "dock-first") throw Error("single line preview missing");
+  for (const attempt of [1, 2]) {
+    control("拖动挂载或点选窗口").click();
+    const picker = "attach-" + id + "-quick";
+    await wait(() => visible(picker), "picker opened " + attempt);
+    const frame = await snapshot(picker);
+    await record("picker-measured-"+attempt, frame);
+    if (frame.size.height <= folded.size.height || frame.size.width <= folded.size.width) throw Error("picker inherited note dimensions");
+    await wait(async () => !(await windows()).includes(picker), "picker closed " + attempt);
+    await record("picker-finished-"+attempt, frame);
+    const actual = await snapshot(label);
+    if ((await run("quick_view")).kind !== "summary" || !await visible(label) ||
+      JSON.stringify(actual) !== JSON.stringify(folded)) throw Error("picker changed folded window: "+JSON.stringify({actual,folded}));
+  }
+  const rail = () => document.querySelector(".note-rail");
+  const restore = () => control("还原便签布局").click();
+  await run("shortcut", {action:"dock"});
+  await wait(() => rail()?.children.length === 1, "one-note rail");
+  rail().firstChild.click();
+  const firstWindow = "quick-" + id;
+  await wait(() => visible(firstWindow), "single note opened");
+  if (!rail() || !await visible(label)) throw Error("single selection removed rail");
+  const firstFrame = await snapshot(firstWindow), railFrame = await snapshot(label);
+  if (firstFrame.at.x < railFrame.at.x + railFrame.size.width && firstFrame.at.x + firstFrame.size.width > railFrame.at.x &&
+      firstFrame.at.y < railFrame.at.y + railFrame.size.height && firstFrame.at.y + firstFrame.size.height > railFrame.at.y) throw Error("editor obscures rail");
+  rail().firstChild.click();
+  await wait(async () => !await visible(firstWindow), "second click retracts the single note", 4000);
+  if (!await visible(label) || rail()?.children.length !== 1) throw Error("retracting the note removed its dock row");
+  const otherHost = (await run("source_choices")).find(row => row.title === "Fixture A");
+  const second = await run("create_from_text", {text:"dock-second", choice:otherHost.choice});
+  await wait(() => rail()?.children.length === 2, "two-note rail");
+  rail().querySelector('[data-note="' + id + '"]').click();
+  await wait(() => visible(firstWindow), "first open from two");
+  rail().querySelector('[data-note="' + second + '"]').click();
+  const secondWindow = "quick-" + second;
+  await wait(async () => await visible(secondWindow) && !await visible(firstWindow), "only second open");
+  if (!await visible(label)) throw Error("second selection removed rail");
+  rail().querySelector('[data-note="' + second + '"]').click();
+  await wait(async () => !await visible(secondWindow) && !await visible(firstWindow), "second click retracts only the selected note", 4000);
+  if (!await visible(label) || rail()?.children.length !== 2) throw Error("retracting the note restored the group");
+  await record("restore-dock", {id, second, folded, rail:railFrame, selected:firstFrame});
+  restore();
+}
+
 async function check() {
+  if (options.has("dock")) return checkDock();
   if (options.has("restart")) return checkRestart();
   if (label === "main") {
     await wait(() => document.querySelector(".jot-workspace"), "main ready");

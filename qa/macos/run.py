@@ -152,8 +152,18 @@ def exercise(work, application, data, quick_key, smoke):
         subprocess.run([work / "file-drag", str(destination["x"]), str(destination["y"]), *dragged], check=True, timeout=8)
         wait("close-active-tab")
         subprocess.run([work / "fixture", "close-tab", str(app.pid)], check=True, timeout=5)
+        for start, end, action in [(-1, 0, "next-tab"), (0, 1, "next-tab"),
+                                   (1, 0, "previous-tab"), (0, -1, "previous-tab")]:
+            wait(f"cycle-from-{start}-to-{end}")
+            subprocess.run([work / "fixture", action, str(app.pid)], check=True, timeout=5)
+        folder_target = wait("receive-folder-copy")
+        source = work / "外部文件副本.md"
+        source.write_text("external source")
+        subprocess.run([work / "file-drag", str(folder_target["x"]), str(folder_target["y"]), str(source)], check=True, timeout=8)
         initial = wait("ready", timeout=28)
+        assert (workspace / source.name).read_text() == source.read_text()
         opened_paths = {doc["file"] for entry in note_files() if (doc := json.loads(entry.read_bytes())).get("file")}
+        assert str((workspace / source.name).resolve()) in opened_paths and str(source.resolve()) not in opened_paths
         for file in dragged:
             assert str(file.resolve()) in opened_paths and file.read_text() == "native file drag " + file.name
         assert not removed.exists()
@@ -163,7 +173,8 @@ def exercise(work, application, data, quick_key, smoke):
         assert initial["trusted"], "Allow the test application to observe its fixture windows"
         assert initial["shortcutError"] is None, initial["shortcutError"]
         binding = "Control+Shift+KeyU" if quick_key == "u" else "Control+Shift+Space"
-        assert initial["preferences"] == {"quick": binding, "search": None, "dock": None, "local": {}}
+        assert initial["preferences"] == {"quick": binding, "search": None, "dock": None,
+                                          "standalone": None if quick_key == "u" else "Alt+Shift+Space", "focusNote": None, "local": {}}
         other_app = subprocess.Popen([work / "host-focus", "host"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         assert select.select([other_app.stdout], [], [], 5)[0] and other_app.stdout.readline().strip() == "ready"
         other_app.stdin.write("I\n")
@@ -198,7 +209,7 @@ def exercise(work, application, data, quick_key, smoke):
             from_tray = capture_time(host)
             assert from_tray[1] != recreated[1]
             timings.update(warm=distribution(warm), recreated_with_summary_ms=recreated[0], tray_without_window_ms=from_tray[0])
-        assert send("click-note", True).startswith("clicked ")
+        assert send(f"click-note {expand[0]} {expand[1]}", True).startswith("clicked ")
         drag = wait("drag-screen", timeout=15)
         assert send(f"expose {drag['target']}", True) == "exposed"
         time.sleep(.25)
@@ -340,7 +351,7 @@ def exercise(work, application, data, quick_key, smoke):
                 process.wait(timeout=5)
 
 
-def build_test_app(work, identifier, samples, probe="probe.js", query=None, observer=None, data=None, native_probe=None):
+def build_test_app(work, identifier, samples, probe="probe.js", query=None, observer=None, data=None, native_probe=None, pasteboard=None):
     dist = work / "dist"
     subprocess.run(["pnpm", "build", "--outDir", str(dist)], cwd=PROJECT, check=True)
     shutil.copyfile(HERE / probe, dist / "probe.js")
@@ -352,6 +363,13 @@ def build_test_app(work, identifier, samples, probe="probe.js", query=None, obse
 
     native = work / "src-tauri"
     shutil.copytree(PROJECT / "src-tauri", native, ignore=shutil.ignore_patterns("target", "gen"))
+    if pasteboard:
+        # Use a separate system pasteboard so the test never takes ownership of the user's clipboard.
+        ui = native / "src/platform/macos/objc/native_ui.m"
+        original = ui.read_text()
+        selector = ": NSPasteboard.generalPasteboard;"
+        assert original.count(selector) == 1
+        ui.write_text(original.replace(selector, f': [NSPasteboard pasteboardWithName:@"{pasteboard}"];'))
     catalog = work / "src/desktop"
     catalog.mkdir(parents=True)
     for source in (PROJECT / "src/desktop").glob("shortcut-*.json"):
@@ -380,7 +398,7 @@ def build_test_app(work, identifier, samples, probe="probe.js", query=None, obse
     if data is not None:
         config["app"]["appDirectoriesOverride"] = str(data.resolve())
     config["app"]["security"]["capabilities"] = [
-        "default", "document",
+        "default", "document", "picker",
         {
             "identifier": "qa-window-size",
             "windows": ["main"],
@@ -436,7 +454,7 @@ def main():
         try:
             if options.quick_key == "u":
                 data.mkdir()
-                (data / "settings.json").write_text(json.dumps({"quick": "Control+Shift+KeyU", "search": None, "dock": None}))
+                (data / "settings.json").write_text(json.dumps({"quick": "Control+Shift+KeyU", "search": None, "dock": None, "standalone": None}))
             result = exercise(work, application, data, options.quick_key, options.smoke)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         finally:

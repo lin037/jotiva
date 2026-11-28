@@ -16,7 +16,7 @@ const dist = path.join(work, "dist");
 const data = path.join(work, "profile");
 // The installed copy can legitimately own the default global shortcut.
 mkdirSync(data, {recursive: true});
-writeFileSync(path.join(data, "settings.json"), JSON.stringify({quick:"Control+Shift+F9", search:null, dock:null}));
+writeFileSync(path.join(data, "settings.json"), JSON.stringify({quick:"Control+Shift+F9", standalone:null, search:null, dock:null}));
 writeFileSync(path.join(data, "appearance.json"), JSON.stringify({language:"en"}));
 const library = path.join(work, "library");
 mkdirSync(library);

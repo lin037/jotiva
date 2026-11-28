@@ -313,6 +313,22 @@ def check_tabs_and_edges(page):
         assert max(abs(delta) for delta in offsets) <= 1, (end, offsets)
     scroll = page.locator(".cm-scroller")
     scroll.hover()
+    # Follow the rendered row at the center as well as the numerical scroll offset.
+    scroll.evaluate("e => { e.scrollTop = e.scrollHeight / 2 }")
+    page.wait_for_timeout(350)
+    page.mouse.wheel(0, 480)
+    page.wait_for_timeout(350)
+    samples = page.evaluate("""async () => {
+      const viewport = document.querySelector('.cm-scroller').getBoundingClientRect();
+      const result = [];
+      for (let frame = 0; frame < 16; ++frame) {
+        await new Promise(requestAnimationFrame);
+        const line = document.elementFromPoint(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2)?.closest('.cm-line');
+        if (line) result.push([line.textContent, line.getBoundingClientRect().top]);
+      }
+      return result;
+    }""")
+    assert len(samples) == 16 and all(row == samples[0][0] and abs(y - samples[0][1]) <= 1 for row, y in samples), samples
     # WebKitGTK caps the distance delivered by one wheel event. Use real wheel
     # input until the same bottom-edge assertion holds on either WebKit port.
     for _ in range(80):
@@ -331,7 +347,7 @@ def check_tabs_and_edges(page):
     page.wait_for_timeout(180)
     selection = page.evaluate("getSelection().toString()")
     assert selection
-    page.keyboard.press("Control+Tab")
+    page.keyboard.press("Control+Shift+Tab")
     page.wait_for_function("document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 1'")
     page.keyboard.press("Control+Tab")
     page.wait_for_function("menu.mode === 'source' && document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 30'")
@@ -352,6 +368,12 @@ def check_tabs_and_edges(page):
     page.evaluate("notify('desktop:editor-action','close-tab')")
     page.wait_for_function("document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 31'")
     assert not page.evaluate("!!window.wasClosed")
+    # Tabs 31 and 49 are now the first and last visible labels.
+    for key, expected in [("Control+Tab", 33), ("Control+Tab", 34),
+                          ("Control+Shift+Tab", 33), ("Control+Shift+Tab", 31),
+                          ("Control+Shift+Tab", 49), ("Control+Tab", 31)]:
+        page.keyboard.press(key)
+        page.wait_for_function("id => document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 '+id", arg=expected)
     page.reload()
     page.wait_for_function("window.menu?.exists")
     # A single tab leaves the equivalent unconsumed for the system Close Window command.
@@ -365,7 +387,7 @@ def check_tabs_and_edges(page):
     page.wait_for_function("window.multipleTabs && document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 31'")
     page.evaluate("notify('tauri://close-requested')")
     page.wait_for_function("window.wasClosed")
-    print("20 dropped files used one editor and one worker. Ctrl+Tab restored the previous document, mode, selection and scroll. Four rapid boundary jumps stayed within one pixel.", flush=True)
+    print("20 dropped files used one editor and one worker. Ctrl+Tab and Ctrl+Shift+Tab cycled in display order across both ends and restored mode, selection and scroll. Four rapid boundary jumps stayed within one pixel.", flush=True)
 
 
 def check_tab_history(page):
@@ -480,9 +502,16 @@ def check_quick_resume(page):
     peer.wait_for_function("window.menu?.exists")
     page.bring_to_front()
     before = page.evaluate("workerMetrics.created")
-    page.evaluate("window.originalInput = document.querySelector('.cm-content')")
+    page.evaluate("""() => {
+      window.originalInput = document.querySelector('.cm-content');
+      window.originalTitlebar = document.querySelector('.quick-titlebar');
+      window.originalPin = document.querySelector('[data-pin]');
+    }""")
     insert(page, "-quick", "end")
     show("summary", **folded)
+    assert page.evaluate("""originalTitlebar === document.querySelector('.quick-folded-bar')
+      && originalPin === originalTitlebar.querySelector('[data-pin]')
+      && originalInput.isConnected && !originalInput.checkVisibility()"""), "folding should only hide the editor body"
     assert records[2]["markdown"] == "base text-quick"
     visible(peer, "base text-quick")
     show("edit", **current)
@@ -501,7 +530,10 @@ def check_quick_resume(page):
     assert page.evaluate("workerMetrics.created") == before
     insert(page, "-parked", "end")
     show("summary", **folded)
-    # A superseded presentation must not cancel the parked editor's idle deadline.
+    # Leave the note folded beyond the previous eviction deadline.
+    page.wait_for_timeout(16000)
+    assert page.evaluate("originalInput.isConnected && workerMetrics.live === 1"), "folded note lost its live editor"
+    # Only the latest presentation should be acknowledged.
     page.evaluate("views => views.forEach(view => notify('desktop:quick-view', view))", [
         {"kind": "edit", "epoch": epoch + 1, **current},
         {"kind": "search", "epoch": epoch + 2, "tiled": False, "host": None},
@@ -510,9 +542,9 @@ def check_quick_resume(page):
     page.wait_for_function("document.querySelector('#app').dataset.mode === 'search'")
     page.wait_for_function("epoch => presentedFrames.at(-1)?.epoch === epoch", arg=epoch)
     assert page.evaluate("epoch => !presentedFrames.some(frame => frame.epoch === epoch)", epoch-1)
-    page.wait_for_function("workerMetrics.live === 0", timeout=21000)
     show("edit", **current)
-    assert page.evaluate("workerMetrics.created") == before + 1
+    assert page.evaluate("workerMetrics.created") == before
+    assert page.evaluate("originalTitlebar === document.querySelector('.quick-titlebar') && document.activeElement === originalInput")
     visible(page, "external edit-parked")
     command(page, "history.undo")
     visible(page, "external edit")
@@ -575,7 +607,7 @@ def check_quick_resume(page):
         assert page.evaluate("presentedFrames.at(-1).mode === 'edit' && presentedFrames.at(-1).editable")
         assert not source.is_visible()
     assert page.evaluate("workerMetrics.peak") == 1
-    print("Quick resume retained input and undo. An idle Worker was released, then rebuilt with working Undo and Redo. Reload restored the bookmark. Only ready, current frames were acknowledged.", flush=True)
+    print("Quick resume retained input and undo. The same editor and Worker survived 16 seconds folded with working Undo and Redo. Reload restored the bookmark. Only ready, current frames were acknowledged.", flush=True)
 
 
 def check_document_sync(context, url):
@@ -773,7 +805,7 @@ def main():
         "sync": ("main", "Multi-window revision sync, conflicts, document actions and tabs"),
         "preview": ("main", "Preview tab replacement, pinning and opt-out"),
         "history": ("main", "Tab undo/redo and history reset after an external edit"),
-        "resume": ("quick", "Quick note resume, Worker reclamation and stale frames"),
+        "resume": ("quick", "Quick note resume, folded editor retention and stale frames"),
         "capacity": ("main", "Many tabs and scroll stability in a long document"),
         "filing": ("main", "Filing triggers and manual retry with mocked IPC"),
         "caret": ("main", "Native caret pixels after typing a Markdown heading"),

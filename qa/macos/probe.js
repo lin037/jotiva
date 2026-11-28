@@ -100,7 +100,7 @@ async function verifyOutline() {
     throw new Error("Long outline lost its themed scrollbar");
   }
   const sidebar = document.getElementById("workspace-library");
-  const divider = sidebar.querySelector('[role="separator"]');
+  const divider = sidebar.querySelector('[role="separator"][aria-orientation="vertical"]');
   const original = sidebar.offsetWidth;
   // Synthetic PointerEvents have no native pointer to capture in WKWebView.
   divider.setPointerCapture = () => {};
@@ -359,13 +359,7 @@ async function verifyReattach(id) {
   document.querySelector('button[aria-controls="document-windows"]').click();
   const button = await waitFor(() => document.querySelector('#document-windows:popover-open button[aria-label="更换宿主窗口"]'));
   button.click();
-  const dialog = await waitFor(() => document.querySelector('dialog[aria-labelledby="window-picker-heading"][open]'));
-  const search = dialog.querySelector('[role="combobox"]');
-  search.value = "Fixture " + target;
-  search.dispatchEvent(new Event("input", { bubbles: true }));
-  await waitFor(() => dialog.querySelector('[role="option"][aria-selected="true"]')?.firstElementChild.textContent === search.value);
-  press(search, "Enter", "Enter");
-  await waitFor(() => !dialog.open, "attachment dialog submitted");
+  await waitFor(async () => (await run("read_note", { id })).source.endsWith("Fixture " + target), "attachment picker submitted");
   const attached = await run("read_note", { id });
   if (!attached.source.endsWith("Fixture " + target) || attached.markdown !== note.markdown || attached.version !== note.version) {
     throw new Error("Reattaching changed the note or left it on the old window");
@@ -374,6 +368,19 @@ async function verifyReattach(id) {
   for (const card of items) if (card.attached) await run("detach_note", { id: card.id });
   await record("reattached", { id, target, fileAndTextDropped: true, nativeDrag: true });
   await run("locate", { id });
+}
+
+if (label.startsWith("attach-")) {
+  try {
+    const id = Number(label.split("-")[1]);
+    const note = await run("read_note", {id});
+    const target = note.source.endsWith("Fixture A") ? "Fixture B" : "Fixture A";
+    const search = await waitFor(() => document.querySelector('.window-picker[open] [role=combobox]'));
+    search.value = target;
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await waitFor(() => document.querySelector('.window-picker [aria-selected=true]')?.firstElementChild.textContent === target);
+    press(search, "Enter", "Enter");
+  } catch (error) { await record("error", { label, error:String(error) }); }
 }
 
 if (label.startsWith("document-")) {
@@ -541,7 +548,40 @@ async function verifyStorage() {
   await record("storage-saved", {external: external.id, copy, original, missing});
 }
 
-if (label === "main" && new URL(import.meta.url).searchParams.has("storage")) {
+async function verifyFolderImport() {
+  const [root] = await run("workspace_roots");
+  const position = await run("plugin:window|inner_position", {label});
+  const scale = await run("plugin:window|scale_factor", {label});
+  const openFolder = async selector => {
+    const row = await waitFor(() => document.querySelector(selector), selector);
+    if (row.getAttribute("aria-expanded") === "false") row.click();
+    return document.querySelector(selector);
+  };
+  const workspace = await waitFor(() => document.querySelector(".library-tabs button"));
+  if (workspace.getAttribute("aria-pressed") !== "true") workspace.click();
+  await openFolder('[data-directory][data-root]');
+  for (const [name, selector] of [["nested", '[data-directory$="/nested"]'], ["archive", '[data-archive-folder="1"]']]) {
+    if (name === "archive") document.querySelectorAll(".library-tabs button")[1].click();
+    const folder = await openFolder(selector);
+    const empty = await waitFor(() => folder.closest("section").querySelector("p"));
+    empty.scrollIntoView({block:"nearest"});
+    const bounds = empty.getBoundingClientRect();
+    await record("drop-" + name, {x:position.x / scale + bounds.x + bounds.width / 2,
+      y:position.y / scale + bounds.y + bounds.height / 2});
+    const opened = filename => document.querySelector(".workspace-location")?.dataset.fileMenuPath === root + "/" + name + "/" + filename;
+    await waitFor(() => opened("外部文件.md"), "the dropped copy in " + name);
+    document.querySelector(selector).click();
+    await waitFor(() => document.activeElement?.matches(selector), "selected folder for paste");
+    await record("paste-" + name, {});
+    await waitFor(() => opened("外部文件 (2).md"), "the pasted copy in " + name);
+    await waitFor(() => focusedEditor()?.textContent.includes("copied contents"), "copied document body");
+  }
+  await record("imports-complete", {});
+}
+
+if (label === "main" && new URL(import.meta.url).searchParams.has("folder-import")) {
+  try { await verifyFolderImport(); } catch (error) { await record("error", {error:String(error)}); }
+} else if (label === "main" && new URL(import.meta.url).searchParams.has("storage")) {
   try { await verifyStorage(); } catch (error) { await record("error", {error:String(error)}); }
 } else if (label === "main") {
   try {
@@ -571,6 +611,20 @@ if (label === "main" && new URL(import.meta.url).searchParams.has("storage")) {
       await record("close-active-tab", {});
       await waitFor(() => !droppedTab.isConnected && previousTab.getAttribute("aria-selected") === "true" &&
         document.querySelectorAll('[role=tab]').length === beforeClose - 1, "native Cmd+W closed only the active tab and restored the previous document");
+      const tabs = [...document.querySelectorAll('.document-tab-name')];
+      if (tabs.length < 3) throw Error("Tab cycle requires at least three tabs");
+      tabs.at(-1).click();
+      for (const [index, next] of [[-1, 0], [0, 1], [1, 0], [0, -1]]) {
+        await waitFor(() => tabs.at(index).getAttribute("aria-selected") === "true", "starting tab");
+        await record("cycle-from-" + index + "-to-" + next, {});
+        await waitFor(() => tabs.at(next).getAttribute("aria-selected") === "true", "native tab cycle");
+      }
+      await workspaceFileRow();
+      const folder = document.querySelector(".workspace-files [data-directory][data-root]");
+      folder.scrollIntoView({block:"nearest"});
+      const rect = folder.getBoundingClientRect();
+      await record("receive-folder-copy", { x:position.x / scale + rect.x + rect.width / 2, y:position.y / scale + rect.y + rect.height / 2 });
+      await waitFor(() => [...document.querySelectorAll(".document-tab-name")].some(tab => tab.textContent.includes("外部文件副本")), "copied external file opened as a tab");
       const settings = await run("read_settings");
       document.querySelector('button[aria-label="设置"]').click();
       await waitFor(async () => (await run("list_notes", { query: "#probe:settings-opened", offset: 0 })).items.length);
@@ -711,9 +765,32 @@ if (label === "quick") {
         });
         await verifyNewlineOrigin();
       }
-      await run("dismiss_quick");
-      const expand = await waitFor(() => shell.dataset.mode === "summary" &&
-        document.querySelector('button[aria-label="展开便签"]')?.getBoundingClientRect(), "folded note ready to reopen");
+      const header = document.querySelector(".quick-note .quick-titlebar");
+      const input = focusedEditor();
+      const expanded = { width:innerWidth, height:innerHeight, at:await run("plugin:window|inner_position", {label}) };
+      async function assertAnchor() {
+        const at = await run("plugin:window|inner_position", {label});
+        if (innerWidth !== expanded.width || at.x !== expanded.at.x || at.y !== expanded.at.y) {
+          throw Error("Folding or expanding moved or changed the native panel width: " +
+            JSON.stringify({expanded, actual:{width:innerWidth, at}}));
+        }
+        if (document.querySelector(".quick-note .quick-titlebar") !== header) throw Error("Fold replaced the titlebar");
+      }
+      async function fold() {
+        await run("dismiss_quick");
+        await waitFor(() => innerHeight < expanded.height / 2, "native panel folded vertically");
+        await assertAnchor();
+        return await waitFor(() => shell.dataset.mode === "summary" &&
+          document.querySelector('button[aria-label="展开便签"]'), "folded note ready to reopen");
+      }
+      let expandButton = await fold();
+      if (!samples.items.length) {
+        expandButton.click();
+        await waitFor(() => innerHeight === expanded.height && focusedEditor() === input, "expanded native panel retained its editor");
+        await assertAnchor();
+        expandButton = await fold();
+      }
+      const expand = expandButton.getBoundingClientRect();
       await record("sample", { measured, page, id: state.id, source: note.source,
         expand: [innerWidth - expand.right + expand.width / 2, expand.y + expand.height / 2] });
     } catch (error) {
@@ -789,8 +866,10 @@ if (label === "quick") {
     document.execCommand("insertText", false, " search-close-kept-editing");
     await waitFor(async () => (await run("read_note", { id: state.id })).markdown.includes("search-close-kept-editing"));
     await record("search-close-kept-note", { id: state.id });
+    const editHeight = innerHeight;
     document.querySelector('button[aria-label="折叠便签"]').click();
-    const title = await waitFor(() => document.querySelector(".quick-summary-title"));
+    const title = await waitFor(() => innerHeight < editHeight && document.querySelector(".quick-summary-title"),
+      "native frame and folded title ready for drag");
     if ((await run("quick_view")).note.id !== state.id) throw new Error("Summary switched to a more recently written note");
     const at = await run("plugin:window|inner_position", { label });
     const scale = await run("plugin:window|scale_factor", { label });
@@ -802,7 +881,7 @@ if (label === "quick") {
     }, "dragging the folded filename moves the native window");
     await waitFor(() => title.matches(":not(:active)"), "release folded title after drag");
     if ((await run("quick_view")).kind !== "summary" || document.querySelector(".quick-folded input")) throw new Error("Dragging the folded title activated it");
-    title.click();
+    press(title, "F2", "F2");
     const name = await waitFor(() => document.querySelector(".quick-folded input"));
     name.value = "召回校对.md";
     press(name, "Enter", "Enter");

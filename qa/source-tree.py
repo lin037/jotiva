@@ -62,18 +62,143 @@ def check_capacity(page):
     print("2,000 file rows opened in batches of 80. The final file opened at the expected path.")
 
 
+def check_native_folder_import(page, platform):
+    paths = ["external.md", "second.txt"]
+
+    def drop(target, expected):
+        rect = target.bounding_box()
+        scale = 2 if platform == "windows" else 1
+        point = {axis: round((rect[axis] + rect[size] / 2) * scale) for axis, size in (("x", "width"), ("y", "height"))}
+        page.evaluate("payload => emitFixtureEvent('tauri://drag-drop', payload)", {"position": point, "paths": paths})
+        assert page.evaluate("fileCalls.at(-1)") == ["finish_document_drop", {"paths": paths, "destination": expected}]
+
+    def paste(row, expected):
+        row.press("Control+v")
+        assert page.evaluate("fileCalls.at(-1)") == ["paste_documents", {"destination": expected}]
+
+    page.locator('[data-directory="/work"]').click()
+    row = page.locator('[data-directory="/work/小组"]')
+    row.click()
+    workspace = {"kind": "workspace", "path": "/work/小组"}
+    drop(page.get_by_text("没有 Markdown 文件或子目录", exact=True), workspace)
+    paste(row, workspace)
+    page.get_by_role("button", name="归档", exact=True).click()
+    archive = page.locator('[data-archive-folder="9"]')
+    archive.click()
+    drop(page.locator('[data-file="/archive/导入前的材料.markdown"]'), {"kind":"archive", "folder":9})
+    paste(archive, {"kind":"archive", "folder":9})
+    drop(page.locator('[data-archive-folder=""]'), {"kind":"archive", "folder":None})
+    drop(page.locator(".editor-root"), None)
+    print(platform, "2× drop coordinates and folder paste passed")
+
+
+def check_sidebar_actions(page):
+    tree = page.locator(".library-tree")
+    tree.dispatch_event("contextmenu")
+    assert "添加工作区文件夹…" in (page.evaluate("window.menuLabels") or []), "workspace background menu"
+    page.locator('[data-directory="/work"]').click()
+    row = page.locator('[data-directory="/work/小组"]')
+    page.evaluate("window.pick = '重命名…'")
+    row.evaluate("""row => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['# external'], 'external.md'));
+      row.dispatchEvent(new DragEvent('drop', {bubbles:true,cancelable:true,dataTransfer:transfer}));
+    }""")
+    assert page.evaluate("fileCalls.at(-1)") == ["open_dropped_markdown", {
+        "names": ["external.md"], "destination": {"kind": "workspace", "path": "/work/小组"}}]
+    row.focus()
+    row.press("Meta+v")
+    assert page.evaluate("fileCalls.at(-1)") == ["paste_documents", {
+        "destination": {"kind": "workspace", "path": "/work/小组"}}]
+    row.click(button="right")
+    field = tree.get_by_role("textbox", name="重命名")
+    expect(field).to_be_focused()
+    field.fill("新小组")
+    field.press("Enter")
+    expect(page.locator('[data-directory="/work/新小组"]')).to_be_visible()
+    missing = page.locator('[data-source-state="missing"]')
+    expect(missing).to_have_css("border-top-left-radius", "0px")
+    footer = page.locator(".workspace-footer")
+    title = missing.locator(".node-title")
+    path = footer.locator(".workspace-path-label")
+    for size in (13, 17):
+        page.evaluate("size => document.documentElement.style.setProperty('--jot-preferred-size', size + 'px')", size)
+        lane_box, footer_box = missing.bounding_box(), footer.bounding_box()
+        title_box, path_box = title.bounding_box(), path.bounding_box()
+        assert abs(lane_box["y"] - footer_box["y"]) <= 1, (size, lane_box, footer_box)
+        title_center = title_box["y"] + title_box["height"] / 2
+        path_center = path_box["y"] + path_box["height"] / 2
+        assert abs(title_center - path_center) <= 2, (size, title_box, path_box)
+    page.evaluate("document.documentElement.style.removeProperty('--jot-preferred-size')")
+    source_panel = page.get_by_role("region", name="窗口便签")
+    offline_toggle = missing.get_by_role("button", name="待重新挂载")
+    expect(offline_toggle).to_have_attribute("aria-expanded", "false")
+    collapsed_height = missing.bounding_box()["height"]
+
+    def drag_at(y, delta):
+        x = source_panel.bounding_box()["x"] + source_panel.bounding_box()["width"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y + delta, steps=6)
+        page.mouse.up()
+
+    # Grab the actual lines as shown in the default sidebar, with the offline list closed.
+    drag_at(missing.bounding_box()["y"], -64)
+    expect(offline_toggle).to_have_attribute("aria-expanded", "true")
+    assert missing.bounding_box()["height"] > collapsed_height + 20
+    divider = page.get_by_role("separator", name="调整窗口便签分区高度")
+    box = divider.bounding_box()
+    before = missing.bounding_box()["height"]
+    drag_at(box["y"] + box["height"] / 2, -24)
+    assert missing.bounding_box()["height"] > before + 12
+    box = divider.bounding_box()
+    drag_at(box["y"] + box["height"] / 2, 24)
+    assert abs(missing.bounding_box()["height"] - before) <= 5
+    assert page.evaluate("localStorage.getItem('jot-source-share')") == divider.get_attribute("aria-valuenow")
+    offline_toggle.click()
+    expect(offline_toggle).to_have_attribute("aria-expanded", "false")
+    assert abs(missing.bounding_box()["height"] - collapsed_height) <= 1
+
+    panel_before = source_panel.bounding_box()["height"]
+    files_before = tree.bounding_box()["height"]
+    drag_at(source_panel.bounding_box()["y"], -50)
+    assert source_panel.bounding_box()["height"] > panel_before + 30
+    assert tree.bounding_box()["height"] < files_before - 30
+    top_divider = page.get_by_role("separator", name="调整文件与窗口便签分区高度")
+    assert page.evaluate("localStorage.getItem('jot-library-share')") == top_divider.get_attribute("aria-valuenow")
+    top_divider.press("Home")
+    assert abs(source_panel.bounding_box()["height"] - panel_before) <= 1
+    page.locator('[data-directory="/work/新小组"]').click(button="right")
+    field.fill("小组")
+    field.press("Enter")
+    expect(row).to_be_visible()
+    page.locator('[data-directory="/work"]').click()
+    page.get_by_role("button", name="归档", exact=True).click()
+    archive = page.locator('[data-archive-folder="9"]')
+    archive.focus()
+    archive.press("Meta+v")
+    assert page.evaluate("fileCalls.at(-1)") == ["paste_documents", {
+        "destination": {"kind":"archive", "folder":9}}]
+    page.get_by_role("button", name="工作区", exact=True).click()
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--capacity", action="store_true", help="Check large window and file lists")
+parser.add_argument("--sidebar-actions", action="store_true")
+parser.add_argument("--folder-import", choices=("windows", "linux"), help="Replay native file-drop coordinates and Ctrl+V at 2× scale")
 options = parser.parse_args()
 with tempfile.TemporaryDirectory(prefix="jot-source-tree-") as directory:
     work = Path(directory)
     entry = work / "entry.ts"
     entry.write_text(f"""
+import {json.dumps(str(PROJECT / "src/styles/index.css"))};
+import {{ bindFileDrop }} from {json.dumps(str(PROJECT / "src/desktop/file-drop.ts"))};
+import {{ documentPath }} from {json.dumps(str(PROJECT / "src/views/workspace/document-file-menu.ts"))};
+import {{ documentStatus }} from {json.dumps(str(PROJECT / "src/ui/document-status.ts"))};
 import {{ windowPicker }} from {json.dumps(str(PROJECT / "src/views/workspace/source-dialog.ts"))};
 import {{ attachOnSwitch, documentDrag }} from {json.dumps(str(PROJECT / "src/views/workspace/document-drag.ts"))};
 import {{ librarySidebar }} from {json.dumps(str(PROJECT / "src/views/workspace/library-sidebar.ts"))};
 import {{ folderEditor }} from {json.dumps(str(PROJECT / "src/views/workspace/folder-dialog.ts"))};
-import {json.dumps(str(PROJECT / "src/styles/index.css"))};
 import {json.dumps(str(PROJECT / "src/views/workspace/workspace.css"))};
 let groups = Array.from({{length:{100 if options.capacity else 2}}}, (_, app) => ({{
   app:'应用 ' + app,
@@ -102,8 +227,10 @@ const actions = [];
 window.archiveActions = actions;
 window.archiveReads = [];
 window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {{ unregisterListener() {{}} }};
-window.__TAURI_INTERNALS__ = {{ metadata:{{currentWindow:{{label:'main'}}}}, transformCallback: () => 1, async invoke(cmd, args) {{
-  if(cmd==='plugin:event|listen') return 1;
+const callbacks = [], handlers = new Map();
+window.emitFixtureEvent = (name, payload) => handlers.get(name)({{payload}});
+window.__TAURI_INTERNALS__ = {{ metadata:{{currentWindow:{{label:'main'}}, currentWebview:{{label:'main'}}}}, transformCallback: fn => callbacks.push(fn) - 1, async invoke(cmd, args) {{
+  if(cmd==='plugin:event|listen') {{ handlers.set(args.event, callbacks[args.handler]); return args.handler; }}
   if(cmd==='plugin:event|unlisten' || cmd==='cancel_attachment') return;
   if(cmd==='attach_on_activation') {{ window.pendingAttach = args.id; return; }}
   if(cmd==='accessibility_trusted') return !window.permissionMissing;
@@ -162,9 +289,10 @@ window.__TAURI_INTERNALS__ = {{ metadata:{{currentWindow:{{label:'main'}}}}, tra
     }}
     if(action.kind==='rename') {{
       const parent = args.path.slice(0,args.path.lastIndexOf('/')), old = args.path.split('/').pop();
-      const name = action.name.toLowerCase().endsWith('.md') ? action.name : action.name+'.md';
+      const name = tree.has(args.path) || action.name.toLowerCase().endsWith('.md') ? action.name : action.name+'.md';
       if(tree.get(parent).includes(name)) throw Error('文件已存在');
       tree.get(parent)[tree.get(parent).indexOf(old)] = name;
+      if(tree.has(args.path)) {{ tree.set(parent+'/'+name,tree.get(args.path)); tree.delete(args.path); }}
       return {{path:parent+'/'+name}};
     }}
     if(action.kind!=='move') throw Error('Unexpected action '+action.kind);
@@ -212,6 +340,7 @@ window.__TAURI_INTERNALS__ = {{ metadata:{{currentWindow:{{label:'main'}}}}, tra
     queueMicrotask(() => testSidebar.refreshFiles());
     return actual===args.name ? null : actual;
   }}
+  if(['open_dropped_markdown','finish_document_drop','paste_documents'].includes(cmd)) {{ fileCalls.push([cmd,args]); return; }}
   if(cmd==='context_menu') {{
     window.menuLabels = args.labels;
     const index = args.labels.indexOf(window.pick);
@@ -229,6 +358,14 @@ window.__TAURI_INTERNALS__ = {{ metadata:{{currentWindow:{{label:'main'}}}}, tra
   }}
   throw Error(cmd);
 }} }};
+bindFileDrop();
+const {{ footer, metadata, status }} = documentStatus();
+const pathControl = documentPath();
+pathControl.update({{ id: 42, version: 1, title: "会议.md", excerpt: "", source: "Jotiva",
+  attached: false, folder: null, file: "/Users/demo/Documents/会议.md" }});
+metadata.append(pathControl.control);
+status.textContent = "已保存";
+document.querySelector('main').append(footer);
 librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.loadFolders(folder.id)), ()=>{{}}, (id,folder)=>window.movedArchive=[id,folder], async()=>{{}}, async location=>{{window.terminalOrigin=location}}).then(sidebar => {{
   documentDrag(sidebar.sidebar, async()=>{{}}, ()=>{{}}, async()=>{{}});
   document.querySelector('.workspace').prepend(sidebar.sidebar);
@@ -246,15 +383,26 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
     subprocess.run(["node", "--input-type=module", "-e", BUILD, str(entry), str(work / "dist")], check=True, cwd=PROJECT)
     with sync_playwright() as playwright:
         browser = playwright.webkit.launch(executable_path=os.getenv("WEBKIT_EXECUTABLE"))
-        page = browser.new_page(viewport={"width": 940, "height": 640})
-        page.route("https://sidebar.test/", lambda route: route.fulfill(body='<div id="app" class="main-view"><header class="workspace-titlebar"></header><div class="workspace"><main></main></div></div>', content_type="text/html"))
+        page = browser.new_page(viewport={"width": 940, "height": 640}, device_scale_factor=2 if options.folder_import else 1)
+        if options.folder_import:
+            page.add_init_script("window.__jotPlatform = " + json.dumps({"os": options.folder_import, "hostWindows": True}))
+        page.route("https://sidebar.test/", lambda route: route.fulfill(body='<div id="app" class="main-view"><header class="workspace-titlebar"></header><div class="workspace"><main class="document-pane"><div class="editor-root"></div></main></div></div>', content_type="text/html"))
         page.goto("https://sidebar.test/")
         page.add_style_tag(path=next((work / "dist").glob("*.css")))
         page.add_script_tag(path=work / "dist/sidebar.js")
+        if options.folder_import:
+            check_native_folder_import(page, options.folder_import)
+            browser.close()
+            raise SystemExit(0)
+        if options.sidebar_actions:
+            check_sidebar_actions(page)
+            browser.close()
+            raise SystemExit(0)
         if options.capacity:
             check_capacity(page)
             browser.close()
             raise SystemExit(0)
+        check_sidebar_actions(page)
         page.evaluate("async () => { window.workspaceRoots=[]; await window.testSidebar.showWorkspace(); }")
         empty = page.get_by_role("button", name="添加工作区文件夹…", exact=True)
         for width in (580, 940):
@@ -321,11 +469,12 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
         page.evaluate("window.pick = '在新窗口打开'")
         row.click(button="right")
         page.wait_for_function("window.fileCalls.some(([cmd,args]) => cmd === 'open_document_window' && args.id === 42)")
+        operations = page.evaluate("fileCalls.filter(([cmd]) => cmd === 'workspace_action').length")
         page.evaluate("window.pick = '移到废纸篓…'")
         row.click(button="right")
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("button", name="取消").click()
-        assert not page.evaluate("window.fileCalls.some(([cmd]) => cmd === 'workspace_action')")
+        assert page.evaluate("fileCalls.filter(([cmd]) => cmd === 'workspace_action').length") == operations
         print("File menu dispatched both paths and opened the selected document ID. Cancelling Trash did not move the file.")
         assert row.evaluate("""async row => {
           await testSidebar.refreshFiles();

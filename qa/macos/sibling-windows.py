@@ -10,13 +10,13 @@ import time
 from run import HERE, TARGET, build_test_app
 
 
-def check(work, data, binary, keep_main, repeat_shortcut, restart):
+def check(work, data, binary, keep_main, repeat_shortcut, restart, dock):
     subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wno-deprecated-declarations", str(HERE / "fixture.m"),
                     "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "Carbon",
                     "-o", str(work / "fixture")], check=True)
     data.mkdir()
     shortcut = "Control+Shift+Space" if repeat_shortcut else "Control+Shift+KeyU"
-    (data / "settings.json").write_text(json.dumps({"quick": shortcut, "search": None, "dock": None}))
+    (data / "settings.json").write_text(json.dumps({"quick": shortcut, "standalone": None, "search": None, "dock": None}))
     fixture = None
     app = subprocess.Popen([binary])
     def stage(kind):
@@ -26,13 +26,13 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart):
                 text = json.loads(path.read_bytes()).get("markdown", "")
                 tag, _, payload = text.partition("\n")
                 if tag == "#probe:error":
-                    raise AssertionError(payload)
+                    raise AssertionError((payload, [p.name for p in (data / "notes" / "其他").glob("probe-*.md")]) if dock else payload)
                 if tag == "#probe:" + kind:
                     return json.loads(payload)
             if app.poll() is not None:
                 break
             time.sleep(.07)
-        raise TimeoutError(kind)
+        raise TimeoutError((kind, [p.name for p in (data / "notes" / "其他").glob("probe-*.md")]))
 
     try:
         stage("main-ready")
@@ -47,6 +47,16 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart):
             fixture.stdin.flush()
         ready = response()
         assert ready.startswith("ready "), ready
+        if dock:
+            send("A")
+            point = stage("move-title")
+            send(f"movecard {point['x']} {point['y']}")
+            assert response() == "drag sent"
+            stage("change-to-b")
+            send("B")
+            result = stage("dock-verified")
+            print("Folded picker and single-note dock selection passed.", result, flush=True)
+            return
         if not restart:
             assert ready.endswith(" 1"), "macOS keyboard access required"
             send("A")
@@ -59,6 +69,10 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart):
                 stage("repeat")
                 send("s")
                 assert response().startswith("key posted ")
+        if restart:
+            folded = stage("move-folded")
+            send(f"movecard {folded['x']} {folded['y']}")
+            assert response() == "drag sent"
         pair = stage("pair")
         assert "Fixture A" in pair["source"], pair
         def stack():
@@ -89,6 +103,7 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart):
                 send(host)
                 restore_stack(host, count)
             assert [p.read_text() for p in paths] == ["original-note", "second-note"]
+            stage("layout-restored")
             print("Both saved attachments displayed on their original host after a Jotiva restart and subsequent switches.", flush=True)
             return
         order = stack()
@@ -119,6 +134,7 @@ if __name__ == "__main__":
     cli.add_argument("--main-open", action="store_true", help="Also check that Jotiva's main window stays behind the host")
     cli.add_argument("--repeat-shortcut", action="store_true", help="Create both notes with the default global shortcut")
     cli.add_argument("--restart", action="store_true", help="Verify both attached windows return after restarting Jotiva")
+    cli.add_argument("--dock", action="store_true", help="Check folded picker, individual dock rows and group restoration")
     options = cli.parse_args()
     keep_main = options.main_open
     identifier = f"io.github.lin037.jot.qa.siblings{time.time_ns():x}"
@@ -130,6 +146,8 @@ if __name__ == "__main__":
             query += "&repeat=1"
         if options.restart:
             query += "&restart=1"
+        if options.dock:
+            query += "&dock=1"
         data = work / "data"
         binary = build_test_app(work, identifier, 1, probe="sibling-windows.js", query=query, data=data)
-        check(work, data, binary, keep_main, options.repeat_shortcut, options.restart)
+        check(work, data, binary, keep_main, options.repeat_shortcut, options.restart, options.dock)
