@@ -210,9 +210,18 @@ export class NoteEditor {
         if (opened.#menuActive) opened.publishMenu();
       });
       session.#modeWatcher.observe(root, { attributes: true, attributeFilter: ["data-jot-editor-mode"] });
-      session.#stopAppearance = onAppearanceChange(({ editing }, themeChanged) => {
+      let previous = currentAppearance();
+      session.#stopAppearance = onAppearanceChange((appearance, themeChanged) => {
+        const { editing } = appearance;
         ready.setLocale(language);
-        refreshLayout(themeChanged);
+        if (themeChanged || appearance.language !== previous.language ||
+          (appearance.baseSize ?? appearance.systemSize) !== (previous.baseSize ?? previous.systemSize) ||
+          editing.font !== previous.editing.font || editing.wrapCode !== previous.editing.wrapCode ||
+          editing.ruledPaper !== previous.editing.ruledPaper ||
+          JSON.stringify(editing.headingScale) !== JSON.stringify(previous.editing.headingScale)) {
+          refreshLayout(themeChanged);
+        }
+        previous = appearance;
         if (ready.isPluginEnabled("heading-fold") !== editing.foldHeadings) {
           void ready.setPluginEnabled("heading-fold", editing.foldHeadings).then(refreshShortcuts).catch(report);
         }
