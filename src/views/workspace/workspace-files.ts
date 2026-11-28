@@ -313,8 +313,10 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     setActive(path?: string) {
       if (path !== selected) selection.follow(path);
       selected = path;
-      for (const row of panel.querySelectorAll<HTMLElement>("[data-file]")) {
-        row.setAttribute("aria-current", String(row.dataset.file === path));
+      const targets = '[data-file][aria-current="true"]' + (path ? `, [data-file="${CSS.escape(path)}"]` : "");
+      for (const row of panel.querySelectorAll<HTMLElement>(targets)) {
+        const current = String(row.dataset.file === path);
+        if (row.getAttribute("aria-current") !== current) row.setAttribute("aria-current", current);
       }
     },
   };

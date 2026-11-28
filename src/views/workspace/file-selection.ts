@@ -15,10 +15,19 @@ export function fileSelection(panel: HTMLElement, rename: (row: HTMLElement) => 
   let anchor: HTMLElement | undefined;
   let lastClick = -Infinity;
   const rows = () => Array.from(panel.querySelectorAll<HTMLElement>("button[data-file]"));
-  const sync = (row: HTMLElement) => row.setAttribute("aria-pressed", String(selected.has(row.dataset.file!)));
+  const sync = (row: HTMLElement) => {
+    const pressed = String(selected.has(row.dataset.file!));
+    if (row.getAttribute("aria-pressed") !== pressed) row.setAttribute("aria-pressed", pressed);
+  };
   const paint = () => {
     panel.classList.toggle("has-file-selection", selected.size > 0);
-    rows().forEach(sync);
+    if (selected.size > 1) {
+      rows().forEach(sync);
+      return;
+    }
+    const path = selected.values().next().value;
+    const targets = 'button[data-file][aria-pressed="true"]' + (path ? `, button[data-file="${CSS.escape(path)}"]` : "");
+    panel.querySelectorAll<HTMLElement>(targets).forEach(sync);
   };
   function clear() { selected.clear(); anchor = undefined; lastClick = -Infinity; paint(); }
   function paths(row: HTMLElement) {
@@ -102,7 +111,7 @@ export function fileSelection(panel: HTMLElement, rename: (row: HTMLElement) => 
   function follow(path?: string) {
     if (path && selected.size === 1 && selected.has(path)) return;
     clear();
-    const row = path && rows().find(item => item.dataset.file === path);
+    const row = path && panel.querySelector<HTMLElement>(`button[data-file="${CSS.escape(path)}"]`);
     if (row) {
       selected.add(row.dataset.file!);
       anchor = row;

@@ -62,6 +62,7 @@ export async function mount() {
   let editor: NoteEditor | undefined;
   let card: Card | undefined;
   let tail = Promise.resolve();
+  let pendingTab: { id?: NoteId; offset: number } | undefined;
   let dirty = false;
   let cardRead = 0;
   let resumeMove = false;
@@ -160,11 +161,13 @@ export async function mount() {
   }
 
   function enqueue(action: () => Promise<void>) {
+    pendingTab = undefined;
     tail = tail.catch(() => {}).then(action);
     return tail;
   }
 
   function open(id: NoteId, mode: OpenMode = "keep") {
+    if (mode === "select") return navigateTab(id, 0);
     return enqueue(() => present(id, false, mode));
   }
 
@@ -179,11 +182,24 @@ export async function mount() {
     });
   }
 
-  function switchTab(step: 1 | -1) {
-    return enqueue(async () => {
-      const id = tabs.adjacent(step);
-      if (id !== undefined) await present(id, false, "select");
+  // Only consecutive selections may share a queue entry. Opens, closes and removals
+  // retain their position, and an editor already closing still finishes saving.
+  function navigateTab(id: NoteId | undefined, offset: number) {
+    if (pendingTab) {
+      if (id !== undefined) {
+        pendingTab.id = id;
+        pendingTab.offset = offset;
+      } else pendingTab.offset += offset;
+      return tail;
+    }
+    const request = { id, offset };
+    const done = enqueue(async () => {
+      if (pendingTab === request) pendingTab = undefined;
+      const target = tabs.destination(request.id, request.offset);
+      if (target !== undefined) await present(target, false, "select");
     });
+    pendingTab = request;
+    return done;
   }
 
   function closeActive() {
@@ -348,8 +364,8 @@ export async function mount() {
   bindWindowShortcuts({
     editor: () => editor?.focus(), workspace: () => focusFiles(true), archive: () => focusFiles(false),
     tile: () => editor?.command("tile"),
-    nextTab: () => switchTab(1),
-    previousTab: () => switchTab(-1),
+    nextTab: () => navigateTab(undefined, 1),
+    previousTab: () => navigateTab(undefined, -1),
     get closeActive() { return editor && (tabs.multiple || environment.os === "windows" || mountedTerminal?.hasSessions()) ? closeActive : undefined; },
     newDocument: newDocument,
     terminal: () => openTerminal(currentLocation(), "reveal"),
@@ -367,7 +383,7 @@ export async function mount() {
   const actionListener = currentWindow.listen<string>(events.editorAction, ({ payload }) => {
     const actions: Record<string, () => unknown> = {
       "close-tab": () => !document.querySelector("dialog[open]") && closeActive(),
-      "next-tab": () => switchTab(1), "previous-tab": () => switchTab(-1),
+      "next-tab": () => navigateTab(undefined, 1), "previous-tab": () => navigateTab(undefined, -1),
       new: newDocument, save: () => editor?.save(), file: () => editor?.file(), find: finder.focus,
       overview: showOverview, outline: toggleOutline, move: async () => {
         if (!editor || !card || card.file) return;
