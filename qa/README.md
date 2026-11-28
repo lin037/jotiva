@@ -11,7 +11,7 @@
 | `windows/` | WebView2 桌面回放，以及配套的 PowerShell 输入和资源管理器操作 | 在 Windows 桌面运行 `node qa/windows/smoke.mjs` |
 | `probes/` | 供 Windows 和 Linux 烟雾测试注入 WebView 的共用 JavaScript | 由两端的 `smoke` 脚本复制到临时测试包 |
 | `integrations/` | 需要外部服务的手动联调 | `pnpm test:filing:live` 调用真实归档接口 |
-| `performance/` | 原生桌面性能测量、采样结果与基线 | `pnpm test:performance`、`pnpm test:performance:interaction`、`pnpm test:performance:launch`，详见[测量口径](performance/README.md) |
+| `performance/` | 原生桌面性能、资料库搜索索引和编辑器首键采样 | `pnpm test:performance`、`pnpm test:performance:interaction`、`pnpm test:performance:launch`、`pnpm test:performance:search`，详见[测量口径](performance/README.md) |
 
 新增 Web 界面用例时，按功能放入 `web/cases/`，在 `web/ui.py` 选择默认执行或通过参数单独执行。需要访问已构建页面的套件共用 `web/harness.py`，模拟 Tauri 调用的脚本放在 `web/fixtures/`。平台专用的驱动、探针和夹具跟随对应的平台或专项。
 

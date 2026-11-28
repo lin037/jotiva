@@ -1,0 +1,1022 @@
+{
+  "platform": "macOS 26.1 arm64",
+  "webKit": {
+    "environment": "Built desktop frontend and real editor Worker in headless Playwright WebKit, IPC fixture. Independent browser per sample. First x at first visible heading, second y after engine readiness and focus, checked full saved source. Times since page navigation in milliseconds. 0.4.1 and 0.4.2 alternated; final application change measured separately.",
+    "cases": {
+      "041": [
+        {
+          "frames": {
+            "heading": 276,
+            "ready": 359,
+            "focus": 378
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 285.00000000000006,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 413.00000000000006,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 217,
+            "ready": 300,
+            "focus": 346.00000000000006
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 224,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 350.00000000000006,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 200,
+            "ready": 278,
+            "focus": 317
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 207.00000000000003,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 326,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 204.00000000000003,
+            "ready": 284.00000000000006,
+            "focus": 323
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 211,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 331,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 193,
+            "ready": 274,
+            "focus": 293
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 201,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 320,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 208.00000000000003,
+            "ready": 291,
+            "focus": 309
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 216,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 337,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        }
+      ],
+      "042": [
+        {
+          "frames": {
+            "heading": 205.00000000000003,
+            "ready": 283.00000000000006,
+            "focus": 313
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 215,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 323,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 201,
+            "ready": 278,
+            "focus": 297
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 208.00000000000003,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 325,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 200,
+            "ready": 278,
+            "focus": 307
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 207.00000000000003,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 316,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 198,
+            "ready": 276,
+            "focus": 305
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 205.00000000000003,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 314,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 198,
+            "ready": 275,
+            "focus": 315
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 205.00000000000003,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 324,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 199,
+            "ready": 275,
+            "focus": 305
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 206.00000000000003,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 314,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        }
+      ],
+      "final": [
+        {
+          "frames": {
+            "heading": 217,
+            "ready": 307,
+            "focus": 307
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 225,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 336,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 201,
+            "ready": 283.00000000000006,
+            "focus": 283.00000000000006
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 208.00000000000003,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 311,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 199,
+            "ready": 281,
+            "focus": 281
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 206.00000000000003,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 299,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 237.00000000000003,
+            "ready": 339,
+            "focus": 339
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 246,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 377,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 225,
+            "ready": 332,
+            "focus": 332
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 234,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 376,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        },
+        {
+          "frames": {
+            "heading": 211,
+            "ready": 296,
+            "focus": 296
+          },
+          "keys": [
+            {
+              "key": "x",
+              "at": 219,
+              "trusted": true,
+              "focused": false,
+              "ready": false
+            },
+            {
+              "key": "y",
+              "at": 313,
+              "trusted": true,
+              "focused": true,
+              "ready": true
+            }
+          ],
+          "firstKeySaved": false
+        }
+      ]
+    }
+  },
+  "native": {
+    "environment": "Isolated release executable with 0.4.2 on a locked desktop, before the host focus and indexing changes. Times in ms since process creation. Markers at entry to main, setup, before and after library load, before desktop service/tray/main window creation and after each native window build. No visible frame recorded. Four warmup rounds and five counted rounds per case.",
+    "cases": {
+      "workspace": [
+        {
+          "processMain": 737.2,
+          "setup": 896.7,
+          "library": 931.5,
+          "settings": 936.5,
+          "desktop": 936.6,
+          "observers": 937.1,
+          "tray": 937.3,
+          "mainWindow": 977.6,
+          "windowBuilt": 1141.4,
+          "quickBuilt": 1196.3
+        },
+        {
+          "processMain": 12.6,
+          "setup": 133.9,
+          "library": 144.6,
+          "settings": 147.9,
+          "desktop": 148.0,
+          "observers": 148.2,
+          "tray": 148.3,
+          "mainWindow": 184.6,
+          "windowBuilt": 314.2,
+          "quickBuilt": 369.9
+        },
+        {
+          "processMain": 13.3,
+          "setup": 134.7,
+          "library": 145.0,
+          "settings": 148.2,
+          "desktop": 148.3,
+          "observers": 148.6,
+          "tray": 148.7,
+          "mainWindow": 185.1,
+          "windowBuilt": 310.8,
+          "quickBuilt": 366.0
+        },
+        {
+          "processMain": 11.1,
+          "setup": 140.7,
+          "library": 156.9,
+          "settings": 160.5,
+          "desktop": 160.6,
+          "observers": 160.9,
+          "tray": 161.0,
+          "mainWindow": 199.8,
+          "windowBuilt": 352.7,
+          "quickBuilt": 409.1
+        },
+        {
+          "processMain": 9.2,
+          "setup": 125.0,
+          "library": 140.4,
+          "settings": 143.3,
+          "desktop": 143.4,
+          "observers": 143.7,
+          "tray": 143.8,
+          "mainWindow": 191.2,
+          "windowBuilt": 333.1,
+          "quickBuilt": 388.6
+        },
+        {
+          "processMain": 17.7,
+          "setup": 135.7,
+          "library": 145.9,
+          "settings": 149.2,
+          "desktop": 149.3,
+          "observers": 149.6,
+          "tray": 149.7,
+          "mainWindow": 188.1,
+          "windowBuilt": 321.0,
+          "quickBuilt": 376.9
+        },
+        {
+          "processMain": 11.5,
+          "setup": 115.0,
+          "library": 125.0,
+          "settings": 128.2,
+          "desktop": 128.3,
+          "observers": 128.6,
+          "tray": 128.7,
+          "mainWindow": 159.4,
+          "windowBuilt": 281.8,
+          "quickBuilt": 334.6
+        },
+        {
+          "processMain": 16.8,
+          "setup": 147.6,
+          "library": 161.7,
+          "settings": 165.0,
+          "desktop": 165.1,
+          "observers": 165.4,
+          "tray": 165.4,
+          "mainWindow": 202.9,
+          "windowBuilt": 356.0,
+          "quickBuilt": 411.4
+        },
+        {
+          "processMain": 12.5,
+          "setup": 137.5,
+          "library": 147.6,
+          "settings": 150.8,
+          "desktop": 150.9,
+          "observers": 151.2,
+          "tray": 151.3,
+          "mainWindow": 185.3,
+          "windowBuilt": 314.3,
+          "quickBuilt": 369.5
+        }
+      ],
+      "document": [
+        {
+          "processMain": 13.2,
+          "setup": 132.7,
+          "library": 143.1,
+          "settings": 146.7,
+          "desktop": 146.8,
+          "observers": 147.1,
+          "tray": 147.2,
+          "mainWindow": 183.7,
+          "windowBuilt": 334.3,
+          "quickBuilt": 390.7
+        },
+        {
+          "processMain": 12.7,
+          "setup": 131.1,
+          "library": 142.7,
+          "settings": 145.8,
+          "desktop": 145.8,
+          "observers": 146.1,
+          "tray": 146.2,
+          "mainWindow": 179.4,
+          "windowBuilt": 304.6,
+          "quickBuilt": 359.7
+        },
+        {
+          "processMain": 13.0,
+          "setup": 133.6,
+          "library": 144.9,
+          "settings": 148.2,
+          "desktop": 148.3,
+          "observers": 148.6,
+          "tray": 148.7,
+          "mainWindow": 184.1,
+          "windowBuilt": 333.6,
+          "quickBuilt": 390.9
+        },
+        {
+          "processMain": 9.5,
+          "setup": 124.7,
+          "library": 135.9,
+          "settings": 138.4,
+          "desktop": 138.4,
+          "observers": 138.7,
+          "tray": 138.8,
+          "mainWindow": 170.0,
+          "windowBuilt": 288.1,
+          "quickBuilt": 341.7
+        },
+        {
+          "processMain": 17.5,
+          "setup": 362.0,
+          "library": 387.1,
+          "settings": 392.2,
+          "desktop": 392.3,
+          "observers": 392.8,
+          "tray": 392.9,
+          "mainWindow": 446.6,
+          "windowBuilt": 667.2,
+          "quickBuilt": 758.8
+        },
+        {
+          "processMain": 30.0,
+          "setup": 319.2,
+          "library": 343.8,
+          "settings": 349.7,
+          "desktop": 349.9,
+          "observers": 350.4,
+          "tray": 350.6,
+          "mainWindow": 406.8,
+          "windowBuilt": 623.9,
+          "quickBuilt": 716.3
+        },
+        {
+          "processMain": 25.1,
+          "setup": 314.6,
+          "library": 337.6,
+          "settings": 341.9,
+          "desktop": 342.0,
+          "observers": 342.5,
+          "tray": 342.6,
+          "mainWindow": 396.4,
+          "windowBuilt": 610.6,
+          "quickBuilt": 700.5
+        },
+        {
+          "processMain": 13.4,
+          "setup": 179.6,
+          "library": 204.2,
+          "settings": 209.9,
+          "desktop": 210.0,
+          "observers": 210.6,
+          "tray": 210.7,
+          "mainWindow": 264.9,
+          "windowBuilt": 478.2,
+          "quickBuilt": 551.3
+        },
+        {
+          "processMain": 13.3,
+          "setup": 188.5,
+          "library": 217.4,
+          "settings": 223.7,
+          "desktop": 223.8,
+          "observers": 224.2,
+          "tray": 224.2,
+          "mainWindow": 270.0,
+          "windowBuilt": 441.5,
+          "quickBuilt": 497.7
+        }
+      ],
+      "library10000": [
+        {
+          "processMain": 8.6,
+          "setup": 121.9,
+          "library": 4906.4,
+          "settings": 4911.7,
+          "desktop": 4911.8,
+          "observers": 4912.2,
+          "tray": 4912.3,
+          "mainWindow": 4952.7,
+          "windowBuilt": 5110.8,
+          "quickBuilt": 5166.5
+        },
+        {
+          "processMain": 14.5,
+          "setup": 239.6,
+          "library": 589.2,
+          "settings": 592.2,
+          "desktop": 592.3,
+          "observers": 592.7,
+          "tray": 592.8,
+          "mainWindow": 627.6,
+          "windowBuilt": 781.9,
+          "quickBuilt": 839.9
+        },
+        {
+          "processMain": 11.3,
+          "setup": 133.3,
+          "library": 388.7,
+          "settings": 395.8,
+          "desktop": 395.9,
+          "observers": 396.3,
+          "tray": 396.3,
+          "mainWindow": 431.0,
+          "windowBuilt": 573.7,
+          "quickBuilt": 628.6
+        },
+        {
+          "processMain": 9.3,
+          "setup": 133.9,
+          "library": 384.6,
+          "settings": 388.6,
+          "desktop": 388.7,
+          "observers": 389.1,
+          "tray": 389.1,
+          "mainWindow": 423.6,
+          "windowBuilt": 573.4,
+          "quickBuilt": 630.3
+        },
+        {
+          "processMain": 11.4,
+          "setup": 202.1,
+          "library": 459.5,
+          "settings": 462.9,
+          "desktop": 463.0,
+          "observers": 463.6,
+          "tray": 463.7,
+          "mainWindow": 499.3,
+          "windowBuilt": 650.0,
+          "quickBuilt": 713.4
+        },
+        {
+          "processMain": 8.7,
+          "setup": 133.4,
+          "library": 315.1,
+          "settings": 318.4,
+          "desktop": 318.5,
+          "observers": 318.9,
+          "tray": 319.0,
+          "mainWindow": 352.9,
+          "windowBuilt": 483.7,
+          "quickBuilt": 539.5
+        },
+        {
+          "processMain": 10.1,
+          "setup": 143.3,
+          "library": 358.5,
+          "settings": 362.3,
+          "desktop": 362.4,
+          "observers": 362.7,
+          "tray": 362.8,
+          "mainWindow": 398.3,
+          "windowBuilt": 548.7,
+          "quickBuilt": 605.6
+        },
+        {
+          "processMain": 10.7,
+          "setup": 117.7,
+          "library": 312.5,
+          "settings": 315.8,
+          "desktop": 315.9,
+          "observers": 316.3,
+          "tray": 316.4,
+          "mainWindow": 352.2,
+          "windowBuilt": 475.4,
+          "quickBuilt": 529.3
+        },
+        {
+          "processMain": 9.1,
+          "setup": 118.5,
+          "library": 296.9,
+          "settings": 300.1,
+          "desktop": 300.2,
+          "observers": 300.6,
+          "tray": 300.7,
+          "mainWindow": 335.0,
+          "windowBuilt": 461.1,
+          "quickBuilt": 514.7
+        }
+      ]
+    }
+  },
+  "search": {
+    "environment": "512 documents, 33044264 source bytes, release profile, six alternating-order paired samples. Fields in microseconds. Excludes disk I/O, initial fixture preparation and cloning.",
+    "serial": [
+      {
+        "restore_us": 91488,
+        "list_us": 20,
+        "first_us": 2830,
+        "miss_us": 2532
+      },
+      {
+        "restore_us": 88152,
+        "list_us": 15,
+        "first_us": 2711,
+        "miss_us": 2504
+      },
+      {
+        "restore_us": 88057,
+        "list_us": 15,
+        "first_us": 2731,
+        "miss_us": 2563
+      },
+      {
+        "restore_us": 88381,
+        "list_us": 11,
+        "first_us": 2921,
+        "miss_us": 2905
+      },
+      {
+        "restore_us": 88256,
+        "list_us": 12,
+        "first_us": 2830,
+        "miss_us": 2605
+      },
+      {
+        "restore_us": 88097,
+        "list_us": 13,
+        "first_us": 2782,
+        "miss_us": 2484
+      }
+    ],
+    "parallel": [
+      {
+        "restore_us": 23460,
+        "list_us": 19,
+        "first_us": 2704,
+        "miss_us": 2452
+      },
+      {
+        "restore_us": 23398,
+        "list_us": 16,
+        "first_us": 2751,
+        "miss_us": 2447
+      },
+      {
+        "restore_us": 23309,
+        "list_us": 12,
+        "first_us": 2411,
+        "miss_us": 2058
+      },
+      {
+        "restore_us": 23456,
+        "list_us": 13,
+        "first_us": 2435,
+        "miss_us": 2120
+      },
+      {
+        "restore_us": 23736,
+        "list_us": 11,
+        "first_us": 2745,
+        "miss_us": 2627
+      },
+      {
+        "restore_us": 23679,
+        "list_us": 10,
+        "first_us": 2932,
+        "miss_us": 2818
+      }
+    ],
+    "discardedLazyTrialMs": {
+      "index": 1.466,
+      "firstSearch": 93.967
+    },
+    "localGate": {
+      "limitMs": 55,
+      "unit": "microseconds",
+      "samples": {
+        "serial": [
+          93098,
+          88082,
+          88180,
+          88277,
+          88436,
+          90046
+        ],
+        "parallel": [
+          24192,
+          23934,
+          23763,
+          23503,
+          23330,
+          32497
+        ]
+      }
+    }
+  },
+  "outline": {
+    "fixture": "0.2.0版本问题记录.md",
+    "environment": "Actual application frontend in WebKit with a versioned IPC fixture. Heading position relative to editor viewport, sampled for 1500 ms after outline click.",
+    "cases": {
+      "0.4.1": [
+        {
+          "viewport": "940x640",
+          "heading": "折叠便签与靠右收拢",
+          "editorHeightPx": 522,
+          "finalScrollPx": 3281,
+          "headingTopPx": 546
+        },
+        {
+          "viewport": "940x640",
+          "heading": "历史验证记录（2026-11-27，当日源码）",
+          "editorHeightPx": 522,
+          "finalScrollPx": 3791,
+          "headingTopPx": 2395
+        },
+        {
+          "viewport": "890x600",
+          "heading": "历史验证记录（2026-11-27，当日源码）",
+          "editorHeightPx": 482,
+          "finalScrollPx": 5622,
+          "headingTopPx": -1329
+        }
+      ],
+      "0.4.2": [
+        {
+          "viewport": "940x640",
+          "heading": "折叠便签与靠右收拢",
+          "editorHeightPx": 522,
+          "finalScrollPx": 2743,
+          "headingTopPx": 1
+        },
+        {
+          "viewport": "940x640",
+          "heading": "历史验证记录（2026-11-27，当日源码）",
+          "editorHeightPx": 522,
+          "finalScrollPx": 7225,
+          "headingTopPx": 1
+        },
+        {
+          "viewport": "890x600",
+          "heading": "历史验证记录（2026-11-27，当日源码）",
+          "editorHeightPx": 482,
+          "finalScrollPx": 8057,
+          "headingTopPx": 0
+        }
+      ]
+    }
+  },
+  "desktopSourceSave": {
+    "source": {
+      "samples_ms": [
+        9,
+        14,
+        2,
+        1.0,
+        1,
+        2.0,
+        1,
+        1,
+        1,
+        1,
+        2,
+        1,
+        1,
+        1,
+        2,
+        1,
+        1,
+        3,
+        1,
+        1
+      ],
+      "p50_ms": 1.0,
+      "p95_ms": 9
+    },
+    "save": {
+      "samples_ms": [
+        17,
+        17.0,
+        17.0,
+        17,
+        17,
+        17,
+        16,
+        15,
+        17,
+        16,
+        16,
+        17,
+        17,
+        15,
+        17,
+        15,
+        17,
+        14,
+        22.0,
+        16.0
+      ],
+      "p50_ms": 17.0,
+      "p95_ms": 17
+    },
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "revision": "v0.2.0-15-g16dd658-dirty"
+  },
+  "verification": {
+    "passed": [
+      "frozen lockfile installation",
+      "production build",
+      "frontend unit tests",
+      "rustfmt",
+      "clippy",
+      "Rust unit tests",
+      "Windows cross check",
+      "WebKit editor including outline and metadata race",
+      "local image upload loopback",
+      "WebKit UI and tree",
+      "visual caret and scrollbars",
+      "shortcuts",
+      "themes",
+      "filing",
+      "capacity",
+      "macOS native storage and conflict recovery",
+      "release search benchmark gate",
+      "native source paging and saving"
+    ],
+    "knownFailure": "At the first visible heading before component readiness the trusted first key is lost; qa/web/document-windows.py --first-input fails.",
+    "lockedDesktop": {
+      "frameBenchmark": "No verified visible frame.",
+      "menuReplay": "Native shortcut probe -3: settings did not become key window.",
+      "globalWindowReplay": "Not run while locked."
+    }
+  }
+}
