@@ -11,11 +11,13 @@ import { iconButton } from "../../ui/chrome";
 import { button, element, report } from "../../ui/dom";
 import { afterNaming, createInline, editFileName, nameCreatedDocument, fileName } from "../../ui/file-name";
 import { fileSelection } from "./file-selection";
+import { containingFolderRow } from "./file-tree";
 import type { OpenMode } from "./document-tabs";
 import { archiveFiles } from "./archive-files";
 import { sourceTree, treeRow } from "./source-tree";
 import type { OpenTerminal } from "./terminal";
 import { workspaceFiles } from "./workspace-files";
+import { sidebarSplitter } from "./sidebar-splitter";
 
 export async function librarySidebar(
   open: (id: NoteId, mode?: OpenMode) => unknown,
@@ -36,6 +38,7 @@ export async function librarySidebar(
   const files = workspaceFiles(open, flush, newTerminal);
   const archive = element("div", "archive-tree");
   const tree = element("div", "library-tree");
+  tree.id = "workspace-files-tree";
   tree.setAttribute("role", "region");
   bindLabel(tree, "aria-label", localized("文件树"));
   const source = sourceTree(open, addSource);
@@ -67,8 +70,21 @@ export async function librarySidebar(
       if (next) focusRow(next);
     }
   });
+  tree.addEventListener("contextmenu", event => {
+    if (event.defaultPrevented || (event.target as Element).closest("button, input")) return;
+    void popupMenu(event, inWorkspace
+      ? [{ label: t("添加工作区文件夹…"), run: files.add }]
+      : [{ label: t("导入归档目录"), run: () => editFolder() }]);
+  });
   sidebar.append(bar, tree);
-  if (desktopPlatform.hostWindows) sidebar.append(source.panel);
+  if (desktopPlatform.hostWindows) {
+    sidebar.append(sidebarSplitter(sidebar, {
+      label: localized("调整文件与窗口便签分区高度"),
+      controls: tree.id + " " + source.panel.id,
+      storageKey: "jot-library-share",
+      defaultShare: 52,
+    }), source.panel);
+  }
   const [initialFolders, inbox] = await Promise.all([folders.list(), folders.inbox()]);
   let items = initialFolders;
   let inWorkspace = true;
@@ -220,8 +236,7 @@ export async function librarySidebar(
     async createAtFocus() {
       const row = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       if (!row || !sidebar.contains(row)) return false;
-      const directory = row.dataset.file
-        ? row.closest("section")?.querySelector<HTMLElement>(":scope > .library-line > button") : row;
+      const directory = row.dataset.file ? containingFolderRow(row) : row;
       if (directory?.dataset.directory) files.createFile(directory);
       else if (directory?.dataset.archiveFolder !== undefined) await createInline(() => createInArchive(directory));
       else return false;

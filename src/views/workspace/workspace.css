@@ -118,7 +118,7 @@
   }
   .library-tabs button[aria-pressed="false"]:hover,
   .workspace-move:hover:enabled { color: var(--jot-color-text); background: var(--jot-color-hover); }
-  .library-tree { min-height: 0; flex: 1 1 52%; overflow: auto; padding: 0 var(--jot-space-3) var(--jot-space-4); }
+  .library-tree { min-height: min(18%, calc(2 * var(--jot-note-row-height))); flex: var(--split-before, 1) 1 0; overflow: auto; padding: 0 var(--jot-space-3) var(--jot-space-4); }
   .library-line { display: flex; align-items: center; gap: var(--jot-space-1); }
   .library-node {
     display: flex;
@@ -156,21 +156,56 @@
   .library-empty, .library-notes .results > p { margin: var(--jot-space-2) var(--jot-space-3); font-size: var(--jot-type-small); }
 
   .source-panel {
-    flex: 1 1 48%;
+    flex: var(--split-after, 1) 1 0;
     /* Keep a complete row beneath each disclosure when the workspace is short. */
     min-height: min(65%, calc(var(--jot-control-height) + 4 * var(--jot-note-row-height) + 3 * var(--jot-space-5)));
     display: flex;
     flex-direction: column;
-    border-block-start: var(--jot-line-width) solid var(--jot-color-line);
   }
   .library-section-heading { display: flex; flex: none; justify-content: space-between; align-items: center; padding: var(--jot-space-2) var(--jot-space-3); }
   .library-section-heading h2 { font-size: var(--jot-type-small); font-weight: var(--jot-weight-semibold); margin: 0; padding-inline-start: var(--jot-space-2); }
-  .source-sections { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: auto; padding: 0 var(--jot-space-3) var(--jot-space-3); }
-  .source-lane { display: flex; flex-direction: column; min-height: var(--jot-note-row-height); flex: 1 1 0; padding-block: var(--jot-space-1) var(--jot-space-2); border-radius: var(--jot-radius); }
-  .source-lane + .source-lane { border-block-start: var(--jot-line-width) solid var(--jot-color-line); margin-block-start: var(--jot-space-2); padding-block-start: var(--jot-space-2); }
-  .source-lane.is-collapsed, .source-lane.is-empty { flex: 0 0 auto; }
-  .source-lane[data-source-state="missing"].is-collapsed { margin-block-start: auto; }
-  .source-lane[data-source-state="missing"].is-collapsed .source-lane-heading { font-weight: var(--jot-weight-medium); }
+  .source-sections { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: auto; padding: 0 var(--jot-space-3); }
+  .source-lane {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(2 * var(--jot-note-row-height) + var(--jot-space-1) + var(--jot-space-2));
+    flex: var(--split-before, 1) 1 0;
+    padding-block: var(--jot-space-1) var(--jot-space-2);
+  }
+  .source-lane[data-source-state="missing"] { flex-grow: var(--split-after, 1); }
+  .sidebar-splitter {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    height: var(--jot-space-3);
+    cursor: row-resize;
+    touch-action: none;
+  }
+  .sidebar-splitter::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 50%;
+    border-block-start: var(--jot-line-width) solid var(--jot-color-line);
+  }
+  .sidebar-splitter:is(:hover, :active, :focus-visible)::before { border-color: var(--jot-color-focus); }
+  .library-sidebar > .sidebar-splitter, .source-divider:has(+ .source-lane.is-collapsed) {
+    margin-block-end: calc(-1 * var(--jot-space-1));
+  }
+  .library-sidebar > .sidebar-splitter::before, .source-divider:has(+ .source-lane.is-collapsed)::before {
+    inset-block-start: calc(100% - var(--jot-space-1));
+  }
+  .source-lane.is-collapsed { flex: 0 0 auto; min-height: var(--jot-note-row-height); }
+  .source-lane[data-source-state="missing"].is-collapsed {
+    margin-block-start: auto;
+    padding-block: calc(var(--jot-space-1) + var(--jot-line-width)) var(--jot-space-1);
+    flex-grow: 0;
+  }
+  .source-lane[data-source-state="missing"].is-collapsed .source-lane-heading {
+    min-height: 0;
+    padding-block: var(--jot-space-2);
+    font-weight: var(--jot-weight-medium);
+  }
   .source-lane-label { flex: none; margin: 0; font-size: var(--jot-type-small); color: var(--jot-color-muted); }
   .source-lane-heading {
     width: 100%;

@@ -6,6 +6,7 @@ import { sources, type NoteId, type SourceGroup } from "../../desktop/ipc";
 import { iconButton } from "../../ui/chrome";
 import { button, chevron, element, report } from "../../ui/dom";
 import { noteList } from "../../ui/note-list";
+import { sidebarSplitter } from "./sidebar-splitter";
 
 export function treeRow(title: Label, expanded: boolean, toggle: () => void) {
   const entry = button("", toggle, "library-node");
@@ -19,6 +20,7 @@ export function treeRow(title: Label, expanded: boolean, toggle: () => void) {
 
 export function sourceTree(open: (id: NoteId) => unknown, add: () => void) {
   const panel = element("section", "source-panel jot-sources");
+  panel.id = "workspace-sources";
   panel.setAttribute("role", "region");
   bindLabel(panel, "aria-label", localized("窗口便签"));
   const header = element("header", "library-section-heading");
@@ -61,6 +63,22 @@ export function sourceTree(open: (id: NoteId) => unknown, add: () => void) {
     }
   });
 
+  const divider = sidebarSplitter(body, {
+    label: localized("调整窗口便签分区高度"),
+    controls: "source-tree-live source-tree-missing",
+    storageKey: "jot-source-share",
+    defaultShare: 50,
+    prepare(delta) {
+      if (!collapsed.size) return true;
+      if (collapsed.size === 1 && !collapsed.has(delta > 0)) return false;
+      collapsed.clear();
+      draw();
+      return true;
+    },
+  });
+  divider.classList.add("source-divider");
+  body.append(divider);
+
   function draw() {
     const focused = (document.activeElement as HTMLElement | null)?.dataset.treeNode;
     for (const tree of body.querySelectorAll(".source-lane-tree:not([hidden])")) {
@@ -98,7 +116,6 @@ export function sourceTree(open: (id: NoteId) => unknown, add: () => void) {
       const groups = (data ?? []).map(group => ({
         app: group.app, windows: group.windows.filter(item => item.attached === live),
       })).filter(group => group.windows.length);
-      lane.classList.toggle("is-empty", !groups.length);
       if (!groups.length) {
         tree.append(element("p", "library-empty muted", () => live ? t("拖入文档或文本以选择窗口") : t("暂无离线窗口")));
       }
@@ -154,7 +171,13 @@ export function sourceTree(open: (id: NoteId) => unknown, add: () => void) {
       list.dispose();
       lists.delete(key);
     }
-    body.replaceChildren(...sections);
+    // Keep the handle connected when expanding a collapsed lane during a drag.
+    const before = divider.previousElementSibling;
+    const after = divider.nextElementSibling;
+    if (before) before.replaceWith(sections[0]);
+    else divider.before(sections[0]);
+    if (after) after.replaceWith(sections[1]);
+    else divider.after(sections[1]);
     for (const tree of body.querySelectorAll(".source-lane-tree:not([hidden])")) {
       tree.scrollTop = scrollPositions.get(tree.id) ?? 0;
     }

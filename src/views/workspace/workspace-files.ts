@@ -32,9 +32,9 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
   const selection = fileSelection(panel, renameFile, relativePath, flush);
 
   function renameFile(row: HTMLElement) {
-    const path = row.dataset.file!;
+    const path = row.dataset.directory ?? row.dataset.file!;
     editFileName(row, fileName(path), async name => {
-      await flush([path]);
+      if (row.dataset.file) await flush([path]);
       await change(path, { kind: "rename", name });
     });
   }
@@ -64,6 +64,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     const name = root && roots.some(path => path !== file.path && fileName(path) === file.name)
       ? file.path : file.name;
     const entry = treeRow(name, expanded.has(file.path), async () => {
+      entry.focus({ preventScroll: true });
       if (expanded.has(file.path)) {
         expanded.delete(file.path);
         ++request;
@@ -200,11 +201,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
       { label: desktopPlatform.reveal, run: () => invoke("reveal_file", { path }) },
       { label: t("复制绝对路径"), run: () => copyText(displayPath(path)) },
       { label: t("复制相对路径"), run: () => copyText(relativePath(path)) }, null,
-      { label: t("重命名…"), run: async () => {
-        if (!directory) { renameFile(row); return; }
-        const next = await fileDialog(t("重命名"), t("保存"), { initial: name });
-        if (next && next !== name) await change(path, { kind: "rename", name: next });
-      } },
+      { label: t("重命名…"), run: () => renameFile(row) },
       ...(!row.dataset.root ? [{ label: t("制作副本"), run: () => change(path, { kind: "duplicate" }) }] : []),
       ...(row.dataset.root ? [{ label: t("从工作区移除"), run: async () => {
         await invoke("remove_workspace_folder", { path });
@@ -215,6 +212,14 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
           detail: directory ? t("文件夹及其中所有内容都会移到{trash}。", { trash: desktopPlatform.trash }) : undefined }) !== undefined) await change(path, { kind: "trash" });
       } },
     ]);
+  });
+
+  panel.addEventListener("keydown", event => {
+    const row = event.target;
+    if (event.key === "F2" && row instanceof HTMLElement && row.dataset.directory) {
+      event.preventDefault();
+      renameFile(row);
+    }
   });
 
   const filesType = "application/x-jot-selected-files";
