@@ -5,8 +5,7 @@ import subprocess
 import tempfile
 import time
 
-from run import HERE, TARGET, build_test_app
-from storage import launch, stage
+from .harness import HERE, TARGET, build_test_app, launch, stage
 
 
 def exercise(work):

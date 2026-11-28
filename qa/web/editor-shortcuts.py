@@ -1,14 +1,11 @@
 """Use the bundled editor and Worker to verify custom shortcuts in WebKit."""
-from functools import partial
-from http.server import ThreadingHTTPServer
 import json
-import os
-from threading import Thread
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
-from scenarios.images import check_image_settings_and_picker
-from tooltips import IPC, PROJECT, Static
+from cases.images import check_image_settings_and_picker
+from fixtures import UI_IPC
+from harness import PROJECT, webkit_session
 
 TEST_IPC = """
 const original = window.__TAURI_INTERNALS__.invoke;
@@ -30,7 +27,7 @@ window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
 
 
 def verify(page, url):
-    page.add_init_script(IPC + TEST_IPC)
+    page.add_init_script(UI_IPC + TEST_IPC)
     page.goto(url)
     content = page.locator(".cm-content")
     expect(content).to_be_visible()
@@ -95,7 +92,7 @@ def verify_markdown(page, url, windows=False):
     window.__jotPlatform.os = 'windows';
     Object.defineProperty(navigator,'platform',{configurable:true,value:'Win32'});
     """ if windows else ""
-    page.add_init_script(IPC + TEST_IPC + platform)
+    page.add_init_script(UI_IPC + TEST_IPC + platform)
     page.goto(url)
     content = page.locator(".cm-content")
     expect(content).to_be_visible()
@@ -141,17 +138,10 @@ def verify_markdown(page, url, windows=False):
 
 
 if __name__ == "__main__":
-    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Static, directory=PROJECT / "dist")) as server:
-        Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            with sync_playwright() as playwright:
-                browser = playwright.webkit.launch(executable_path=os.getenv("WEBKIT_EXECUTABLE"))
-                verify(browser.new_page(), f"http://127.0.0.1:{server.server_port}/")
-                for windows in (False, True):
-                    test_page = browser.new_page()
-                    verify_markdown(test_page, f"http://127.0.0.1:{server.server_port}/", windows)
-                    test_page.close()
-                check_image_settings_and_picker(browser, f"http://127.0.0.1:{server.server_port}/", IPC)
-                browser.close()
-        finally:
-            server.shutdown()
+    with webkit_session() as (browser, url):
+        verify(browser.new_page(), url)
+        for windows in (False, True):
+            test_page = browser.new_page()
+            verify_markdown(test_page, url, windows)
+            test_page.close()
+        check_image_settings_and_picker(browser, url, UI_IPC)

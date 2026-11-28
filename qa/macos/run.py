@@ -11,9 +11,8 @@ import subprocess
 import tempfile
 import time
 
-HERE = Path(__file__).resolve().parent
-PROJECT = HERE.parents[1]
-TARGET = PROJECT / "qa/.cache/target"
+from .harness import HERE, PROJECT, TARGET, build_test_app
+
 WARM_SAMPLES = 12
 
 
@@ -349,73 +348,6 @@ def exercise(work, application, data, quick_key, smoke):
             if process is not None and process.poll() is None:
                 process.terminate()
                 process.wait(timeout=5)
-
-
-def build_test_app(work, identifier, samples, probe="probe.js", query=None, observer=None, data=None, native_probe=None, pasteboard=None):
-    dist = work / "dist"
-    subprocess.run(["pnpm", "build", "--outDir", str(dist)], cwd=PROJECT, check=True)
-    shutil.copyfile(HERE / probe, dist / "probe.js")
-    index = dist / "index.html"
-    query = query if query is not None else f"samples={samples}"
-    index.write_text(index.read_text().replace(
-        "</body>", f'<script type="module" src="/probe.js?{query}"></script></body>',
-    ))
-
-    native = work / "src-tauri"
-    shutil.copytree(PROJECT / "src-tauri", native, ignore=shutil.ignore_patterns("target", "gen"))
-    if pasteboard:
-        # Use a separate system pasteboard so the test never takes ownership of the user's clipboard.
-        ui = native / "src/platform/macos/objc/native_ui.m"
-        original = ui.read_text()
-        selector = ": NSPasteboard.generalPasteboard;"
-        assert original.count(selector) == 1
-        ui.write_text(original.replace(selector, f': [NSPasteboard pasteboardWithName:@"{pasteboard}"];'))
-    catalog = work / "src/desktop"
-    catalog.mkdir(parents=True)
-    for source in (PROJECT / "src/desktop").glob("shortcut-*.json"):
-        shutil.copyfile(source, catalog / source.name)
-    translations = work / "src/i18n"
-    translations.mkdir()
-    shutil.copyfile(PROJECT / "src/i18n/en.json", translations / "en.json")
-    if native_probe:
-        shutil.copyfile(native_probe, native / "src/qa_probe.m")
-        build = native / "build.rs"
-        build.write_text(build.read_text().replace(
-            'cc::Build::new()', 'cc::Build::new().file("src/qa_probe.m")',
-        ))
-    if observer:
-        shutil.copyfile(observer, native / "src/qa_observer.rs")
-        main = native / "src/main.rs"
-        program = main.read_text().replace("mod desktop;", "mod qa_observer;\nmod desktop;")
-        main.write_text(program.replace("tauri::generate_handler![", "tauri::generate_handler![qa_observer::qa_frame,"))
-    # These files differ between probes. copytree preserves their source mtimes,
-    # so a shared Cargo target could otherwise reuse the previous probe's build script.
-    (native / "build.rs").touch()
-    (native / "src/main.rs").touch()
-    config_path = native / "tauri.conf.json"
-    config = json.loads(config_path.read_text())
-    config["identifier"] = identifier
-    if data is not None:
-        config["app"]["appDirectoriesOverride"] = str(data.resolve())
-    config["app"]["security"]["capabilities"] = [
-        "default", "document", "picker",
-        {
-            "identifier": "qa-window-size",
-            "windows": ["main"],
-            "permissions": ["core:window:allow-set-size", "core:window:allow-set-position"],
-        },
-        {
-            "identifier": "qa-close-settings",
-            "windows": ["settings"],
-            "permissions": ["core:window:allow-close"],
-        },
-    ]
-    config_path.write_text(json.dumps(config, indent=2))
-    subprocess.run([
-        "cargo", "build", "--locked", "--target-dir", str(TARGET),
-        "--features", "tauri/custom-protocol",
-    ], cwd=native, check=True)
-    return TARGET / "debug/Jotiva"
 
 
 def main():

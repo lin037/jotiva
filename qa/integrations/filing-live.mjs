@@ -4,7 +4,7 @@ import { parseEnv } from "node:util";
 
 const env = { ...process.env };
 if (!env.JOT_JEV_API_KEY) {
-  const file = new URL("../.env", import.meta.url);
+  const file = new URL("../../.env", import.meta.url);
   const key = env.JEV_API_KEY ?? (existsSync(file) && parseEnv(readFileSync(file, "utf8")).JEV_API_KEY);
   if (!key) throw Error("请在项目 .env 中设置 JEV_API_KEY，或为自定义端点设置 JOT_JEV_API_KEY");
   env.JOT_JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone";

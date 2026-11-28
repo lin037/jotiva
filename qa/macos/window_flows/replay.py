@@ -7,12 +7,12 @@ from pathlib import Path
 import select
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
+
+from ..harness import FRAME_OBSERVER, build_test_app
+
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / 'macos'))
-from run import build_test_app
 CMD, ALT, CTRL = (1 << 20, 1 << 19, 1 << 18)
 KEY_CODES = {'1': 18, '2': 19, '3': 20, '0': 29, 'p': 35, 'return': 36, 'n': 45, 'w': 13, 'k': 40, 'escape': 53, 'backquote': 50, 'right': 124, 'down': 125, 'tab': 48, 'o': 31, 'backslash': 42, 'slash': 44}
 
@@ -280,8 +280,8 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='jot-window-flows-') as tmp:
         work = Path(tmp)
         ident = f'io.github.lin037.jot.qa.flow{time.time_ns():x}'
-        app = build_test_app(work, ident, 1, probe='../scenarios/observer.js', observer=HERE / 'observer.rs')
-        subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-Wno-deprecated-declarations', str(HERE.parent / 'macos/fixture.m'), '-framework', 'AppKit', '-framework', 'ApplicationServices', '-framework', 'Carbon', '-o', str(work / 'fixture')], check=True)
+        app = build_test_app(work, ident, 1, probe=HERE / 'observer.js', observer=FRAME_OBSERVER)
+        subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-Wno-deprecated-declarations', str(HERE.parent / 'fixture.m'), '-framework', 'AppKit', '-framework', 'ApplicationServices', '-framework', 'Carbon', '-o', str(work / 'fixture')], check=True)
         # WindowServer keyboard ownership in foreign full-screen Spaces depends on application activation.
         # Give each test process its own application identity, as in an installed desktop build.
         def app_bundle(executable, name, bundle_id):

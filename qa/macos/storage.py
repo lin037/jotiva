@@ -1,40 +1,13 @@
 """Check actual WebKit edits, filesystem conflicts and recovery across two Jotiva processes."""
 
-from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
-import subprocess
 import tempfile
 from threading import Thread
 import time
 
-from run import TARGET, build_test_app
-
-
-@contextmanager
-def launch(binary):
-    app = subprocess.Popen([binary])
-    try:
-        yield app
-    finally:
-        if app.poll() is None:
-            app.terminate()
-            app.wait(timeout=10)
-
-
-def stage(data, app, name):
-    deadline = time.monotonic() + 40
-    while app.poll() is None and time.monotonic() < deadline:
-        for path in (data / "notes").glob("[0-9]*.json"):
-            markdown = json.loads(path.read_bytes())["markdown"]
-            tag, _, payload = markdown.partition("\n")
-            if tag == "#probe:error":
-                raise AssertionError(payload)
-            if tag == "#probe:" + name:
-                return json.loads(payload)
-        time.sleep(.04)
-    raise RuntimeError(f"Waiting for {name}, application exit code {app.poll()}")
+from .harness import TARGET, build_test_app, launch, stage
 
 
 class ImageUpload(BaseHTTPRequestHandler):

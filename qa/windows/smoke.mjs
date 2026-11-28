@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
-const project = fileURLToPath(new URL("../", import.meta.url));
+const project = fileURLToPath(new URL("../../", import.meta.url));
 const native = path.join(project, "src-tauri");
 const target = path.join(native, "target");
 mkdirSync(target, {recursive: true});
@@ -33,9 +33,9 @@ writeFileSync(doc, original);
 const hostPage = path.join(work, "host.html");
 writeFileSync(hostPage, "<!doctype html><title>" + hostTitle + "</title><p>" + hostTitle + "</p>");
 cpSync(path.join(project, "dist"), dist, {recursive: true});
-cpSync(new URL("./windows/probe.js", import.meta.url), path.join(dist, "windows-probe.js"));
-cpSync(new URL("./desktop-probe.js", import.meta.url), path.join(dist, "probe.js"));
-cpSync(new URL("./terminal-probe.js", import.meta.url), path.join(dist, "terminal-probe.js"));
+cpSync(new URL("./probe.js", import.meta.url), path.join(dist, "windows-probe.js"));
+cpSync(new URL("../probes/desktop-probe.js", import.meta.url), path.join(dist, "probe.js"));
+cpSync(new URL("../probes/terminal-probe.js", import.meta.url), path.join(dist, "terminal-probe.js"));
 const page = path.join(dist, "index.html");
 writeFileSync(page, readFileSync(page, "utf8").replace("</body>", '<script type="module" src="/probe.js?desktop-input=1&host=' + encodeURIComponent(hostTitle) + '"></script></body>'));
 const config = {identifier: "io.github.lin037.jot.desktop.qa" + process.pid,
@@ -68,7 +68,7 @@ try {
     for (const request of results.filter(s => s.startsWith("# QA input "))) {
       if (completed.has(request)) continue;
       const action = JSON.parse(request.slice("# QA input ".length));
-      const script = action.systemCommand ? "./windows/menu.ps1" : "./windows/input.ps1";
+      const script = action.systemCommand ? "./menu.ps1" : "./input.ps1";
       const input = spawnSync("powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-File",
         fileURLToPath(new URL(script, import.meta.url))], {
         env: {...process.env, JOT_QA_INPUT: JSON.stringify(action), JOT_QA_SYSTEM_COMMAND: String(action.systemCommand ?? 0), JOT_QA_PID: String(app.pid),
@@ -80,7 +80,7 @@ try {
     }
     if (results.includes("# QA menu") && !openedMenu) {
       const selected = spawnSync("powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-File",
-        fileURLToPath(new URL("./windows/menu.ps1", import.meta.url))], {
+        fileURLToPath(new URL("./menu.ps1", import.meta.url))], {
         env: {...process.env, JOT_QA_PID: String(app.pid)}, stdio: "inherit", timeout: 10000
       });
       if (selected.status !== 0) throw Error("Unable to select native Tools > Settings");
@@ -95,7 +95,7 @@ try {
   for (let attempt = 0; app.exitCode === null && attempt < 100; attempt++) await delay(100);
   if (app.exitCode !== 0) throw Error("Confirmed quit did not exit cleanly");
   const selected = spawnSync("powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-File",
-    fileURLToPath(new URL("./windows/explorer.ps1", import.meta.url))], {env: {...process.env, JOT_QA_DOCUMENT: doc}, stdio: "inherit"});
+    fileURLToPath(new URL("./explorer.ps1", import.meta.url))], {env: {...process.env, JOT_QA_DOCUMENT: doc}, stdio: "inherit"});
   if (selected.status !== 0) throw Error("Explorer did not select the test document");
   if (readFileSync(path.join(library, "QA-find-01.md"), "utf8") !== "Original 1" ||
       !existsSync(path.join(library, "QA-find-01 (2).md"))) throw Error("Inline naming overwrote or lost a file");

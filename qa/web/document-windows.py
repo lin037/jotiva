@@ -1,144 +1,14 @@
 """Exercise the built editor and Worker in WebKit with a versioned IPC fixture."""
 import argparse
-import functools
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-import os
 from pathlib import Path
 import shutil
 import tempfile
-import threading
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
-PROJECT = Path(__file__).resolve().parents[1]
-IPC = (PROJECT / "qa/macos/browser-env.js").read_text() + r"""
-const label = new URL(location.href).searchParams.get("window");
-// Hold one real engine request so local typing can happen while it is in flight.
-window.workerMetrics = {live: 0, created: 0, peak: 0};
-window.Worker = class extends Worker {
-  constructor(...args) {
-    super(...args); ++workerMetrics.live; ++workerMetrics.created;
-    workerMetrics.peak = Math.max(workerMetrics.peak, workerMetrics.live);
-  }
-  terminate() { --workerMetrics.live; super.terminate(); }
-  postMessage(message, ...args) {
-    if (window.holdSync && message.body?.transaction?.origin === "system") {
-      window.holdSync = false;
-      window.releaseSync = () => super.postMessage(message, ...args);
-      return;
-    }
-    super.postMessage(message, ...args);
-  }
-};
-const subscribers = new Map();
-const bus = new BroadcastChannel("jot-test");
-window.notify = (name, payload) => {
-  for (const subscription of subscribers.values()) {
-    if (subscription.name === name) subscription.handler({event: name, payload});
-  }
-};
-bus.onmessage = ({data}) => { if (!window.pauseEvents) notify("desktop:notes-changed", data); };
-let sequence = 0;
-window.fileMenuCalls = [];
-window.filingRequests = [];
-window.filingDecisions = [];
-window.diskAnnouncements = 0;
-window.presentedFrames = [];
-window.__TAURI_INTERNALS__ = {
-  metadata: {currentWindow:{label}}, transformCallback: handler => handler,
-  invoke: async (key, args = {}) => {
-    if (key === "context_menu" || key === "copy_text" || key.endsWith("_action")) fileMenuCalls.push({key, args});
-    switch(key) {
-      case "context_menu": {
-        if (!window.pickFileAction) return null;
-        const index = args.labels.indexOf(window.pickFileAction);
-        if (index === -1) throw Error("Missing file action: " + window.pickFileAction);
-        return index;
-      }
-      case "open_document_window": window.separateDocument = args.id; return;
-      case "note_action": if (args.action.kind === "duplicate") return fixtureNote("duplicate", args);
-        throw Error("Unexpected note action " + args.action.kind);
-      case "copy_text": return;
-      case "plugin:event|listen":
-        subscribers.set(++sequence, {name:args.event,handler:args.handler}); return sequence;
-      case "plugin:event|unlisten": return;
-      case "plugin:window|set_title": return;
-      case "plugin:window|close": notify("tauri://close-requested"); return;
-      case "live_terminals": return 0;
-      case "close_editor_window": window.wasClosed = true; return;
-      case "document_menu": window.menu = args; return;
-      case "workspace_tab_menu": window.multipleTabs = args.multiple; return;
-      case "read_settings": return {preferences:{quick:"Control+Shift+Space",search:null,dock:null,local:{}}};
-      case "list_theme_files": return [];
-      case "read_appearance": return {baseSize:null, systemSize:13, mode:"light", accent:null,
-        workspace:{sidebar:null,outline:null}, stylesheet:null,
-        editing:{font:"system",wrapCode:true,foldHeadings:true,toolbar:true,headingScale:null,ruledPaper:false}};
-      case "inbox_directory": return "/tmp/Jotiva/其他";
-      case "list_folders": case "list_sources": return [];
-      case "workspace_roots": return window.previewIds ? ["/work"] : [];
-      case "workspace_children": return previewIds.map(id => ({name:id+".md",path:"/work/"+id+".md",directory:false}));
-      case "open_library_file": return Number(args.path.split("/").pop().split(".")[0]);
-      case "list_notes": return {items:[],more:false};
-      case "search_document_files": return [];
-      case "search_notes": return {current:[],attached:[],documents:[],more:false};
-      case "take_dropped_tabs": return (window.droppedTabs ?? []).splice(0);
-      case "read_tab_titles": return args.ids.map(id => ({id,title:window.tabNames?.[id] ?? "文档 "+id}));
-      case "initial_note": return 1;
-      case "quick_view": return {epoch:1,kind:"edit",id:2,pinned:false,standalone:true,source:null,
-        cursor: JSON.parse(sessionStorage.getItem("fixture-bookmark"))?.state};
-      case "quick_inactive": sessionStorage.setItem("fixture-bookmark", JSON.stringify(args.bookmark)); return;
-      case "quick_presented":
-        presentedFrames.push({epoch:args.epoch, mode:document.querySelector("#app").dataset.mode,
-          text:document.querySelector(".cm-content")?.innerText, editable:document.activeElement?.isContentEditable});
-        return;
-      case "read_card": {
-        const note = await fixtureNote("read", args);
-        return {id:note.id, title:"文档 " + note.id, source:note.source, folder:null, attached:false,
-          version:note.version, file:note.file, archivePath:note.archivePath};
-      }
-      case "open_editor_note": case "read_note": case "refresh_editor_note": {
-        if (key === "open_editor_note" && args.id === window.holdOpening) {
-          window.holdOpening = null;
-          await new Promise(resolve => { window.continueOpening = resolve; });
-        }
-        const {note, changed} = await fixtureNote("open", args);
-        if (changed) {
-          ++diskAnnouncements;
-          bus.postMessage(args.id);
-          queueMicrotask(() => notify("desktop:notes-changed", args.id));
-        }
-        return key !== "refresh_editor_note" || note.version > args.version ? note : null;
-      }
-      case "save_note": {
-        const version = await fixtureNote("save", args);
-        bus.postMessage(args.id);
-        queueMicrotask(() => notify("desktop:notes-changed", args.id));
-        return version;
-      }
-      case "new_note": return fixtureNote("new", {});
-      case "file_note": {
-        const {id, version, manual} = args;
-        window.filingRequests.push({id, version, manual});
-        if (window.filingError) throw Error(window.filingError);
-        const ticket = window.filingRequests.length;
-        args.started.onmessage(ticket);
-        if (window.holdFiling) await new Promise(resolve => { window.releaseFiling = resolve; });
-        return window.filingReply?.kind === "suggestion" ? {...window.filingReply, ticket} : window.filingReply;
-      }
-      case "cancel_filing": case "confirm_filing":
-        window.filingDecisions.push({command: key, ...args});
-        return "已归档至「研发」";
-      case "release_note": return;
-      default: throw Error("Unexpected IPC " + key);
-    }
-  }
-};
-window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {unregisterListener: (_name,id) => subscribers.delete(id)};
-"""
-
-class Assets(SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
+from cases.caret import check_heading_caret
+from fixtures import DOCUMENT_IPC
+from harness import PROJECT, webkit_session
 
 
 # Just like the native note store, all windows read the same committed revision.
@@ -374,6 +244,26 @@ def check_tabs_and_edges(page):
                           ("Control+Shift+Tab", 49), ("Control+Tab", 31)]:
         page.keyboard.press(key)
         page.wait_for_function("id => document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 '+id", arg=expected)
+    created = page.evaluate("""() => {
+      const before = workerMetrics.created;
+      const tabs = Array.from(document.querySelectorAll('[role=tab]'));
+      for (const tab of tabs) tab.click();
+      // Move backwards through a full wrap, then one more step from the last title.
+      for (let i = 0; i <= tabs.length; i++) {
+        window.dispatchEvent(new KeyboardEvent("keydown", {key:"Tab", code:"Tab", ctrlKey:true, shiftKey:true, cancelable:true}));
+      }
+      return before;
+    }""")
+    page.wait_for_function("document.querySelector('[role=tab][aria-selected=true]')?.dataset.note === '48' && document.activeElement?.matches('.cm-content')")
+    assert page.evaluate("workerMetrics.created") == created + 1, "Queued navigation mounted superseded documents"
+    page.evaluate("""() => {
+      const target = document.querySelector('[role=tab][data-note="36"]');
+      target.click();
+      target.closest('.document-tab').querySelector('.document-tab-close').click();
+      window.dispatchEvent(new KeyboardEvent("keydown", {key:"Tab", code:"Tab", ctrlKey:true, shiftKey:true, cancelable:true}));
+    }""")
+    page.wait_for_function("""!document.querySelector('[role=tab][data-note="36"]') &&
+      document.querySelector('[role=tab][aria-selected=true]')?.dataset.note === '47' && document.activeElement?.matches('.cm-content')""")
     page.reload()
     page.wait_for_function("window.menu?.exists")
     # A single tab leaves the equivalent unconsumed for the system Close Window command.
@@ -835,50 +725,41 @@ def main():
 
 
 def run(dist, selected, cases):
-    with ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Assets, directory=dist)) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            with sync_playwright() as playwright:
-                browser = playwright.webkit.launch(executable_path=os.getenv("WEBKIT_EXECUTABLE"))
-                base = f"http://127.0.0.1:{server.server_port}/"
-                for case in selected:
-                    print(f"WebKit: {case}", flush=True)
-                    records.clear()
-                    records.update({id: {"id": id, "source": "Jotiva", "version": 1, "markdown": "base text"} for id in [1, 2]})
-                    external_edits.clear()
-                    context = browser.new_context()
-                    context.expose_function("fixtureNote", fixture_note)
-                    context.add_init_script(IPC)
-                    if case == "sync":
-                        check_document_sync(context, base)
-                    else:
-                        url = f"{base}?window={cases[case][0]}"
-                        if case == "caret":
-                            records[1]["markdown"] = ""
-                        page = context.new_page()
-                        page.set_default_timeout(9000)
-                        if case == "history-compat":
-                            check_missing_history(page, url)
-                        else:
-                            page.goto(url)
-                            page.wait_for_function("window.menu?.exists")
-                            if case == "caret":
-                                from scenarios.caret import check_heading_caret
-                                check_heading_caret(page)
-                            elif case == "preview":
-                                check_preview_tabs(page)
-                            elif case == "resume":
-                                check_quick_resume(page)
-                            elif case == "history":
-                                check_tab_history(page)
-                            elif case == "capacity":
-                                check_tabs_and_edges(page)
-                            elif case == "filing":
-                                check_filing_triggers(page)
-                    context.close()
-                browser.close()
-        finally:
-            server.shutdown()
+    with webkit_session(dist) as (browser, base):
+        for case in selected:
+            print(f"WebKit: {case}", flush=True)
+            records.clear()
+            records.update({id: {"id": id, "source": "Jotiva", "version": 1, "markdown": "base text"} for id in [1, 2]})
+            external_edits.clear()
+            context = browser.new_context()
+            context.expose_function("fixtureNote", fixture_note)
+            context.add_init_script(DOCUMENT_IPC)
+            if case == "sync":
+                check_document_sync(context, base)
+            else:
+                url = f"{base}?window={cases[case][0]}"
+                if case == "caret":
+                    records[1]["markdown"] = ""
+                page = context.new_page()
+                page.set_default_timeout(9000)
+                if case == "history-compat":
+                    check_missing_history(page, url)
+                else:
+                    page.goto(url)
+                    page.wait_for_function("window.menu?.exists")
+                    if case == "caret":
+                        check_heading_caret(page)
+                    elif case == "preview":
+                        check_preview_tabs(page)
+                    elif case == "resume":
+                        check_quick_resume(page)
+                    elif case == "history":
+                        check_tab_history(page)
+                    elif case == "capacity":
+                        check_tabs_and_edges(page)
+                    elif case == "filing":
+                        check_filing_triggers(page)
+            context.close()
 
 
 if __name__ == "__main__":

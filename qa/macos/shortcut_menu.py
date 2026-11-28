@@ -5,8 +5,7 @@ from pathlib import Path
 import tempfile
 import time
 
-from run import HERE, TARGET, build_test_app
-from storage import launch, stage
+from .harness import HERE, TARGET, build_test_app, launch, stage
 
 
 def exercise(work, standalone=False):
@@ -17,7 +16,7 @@ def exercise(work, standalone=False):
         keys["standalone"] = None
     (data / "settings.json").write_text(json.dumps(keys))
     identifier = f"io.github.lin037.jot.qa.shortcuts{time.time_ns():x}"
-    binary = build_test_app(work, identifier, 1, probe="shortcut-menu.js", data=data, query="standalone" if standalone else None,
+    binary = build_test_app(work, identifier, 1, probe=HERE / "shortcut-menu.js", data=data, query="standalone" if standalone else None,
                             observer=HERE / "shortcut-menu.rs", native_probe=HERE / "shortcut-menu.m")
     with launch(binary) as app:
         if standalone:

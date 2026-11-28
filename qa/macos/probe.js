@@ -874,11 +874,18 @@ if (label === "quick") {
     const at = await run("plugin:window|inner_position", { label });
     const scale = await run("plugin:window|scale_factor", { label });
     const rect = title.getBoundingClientRect();
+    let pressed;
+    document.addEventListener("pointerdown", event => {
+      pressed = { target: event.target.className, x: event.clientX, y: event.clientY };
+    }, { capture: true, once: true });
     await record("folded-drag", { x: at.x / scale + rect.x + rect.width / 2, y: at.y / scale + rect.y + rect.height / 2 });
     await waitFor(async () => {
       const moved = await run("plugin:window|inner_position", { label });
       return Math.abs(at.x - moved.x) > 20 * scale;
-    }, "dragging the folded filename moves the native window");
+    }, "dragging the folded filename moves the native window").catch(async error => {
+      const now = await run("plugin:window|inner_position", { label });
+      throw Error(error + " " + JSON.stringify({ at, now, rect, pressed }));
+    });
     await waitFor(() => title.matches(":not(:active)"), "release folded title after drag");
     if ((await run("quick_view")).kind !== "summary" || document.querySelector(".quick-folded input")) throw new Error("Dragging the folded title activated it");
     press(title, "F2", "F2");

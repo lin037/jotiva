@@ -7,7 +7,7 @@ import argparse
 import tempfile
 import time
 
-from run import HERE, TARGET, build_test_app
+from .harness import HERE, TARGET, build_test_app
 
 
 def check(work, data, binary, keep_main, repeat_shortcut, restart, dock):
@@ -149,5 +149,5 @@ if __name__ == "__main__":
         if options.dock:
             query += "&dock=1"
         data = work / "data"
-        binary = build_test_app(work, identifier, 1, probe="sibling-windows.js", query=query, data=data)
+        binary = build_test_app(work, identifier, 1, probe=HERE / "sibling-windows.js", query=query, data=data)
         check(work, data, binary, keep_main, options.repeat_shortcut, options.restart, options.dock)

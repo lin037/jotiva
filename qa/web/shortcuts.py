@@ -7,7 +7,8 @@ import tempfile
 
 from playwright.sync_api import sync_playwright
 
-PROJECT = Path(__file__).resolve().parents[1]
+from harness import PROJECT
+
 BINDINGS = [
     ("Meta+KeyN", "newDocument"), ("Meta+KeyS", "save"), ("Meta+KeyK", "search"),
     ("Meta+Shift+KeyO", "overview"), ("Meta+Shift+KeyL", "sidebar"), ("Meta+Comma", "settings"),

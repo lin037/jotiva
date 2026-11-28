@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { accentColors, accentPresets } from "../src/appearance/accent.ts";
+import { accentColors, accentPresets } from "../../src/appearance/accent.ts";
 
 function luminance(hex) {
   const [r, g, b] = hex.slice(1).match(/../g).map(pair => {
@@ -42,7 +42,7 @@ test("custom button labels and accent text stay readable in both appearances", (
 });
 
 test("search highlights preserve the contrast of body text and muted text", () => {
-  const css = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../src/styles/tokens.css", import.meta.url), "utf8");
   for (const theme of css.split(':root[data-jot-scheme="dark"]')) {
     const color = name => theme.match(new RegExp("--jot-color-" + name + ": (#[a-f0-9]{6});"))[1];
     for (const foreground of ["text", "muted"]) {

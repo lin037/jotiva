@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from threading import Event, Thread
 
-PROJECT = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parent
 PAYLOAD = {"state": "测试便签", "questions": {"destination": {"type": "choice"}}}
 REPLY = b'{"answers":{"destination":{"type":"choice","choice":"other"}}}'
 
@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory(prefix="jot-http-qa-") as directory:
         subprocess.run([
             "clang", "-fobjc-arc", "-framework", "AppKit", "-framework", "Security",
             "-framework", "LocalAuthentication", "-lcurl",
-            str(PROJECT / f"qa/macos/{name}.m"), "-o", str(binary),
+            str(HERE / f"{name}.m"), "-o", str(binary),
         ], check=True)
         return binary
     subprocess.run([compile_probe("filing-key")], check=True, timeout=4)

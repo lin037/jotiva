@@ -1,16 +1,13 @@
 """Verify preset colors in rendered Mermaid diagrams and theme imports across desktop views."""
-from functools import partial
-from http.server import ThreadingHTTPServer
 import io
 import json
-import os
 import re
-from threading import Thread
 
 from PIL import Image
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
-from tooltips import IPC, PROJECT, Static
+from fixtures import UI_IPC
+from harness import PROJECT, webkit_session
 
 THEME = PROJECT / "docs/assets/ink-and-steel.css"
 BLUEPRINT = PROJECT / "docs/assets/blueprint.css"
@@ -83,7 +80,7 @@ def check_dialog_backdrop(page, expected):
 
 def check_task_paint(browser, url):
     context = browser.new_context(device_scale_factor=2)
-    context.add_init_script(IPC + "\nnote.markdown = '# Tasks\\n\\n- [x] live\\n- [x] projection\\n- [ ] open';")
+    context.add_init_script(UI_IPC + "\nnote.markdown = '# Tasks\\n\\n- [x] live\\n- [x] projection\\n- [ ] open';")
     page = context.new_page()
     page.goto(url + "?view=main")
     boxes = page.locator(".jot-task-checkbox:visible")
@@ -136,7 +133,7 @@ def check_diagram_presets(browser, url):
     }
     markdown = "Notes\n\n" + "\n\n".join(f"```mermaid\n{source}\n```" for source, _ in diagrams.values())
     context = browser.new_context(color_scheme="light", viewport={"width": 1250, "height": 6800})
-    context.add_init_script(IPC + STYLESHEET_IPC + "\nnote.markdown = " + json.dumps(markdown) + ";")
+    context.add_init_script(UI_IPC + STYLESHEET_IPC + "\nnote.markdown = " + json.dumps(markdown) + ";")
     workspace, settings = context.new_page(), context.new_page()
     workspace.goto(url + "?view=main")
     settings.goto(url + "?view=settings")
@@ -222,7 +219,7 @@ gantt
 ```
 """
     context = browser.new_context(color_scheme="light", viewport={"width": 1250, "height": 1000})
-    context.add_init_script(IPC + STYLESHEET_IPC + "\nnote.markdown = " + json.dumps(markdown) + ";")
+    context.add_init_script(UI_IPC + STYLESHEET_IPC + "\nnote.markdown = " + json.dumps(markdown) + ";")
     workspace, settings = context.new_page(), context.new_page()
     workspace.goto(url + "?view=main")
     settings.goto(url + "?view=settings")
@@ -288,7 +285,7 @@ gantt
 
 def check_installed_themes(browser, url):
     context = browser.new_context(color_scheme="light")
-    context.add_init_script(IPC + STYLESHEET_IPC)
+    context.add_init_script(UI_IPC + STYLESHEET_IPC)
     settings, workspace = context.new_page(), context.new_page()
     settings.goto(url + "?view=settings")
     workspace.goto(url + "?view=main")
@@ -375,7 +372,7 @@ def verify(browser, url):
     check_diagram_palette(browser, url)
     check_task_paint(browser, url)
     context = browser.new_context(color_scheme="light")
-    context.add_init_script(IPC + STYLESHEET_IPC)
+    context.add_init_script(UI_IPC + STYLESHEET_IPC)
     settings = context.new_page()
     settings.goto(url + "?view=settings")
     workspace = context.new_page()
@@ -466,13 +463,5 @@ def verify(browser, url):
 
 
 if __name__ == "__main__":
-    assert (PROJECT / "dist/index.html").is_file(), "Run pnpm build first"
-    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Static, directory=PROJECT / "dist")) as server:
-        Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            with sync_playwright() as playwright:
-                browser = playwright.webkit.launch(executable_path=os.getenv("WEBKIT_EXECUTABLE"))
-                verify(browser, f"http://127.0.0.1:{server.server_port}/")
-                browser.close()
-        finally:
-            server.shutdown()
+    with webkit_session() as (browser, url):
+        verify(browser, url)

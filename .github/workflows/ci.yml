@@ -62,10 +62,10 @@ jobs:
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
-          xvfb-run -a dbus-run-session -- python3 qa/linux-smoke.py
-          xvfb-run -a dbus-run-session -- python3 qa/linux-smoke.py --wayland
+          xvfb-run -a dbus-run-session -- python3 qa/linux/smoke.py
+          xvfb-run -a dbus-run-session -- python3 qa/linux/smoke.py --wayland
           pnpm tauri build --debug --bundles deb
-          xvfb-run -a dbus-run-session -- python3 qa/linux-package.py src-tauri/target/debug/bundle/deb/*.deb
+          xvfb-run -a dbus-run-session -- python3 qa/linux/package.py src-tauri/target/debug/bundle/deb/*.deb
 
   webkit:
     name: WebKit and local integrations
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
-      - run: python3 -m pip install -r qa/requirements.txt
+      - run: python3 -m pip install -r qa/web/requirements.txt
       - run: python3 -m playwright install webkit
       - run: pnpm test:web
       - run: pnpm test:shortcuts

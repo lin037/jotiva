@@ -1,18 +1,14 @@
 """Check the painted scrollbar in WebKit, including containers added after startup."""
-from functools import partial
-from http.server import ThreadingHTTPServer
 from io import BytesIO
-import os
-from threading import Thread
 
 from PIL import Image
-from playwright.sync_api import sync_playwright
 
-from tooltips import IPC, PROJECT, Static
+from fixtures import UI_IPC
+from harness import webkit_session
 
 
 def verify(page, url):
-    page.add_init_script(IPC + """
+    page.add_init_script(UI_IPC + """
       note.markdown = Array.from({length:90}, (_,i) => '# 章节 ' + i + '\\n\\n会议记录').join('\\n\\n');
     """)
     page.goto(url)
@@ -55,12 +51,5 @@ def verify(page, url):
 
 
 if __name__ == '__main__':
-    with ThreadingHTTPServer(('127.0.0.1', 0), partial(Static, directory=PROJECT / 'dist')) as server:
-        Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            with sync_playwright() as playwright:
-                browser = playwright.webkit.launch(executable_path=os.getenv('WEBKIT_EXECUTABLE'))
-                verify(browser.new_page(viewport={'width': 960, 'height': 620}), f'http://127.0.0.1:{server.server_port}/')
-                browser.close()
-        finally:
-            server.shutdown()
+    with webkit_session() as (browser, url):
+        verify(browser.new_page(viewport={'width': 960, 'height': 620}), url)

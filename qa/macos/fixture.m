@@ -171,7 +171,9 @@ static const char *drag_file(pid_t jot_pid, CGPoint start, NSWindow *target, BOO
             (long)[windows.firstObject[(__bridge NSString *)kCGWindowLayer] integerValue], NSStringFromRect(quickFrame).UTF8String);
         return "start outside Jotiva";
     }
-    NSPoint end = target ? exposed_point(target) : NSMakePoint(start.x + (start.x < NSMidX(screen.frame) ? 48 : -48), start.y + 8);
+    // Window dragging starts after the title's pointer threshold and a native IPC round trip.
+    // Leave enough travel after that handoff for the position assertion on a busy desktop.
+    NSPoint end = target ? exposed_point(target) : NSMakePoint(start.x + (start.x < NSMidX(screen.frame) ? 120 : -120), start.y + 8);
     if (!end.x) {
         fprintf(stderr, "fixture=%ld visible=%d activeSpace=%d frame=%s screen=%s topmost=%ld\n",
             (long)target.windowNumber, target.visible, target.onActiveSpace,

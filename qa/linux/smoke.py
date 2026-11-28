@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 
-project = Path(__file__).resolve().parents[1]
+project = Path(__file__).resolve().parents[2]
 native = project / "src-tauri"
 target = Path(os.environ.get("CARGO_TARGET_DIR", native / "target")).resolve()
 cache = Path.home() / ".cache" / "jotiva-qa"
@@ -46,8 +46,8 @@ with tempfile.TemporaryDirectory(dir=cache) as directory, ExitStack() as stack:
     work = Path(directory)
     dist = work / "dist"
     shutil.copytree(project / "dist", dist)
-    shutil.copyfile(project / "qa/desktop-probe.js", dist / "probe.js")
-    shutil.copyfile(project / "qa/terminal-probe.js", dist / "terminal-probe.js")
+    shutil.copyfile(project / "qa/probes/desktop-probe.js", dist / "probe.js")
+    shutil.copyfile(project / "qa/probes/terminal-probe.js", dist / "terminal-probe.js")
     host_title = f"Jotiva-QA-{os.getpid()}"
     scenario = "wayland=1" if wayland else "host=" + host_title
     page = dist / "index.html"

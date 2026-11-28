@@ -1,0 +1,45 @@
+"""Run the WebKit UI suite or replay a single settings or window scenario."""
+import argparse
+
+from cases.images import check_image_settings_and_picker
+from cases.quick_note import verify_folded_actions, verify_quick_appearance
+from cases.settings import verify_filing_settings, verify_language, verify_shortcut_settings
+from cases.workspace import verify_desktop_titlebar, verify_tree_focus, verify_workspace
+from fixtures import UI_IPC
+from harness import webkit_session
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--quick-appearance", action="store_true")
+    mode.add_argument("--folded", action="store_true")
+    mode.add_argument("--windows-titlebar", action="store_true")
+    mode.add_argument("--tree-focus", action="store_true")
+    mode.add_argument("--shortcut-settings", action="store_true")
+    mode.add_argument("--filing-settings", action="store_true")
+    mode.add_argument("--image-settings", action="store_true")
+    options = parser.parse_args()
+    with webkit_session() as (browser, url):
+        if options.quick_appearance:
+            verify_quick_appearance(browser, url)
+        elif options.folded:
+            verify_folded_actions(browser, url)
+        elif options.windows_titlebar:
+            verify_desktop_titlebar(browser, url, "windows")
+        elif options.shortcut_settings:
+            verify_shortcut_settings(browser, url)
+        elif options.filing_settings:
+            verify_filing_settings(browser, url)
+        elif options.image_settings:
+            check_image_settings_and_picker(browser, url, UI_IPC)
+        else:
+            verify_tree_focus(browser, url)
+            if not options.tree_focus:
+                for platform in ("windows", "linux"):
+                    verify_desktop_titlebar(browser, url, platform)
+                verify_quick_appearance(browser, url)
+                verify_folded_actions(browser, url)
+                verify_language(browser, url)
+                verify_workspace(browser, url)
+    print("WebKit checks passed.")

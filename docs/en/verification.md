@@ -26,7 +26,7 @@ Set up the Python environment and Playwright WebKit once:
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install -r qa/requirements.txt
+python3 -m pip install -r qa/web/requirements.txt
 python3 -m playwright install webkit
 pnpm test:web
 ```
@@ -35,7 +35,7 @@ pnpm test:web
 
 | Command | Coverage |
 | --- | --- |
-| `pnpm test:web:editor` | Cross-window merge & conflict recovery, tab undo history, quick-note resume, and worker reclamation (`python3 qa/document-windows.py --sync` / `--history` / `--resume`). |
+| `pnpm test:web:editor` | Cross-window merge & conflict recovery, tab undo history, quick-note resume, and worker reclamation (`python3 qa/web/document-windows.py --sync` / `--history` / `--resume`). |
 | `pnpm test:web:ui` | File tree, window picker, focus navigation, and Accessibility grant/revoke/retry flows. |
 | `pnpm test:web:visual` | Screenshot checks for heading carets and scrollbars (best run on a fixed display scale). |
 | `pnpm test:theme` | Theme import, update, rename, and global CSS formatting/sync across windows. |
@@ -43,39 +43,46 @@ pnpm test:web
 | `pnpm test:capacity` | Large-folder scans, tree pagination, multiple tabs, and long-document scrolling. |
 | `pnpm test:filing` | Loopback HTTP test for Jev filing, timeouts, errors, API key management, and confirmation moves (no live API key required). |
 | `pnpm test:filing:live` | Optional live check: set `JEV_API_KEY` in `.env`, or export `JOT_JEV_ENDPOINT` and `JOT_JEV_API_KEY` for a custom endpoint. |
-| `python3 qa/document-windows.py --history-compat` | Upgrade diagnostic checking tab switches when history snapshots are unavailable. |
+| `python3 qa/web/document-windows.py --history-compat` | Upgrade diagnostic checking tab switches when history snapshots are unavailable. |
 
 ---
 
 ## 3. Native Desktop Smoke Tests
 
+### Desktop performance baseline
+
+Run `pnpm test:performance` on macOS to measure typing, document switching, source pagination, and saves. Each workload checks the result of the operation. Use `pnpm test:performance --case switch` for document switching alone, or select `input`, `source`, or `save`. [Workloads and baseline](../../qa/performance/README.md)
+
+Use `pnpm test:performance:interaction --release --case launch` to time a new process until the workspace appears and the first document becomes editable. Select `--case burst` for queued tab selections or `--case render` to check visible text, editing readiness, and jumps between the ends of a long document.
+
 ### Windows
-On an unlocked Windows desktop with Microsoft Edge and WebView2 Runtime, run `pnpm build` followed by `node qa/windows-smoke.mjs`. The script uses isolated profiles and a 350-line UTF-8 CRLF fixture to test drag-to-attach, long-document shortcuts, cross-window sync, host close detachment, and Explorer file reveal.
+On an unlocked Windows desktop with Microsoft Edge and WebView2 Runtime, run `pnpm build` followed by `node qa/windows/smoke.mjs`. The script uses isolated profiles and a 350-line UTF-8 CRLF fixture to test drag-to-attach, long-document shortcuts, cross-window sync, host close detachment, and Explorer file reveal.
 
 ### Linux
 On Ubuntu 24.04 or WSL Ubuntu, install `xvfb xauth dbus-x11 openbox xdotool zenity weston thunar fonts-noto-cjk` in addition to build prerequisites, run `pnpm build`, then run:
 
 ```sh
 GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
-  xvfb-run -a dbus-run-session -- python3 qa/linux-smoke.py
+  xvfb-run -a dbus-run-session -- python3 qa/linux/smoke.py
 WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
-  xvfb-run -a dbus-run-session -- python3 qa/linux-smoke.py --wayland
+  xvfb-run -a dbus-run-session -- python3 qa/linux/smoke.py --wayland
 ```
 
-To verify `.deb` file associations, run `xvfb-run -a dbus-run-session -- python3 qa/linux-package.py <path-to.deb>`.
+To verify `.deb` file associations, run `xvfb-run -a dbus-run-session -- python3 qa/linux/package.py <path-to.deb>`.
 
 ### macOS
 Run on an unlocked, logged-in macOS desktop and avoid touching the keyboard/mouse during automated input runs (the shared test binary builds into `qa/.cache/target`):
 
 | Scenario | Command |
 | --- | --- |
-| Standard native smoke run | `pnpm test:macos:smoke` (or `python3 qa/macos/run.py --smoke --quick-key u` if the default shortcut is taken) |
+| Standard native smoke run | `pnpm test:macos:smoke` (or `python3 -m qa.macos.run --smoke --quick-key u` if the default shortcut is taken) |
 | Disk persistence, conflicts & restart recovery | `pnpm test:macos:storage` |
 | Shortcut recording, menus & global conflicts | `pnpm test:macos:shortcuts` |
-| Build isolated test bundle only | `python3 qa/macos/run.py --build-only` |
-| Multi-window z-order & document flows | `python3 qa/macos/sibling-windows.py` (`--main-open`), `python3 qa/scenarios/window_flows.py capture documents` |
-| Multi-display, fullscreen host & Spaces | `python3 qa/scenarios/window_flows.py displays fullscreen`, `python3 qa/scenarios/window_flows.py spaces --space-display 1` |
-| Cold/warm quick-note launch & WebView rebuild | `python3 qa/macos/run.py --quick-key u` |
+| Drop or paste files into workspace and archive folders | `python3 -m qa.macos.folder_import` |
+| Build isolated test bundle only | `python3 -m qa.macos.run --build-only` |
+| Multi-window z-order & document flows | `python3 -m qa.macos.sibling_windows` (`--main-open`), `python3 -m qa.macos.window_flows.replay capture documents` |
+| Multi-display, fullscreen host & Spaces | `python3 -m qa.macos.window_flows.replay displays fullscreen`, `python3 -m qa.macos.window_flows.replay spaces --space-display 1` |
+| Cold/warm quick-note launch & WebView rebuild | `python3 -m qa.macos.run --quick-key u` |
 
 ---
 

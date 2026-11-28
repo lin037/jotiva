@@ -8,7 +8,8 @@ import tempfile
 
 from playwright.sync_api import expect, sync_playwright
 
-PROJECT = Path(__file__).resolve().parents[1]
+from harness import PROJECT
+
 BUILD = """
 import {build} from 'vite';
 await build({configFile: false, logLevel: 'error', build: {
@@ -59,6 +60,19 @@ def check_capacity(page):
     assert not page.evaluate("fileCalls.some(([cmd]) => cmd === 'open_library_file')")
     page.locator('[data-file="/work/专题/长文件名-1999.md"]').click()
     page.wait_for_function("fileCalls.some(([cmd,args]) => cmd === 'open_library_file' && args.path === '/work/专题/长文件名-1999.md')")
+    writes = page.evaluate("""() => {
+      const tree = document.querySelector(".workspace-files");
+      const observer = new MutationObserver(() => {});
+      observer.observe(tree, {subtree:true, attributes:true, attributeFilter:["aria-current","aria-pressed"]});
+      const path = "/work/专题/长文件名-1999.md";
+      testSidebar.setActive(42, path);
+      const first = observer.takeRecords().length;
+      testSidebar.setActive(42, path);
+      const repeat = observer.takeRecords().length;
+      observer.disconnect();
+      return [first, repeat];
+    }""")
+    assert 0 < writes[0] <= 4 and writes[1] == 0, writes
     print("2,000 file rows opened in batches of 80. The final file opened at the expected path.")
 
 
