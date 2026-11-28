@@ -26,7 +26,7 @@ Business logic interacts with the OS through `HostBackend` and `FileManager` tra
 
 - **Single entry, label-based routing**: All windows share one frontend bundle; `src/main.ts` mounts the matching view by Tauri window label (`main`, `settings`, `quick` / `quick-*`, `document-*`).
 - **One active workspace editor**: The main window keeps only the active tab's editor and worker live. Switching tabs flushes pending edits and saves undo history, selection, scroll position, and mode (`live-preview` or `source`). Standalone document windows each run their own session.
-- **Epoch handshake & reclamation**: `desktop.rs` tags quick-note view switches with a monotonically increasing `epoch` and drops stale acknowledgments. Collapsed notes can reclaim their worker, and idle hidden windows can release their WebView while staying reachable via a registered global shortcut or the menu bar / system tray.
+- **Epoch handshake & reclamation**: `desktop.rs` tags quick-note view switches with a monotonically increasing `epoch` and drops stale acknowledgments. Folding a note keeps its window, title bar, width, and screen anchor, and hides the editor and status bar. The folded note retains its editor, worker, and undo history until the note changes or the window closes. Idle hidden windows can release their WebView while staying reachable via a registered global shortcut or the menu bar / system tray.
 
 ---
 
@@ -47,6 +47,7 @@ Application state lives under Tauri's `app_data_dir()` (`~/Library/Application S
 | `notes/其他/*.md` | Plain Markdown files in the default Inbox (created empty when you start a window note). |
 | `notes/<id>.json` | Note content snapshot, revision, title, archive path, and source info. |
 | `notes/window-bindings.json`, `notes/sources.json` | Window attachments and registered sources (`notes/closing-sources/` tracks pending unbinds across restarts). |
+| `note-layouts.json` | Per-source note positions, folded state, and original screen bounds for restoring on the current display. |
 | `workspace.json`, `folders.json` | Registered workspace roots (read lazily per expanded level) and archive folder metadata/Jev flags. |
 | `appearance.json`, `settings.json` | Selected theme, typography, global CSS tweaks, and shortcut overrides. |
 | `themes/` | Imported CSS theme files. |

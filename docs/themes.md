@@ -51,7 +51,6 @@ Jotiva 将 **「整套外观主题」** 和 **「个人排版偏好」** 拆开�
   --jot-color-on-accent: #ffffff;
   --jot-color-sidebar: #f5f2fa;
   --jot-editor-scale: 1.15;
-  --jot-quick-scale: 1.08;
   --jot-sidebar-width: clamp(12rem, 24%, 17rem);
 }
 
@@ -67,8 +66,8 @@ Jotiva 将 **「整套外观主题」** 和 **「个人排版偏好」** 拆开�
 | --- | --- |
 | **基础配色** | `--jot-color-bg`、`--jot-color-text`、`--jot-color-muted`、`--jot-color-hover`、`--jot-color-active`、`--jot-color-line`、`--jot-color-backdrop` |
 | **强调与焦点** | `--jot-color-accent`、`--jot-color-accent-fill`、`--jot-color-on-accent`、`--jot-color-focus`、`--jot-focus-ring` |
-| **布局与字号** | `--jot-color-chrome`、`--jot-color-sidebar`、`--jot-sidebar-width`、`--jot-outline-width`、`--jot-font-base`、`--jot-editor-scale`、`--jot-quick-scale` |
-| **正文与稿纸** | `--jot-editor-font-family`、`--jot-editor-font-size`、`--jot-quick-font-size`、`--jot-editor-pad-inline`、`--jot-color-rule-paper`、`--jot-editor-heading-ratio-1`–`6` |
+| **布局与字号** | `--jot-color-chrome`、`--jot-color-sidebar`、`--jot-sidebar-width`、`--jot-outline-width`、`--jot-font-base`、`--jot-editor-scale` |
+| **正文与稿纸** | `--jot-editor-font-family`、`--jot-editor-font-size`、`--jot-editor-pad-inline`、`--jot-color-rule-paper`、`--jot-editor-heading-ratio-1`–`6` |
 | **代码块与引用** | `--jot-color-surface`（行内代码底色）、`--jot-color-quote`、`--jot-color-line-strong` |
 | **Mermaid 图表** | 流程图/时序图等自动映射 `--jot-color-surface`、`--jot-color-accent`、`--jot-color-text`、`--jot-color-muted`；多系列图（饼图/Git/思维导图/时间线）使用 `--jot-color-series-1` 至 `12` |
 | **窗口与局部范围** | `.jot-workspace`、`.jot-document-window`、`.jot-quick`、`.jot-titlebar`、`.jot-sidebar`、`.jot-settings`、`.jot-editor[data-jot-context="workspace"]`、`.jot-editor[data-jot-context="quick"]` |

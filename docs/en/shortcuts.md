@@ -17,6 +17,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 | Action | macOS | Windows / Linux |
 | --- | --- | --- |
 | Open Quick Note (global) | `Control+Shift+Space` | `Ctrl+Shift+Space` |
+| New independent quick note (global, always on top) | `Option+Shift+Space` | `Alt+Shift+Space` |
 | Find notes and documents (and jump to host window) | `⌘K` | `Ctrl+K` |
 | Return focus to host window | `⌘Enter` | `Ctrl+Enter` |
 | Return to main window | `` ⌘` `` | `` Ctrl+` `` |
@@ -38,7 +39,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 | Open local document | `⌘O` | `Ctrl+O` |
 | Save immediately | `⌘S` | `Ctrl+S` |
 | Close tab or window | `⌘W` | `Ctrl+W` |
-| Switch to previous document | `⌃Tab` | `Ctrl+Tab` |
+| Cycle right / left in tab order | `⌃Tab` / `⌃⇧Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | Focus directly: Editor / Workspace / Archive | `⌘1` / `⌘2` / `⌘3` | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` |
 | Cycle focus across regions (editor / tree / outline) | `F6` / `⇧F6` | `F6` / `Shift+F6` |
 | Choose focus region from list | `⌥F6` | `Alt+F6` |
@@ -81,4 +82,4 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 
 ## 4. Customizing Shortcuts
 
-In **Settings → Shortcuts**, filter by action name or key combination. Click a configurable shortcut, press the new key chord, and click **Save shortcuts** (press `Esc` to cancel recording). Actions marked **Unassigned** (such as **Renumber ordered list**, **Expand all sections**, or global **Find notes and documents** and **Dock right or restore**) can also be assigned keys here.
+In **Settings → Shortcuts**, filter by action name or key combination. Click a configurable shortcut, press the new key chord, and click **Save shortcuts** (press `Esc` to cancel recording). Actions marked **Unassigned** (such as **Renumber ordered list**, **Expand all sections**, or global **Focus the window’s note**, **Find notes and documents**, and **Dock right or restore**) can also be assigned keys here.

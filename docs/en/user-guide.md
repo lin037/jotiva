@@ -36,6 +36,10 @@ Whenever you are reading documentation, attending a meeting, or debugging in ano
 2. **Return focus without the mouse**: When you finish jotting something down in an attached note, press **`Cmd+Enter`** (macOS) or **`Ctrl+Enter`** (Windows / Linux) to hand keyboard focus straight back to the host window.
 3. **Auto-hide, collapse, or pin**: Press **`Esc`** to collapse a note into a compact summary bar, or click the pin icon to **Keep above other windows**. When you switch to another app, unpinned attached notes hide automatically and reappear when you return.
 
+Double-click the title to rename a note, or focus it and press F2. This works both expanded and folded. Press Enter on a folded title to expand. While folded, you can pin the note, open More, or choose an attachment target in a separate window. On the docked list, click a filename or press Enter to open just that note. Activate the same row again to tuck the note away and keep the list visible. **Restore note layout** returns the group to its previous positions and folded states. Closing the host or quitting Jotiva saves each note’s position and folded state for recovery. On macOS, Jotiva restores the group when it recognizes the same host. On Windows and X11, choose a host for an offline note to restore its saved layout.
+
+Press `Alt+Shift+Space` (`Option+Shift+Space` on Mac), or choose **New independent quick note** in the Window or tray menu to create a pinned note without a host. In Settings → Shortcuts you can assign separate global keys to independent capture, focusing a host’s note, and docking or restoring notes.
+
 ### Attach an existing file or expand in the main window
 - **Attach an existing document**: Right-click any file in the sidebar and choose **Attach to window…**, then switch to the target window or click **Choose from list…**. On Windows, you can also drag a document onto a window.
 - **Continue in the main workspace**: Click **Edit in main window** inside a quick note to open the exact same local file in the main workspace with the outline, sidebar, and terminal.
@@ -82,6 +86,8 @@ Jotiva auto-saves shortly after you pause typing, or immediately when you press 
 Jotiva separates active project directories from incoming quick thoughts so you can write first and organize later:
 - **Workspace**: Folders you actively maintain (codebases, blogs, vaults). Removing a folder from the workspace **only removes its sidebar entry—it never deletes files on disk**. Dragging a file to another folder moves it on disk.
 - **Archive**: New quick notes start in **Archive → Inbox**. When you are ready to organize them, move them manually from the status bar path menu or context menu (**Move to archive folder…**), or let **Jev filing** suggest the right folder.
+
+Right-click the file tree background to add a folder. Use the context menu or F2 to rename a workspace folder inline. Drop Markdown or text files from your file manager onto a workspace or archive folder, or copy the files, select the folder, and paste. Jotiva opens the copies and adds a number to duplicate filenames. Drag the divider above Window Notes to resize the file tree and notes panel. Drag the divider between the attached and offline sections to resize them. When Offline is collapsed, drag its divider up to expand it.
 
 ### Smart folder suggestions with Jev (optional)
 Jev filing is **off by default**. Even when enabled, data is sent only when you explicitly click **File with Jev**:
