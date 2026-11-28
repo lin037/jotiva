@@ -1,0 +1,748 @@
+{
+  "environment": "Unlocked Apple Silicon macOS 26.1. Native window suites and timed runs executed sequentially. Launch uses Release, desktop operations and AppKit regression use debug native builds.",
+  "comparison": "041 = desktop before the dependency and app changes at 6a64646; 042 = 1ef7b5f. Same 20,000-line synthetic Markdown, fresh process for every launch.",
+  "launch": {
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "bytes": 342764,
+    "lines": 20000,
+    "warmups": 4,
+    "cases": {
+      "workspace": [
+        {
+          "navigation": 900.7,
+          "workspace": 1077.7
+        },
+        {
+          "navigation": 1145.8,
+          "workspace": 1508.8
+        },
+        {
+          "navigation": 922.0,
+          "workspace": 1185.0
+        },
+        {
+          "navigation": 979.4,
+          "workspace": 1267.4
+        },
+        {
+          "navigation": 887.6,
+          "workspace": 1216.6
+        }
+      ],
+      "document": [
+        {
+          "navigation": 1008.6,
+          "workspace": 1291.6,
+          "heading": 1500.6,
+          "editable": 1966.6
+        },
+        {
+          "navigation": 830.7,
+          "heading": 1170.7,
+          "editable": 1611.7
+        },
+        {
+          "navigation": 814.1,
+          "heading": 1124.1,
+          "editable": 1557.1
+        },
+        {
+          "navigation": 877.1,
+          "heading": 1215.1,
+          "editable": 1723.1
+        },
+        {
+          "navigation": 928.9,
+          "workspace": 1110.9,
+          "heading": 1334.9,
+          "editable": 1797.9
+        }
+      ],
+      "library10000": [
+        {
+          "navigation": 933.8,
+          "heading": 1298.8,
+          "editable": 1695.8
+        },
+        {
+          "navigation": 1076.6,
+          "heading": 1416.6,
+          "editable": 1861.6
+        },
+        {
+          "navigation": 1019.6,
+          "heading": 1344.6,
+          "editable": 1801.6
+        },
+        {
+          "navigation": 801.0,
+          "heading": 1215.0,
+          "editable": 1651.0
+        },
+        {
+          "navigation": 1064.6,
+          "heading": 1481.6,
+          "editable": 1902.6
+        }
+      ]
+    },
+    "warmupSamples": {
+      "workspace": [
+        {
+          "navigation": 1672.7,
+          "workspace": 1804.7
+        },
+        {
+          "navigation": 713.4,
+          "workspace": 854.4
+        },
+        {
+          "navigation": 647.8,
+          "workspace": 796.8
+        },
+        {
+          "navigation": 600.7,
+          "workspace": 891.7
+        }
+      ],
+      "document": [
+        {
+          "navigation": 1015.4,
+          "workspace": 1339.4,
+          "heading": 1570.4,
+          "editable": 2128.4
+        },
+        {
+          "navigation": 823.9,
+          "workspace": 1006.9,
+          "heading": 1142.9,
+          "editable": 1487.9
+        },
+        {
+          "navigation": 714.8,
+          "workspace": 964.8,
+          "heading": 1086.8,
+          "editable": 1429.8
+        },
+        {
+          "navigation": 687.0,
+          "heading": 1021.0,
+          "editable": 1440.0
+        }
+      ],
+      "library10000": [
+        {
+          "navigation": 4448.3,
+          "heading": 4846.3,
+          "editable": 5188.3
+        },
+        {
+          "navigation": 1113.4,
+          "heading": 1513.4,
+          "editable": 2026.4
+        },
+        {
+          "navigation": 1053.4,
+          "heading": 1456.4,
+          "editable": 1937.4
+        },
+        {
+          "navigation": 925.7,
+          "heading": 1223.7,
+          "editable": 1663.7
+        }
+      ]
+    }
+  },
+  "pairedLaunch": {
+    "revisions": {
+      "041": "6a64646bcb4f883507403400b6e11d274adf07b9",
+      "042": "1ef7b5fd7e0663b0246195b31d82bcbc369bc216"
+    },
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "profile": "release",
+    "runs": 5,
+    "warmups": 4,
+    "order": "AB/BA alternating by round",
+    "unit": "ms",
+    "cases": {
+      "workspace": {
+        "041": {
+          "warmup": [
+            {
+              "navigation": 1209.4,
+              "workspace": 1345.4
+            },
+            {
+              "navigation": 728.9,
+              "workspace": 907.9
+            },
+            {
+              "navigation": 737.0,
+              "workspace": 895.0
+            },
+            {
+              "navigation": 646.1,
+              "workspace": 848.1
+            }
+          ],
+          "samples": [
+            {
+              "navigation": 694.9,
+              "workspace": 876.9
+            },
+            {
+              "navigation": 675.5,
+              "workspace": 813.5
+            },
+            {
+              "navigation": 727.1,
+              "workspace": 913.1
+            },
+            {
+              "navigation": 619.4,
+              "workspace": 815.4
+            },
+            {
+              "navigation": 581.2,
+              "workspace": 772.2
+            }
+          ]
+        },
+        "042": {
+          "warmup": [
+            {
+              "navigation": 1216.4,
+              "workspace": 1344.4
+            },
+            {
+              "navigation": 615.6,
+              "workspace": 816.6
+            },
+            {
+              "navigation": 590.9,
+              "workspace": 793.9
+            },
+            {
+              "navigation": 727.4,
+              "workspace": 911.4
+            }
+          ],
+          "samples": [
+            {
+              "navigation": 673.5,
+              "workspace": 812.5
+            },
+            {
+              "navigation": 659.0,
+              "workspace": 780.0
+            },
+            {
+              "navigation": 693.9,
+              "workspace": 885.9
+            },
+            {
+              "navigation": 594.0,
+              "workspace": 828.0
+            },
+            {
+              "navigation": 865.6,
+              "workspace": 1049.6
+            }
+          ]
+        }
+      },
+      "document": {
+        "041": {
+          "warmup": [
+            {
+              "navigation": 937.8,
+              "heading": 1410.8,
+              "editable": 1846.8
+            },
+            {
+              "navigation": 923.4,
+              "heading": 1372.4,
+              "editable": 1805.4
+            },
+            {
+              "navigation": 857.1,
+              "heading": 1163.1,
+              "editable": 1596.1
+            },
+            {
+              "navigation": 817.1,
+              "heading": 1103.1,
+              "editable": 1548.1
+            }
+          ],
+          "samples": [
+            {
+              "navigation": 883.9,
+              "heading": 1341.9,
+              "editable": 1793.9
+            },
+            {
+              "navigation": 964.8,
+              "heading": 1291.8,
+              "editable": 1858.8
+            },
+            {
+              "navigation": 1066.3,
+              "heading": 1446.3,
+              "editable": 1931.3
+            },
+            {
+              "navigation": 974.4,
+              "heading": 1333.4,
+              "editable": 1805.4
+            },
+            {
+              "navigation": 796.3,
+              "workspace": 1013.3,
+              "heading": 1135.3,
+              "editable": 1446.3
+            }
+          ]
+        },
+        "042": {
+          "warmup": [
+            {
+              "navigation": 1010.3,
+              "workspace": 1226.3,
+              "heading": 1450.3,
+              "editable": 1892.3
+            },
+            {
+              "navigation": 683.6,
+              "heading": 1018.6,
+              "editable": 1477.6
+            },
+            {
+              "navigation": 825.0,
+              "workspace": 979.0,
+              "heading": 1119.0,
+              "editable": 1426.0
+            },
+            {
+              "navigation": 704.1,
+              "heading": 1006.1,
+              "editable": 1432.1
+            }
+          ],
+          "samples": [
+            {
+              "navigation": 1144.8,
+              "heading": 1601.8,
+              "editable": 2067.8
+            },
+            {
+              "navigation": 763.3,
+              "heading": 1088.3,
+              "editable": 1500.3
+            },
+            {
+              "navigation": 863.3,
+              "heading": 1182.3,
+              "editable": 1623.3
+            },
+            {
+              "navigation": 930.2,
+              "workspace": 1130.2,
+              "heading": 1317.2,
+              "editable": 1834.2
+            },
+            {
+              "navigation": 638.0,
+              "workspace": 824.0,
+              "heading": 979.0,
+              "editable": 1347.0
+            }
+          ]
+        }
+      },
+      "library10000": {
+        "041": {
+          "warmup": [
+            {
+              "navigation": 4570.7,
+              "heading": 4877.7,
+              "editable": 5215.7
+            },
+            {
+              "navigation": 866.0,
+              "heading": 1184.0,
+              "editable": 1604.0
+            },
+            {
+              "navigation": 913.8,
+              "heading": 1184.8,
+              "editable": 1701.8
+            },
+            {
+              "navigation": 820.2,
+              "heading": 1054.2,
+              "editable": 1475.2
+            }
+          ],
+          "samples": [
+            {
+              "navigation": 1074.3,
+              "heading": 1525.3,
+              "editable": 1930.3
+            },
+            {
+              "navigation": 984.1,
+              "heading": 1413.1,
+              "editable": 1824.1
+            },
+            {
+              "navigation": 861.9,
+              "heading": 1094.9,
+              "editable": 1420.9
+            },
+            {
+              "navigation": 894.5,
+              "workspace": 967.5,
+              "heading": 1080.5,
+              "editable": 1541.5
+            },
+            {
+              "navigation": 862.5,
+              "heading": 1213.5,
+              "editable": 1646.5
+            }
+          ]
+        },
+        "042": {
+          "warmup": [
+            {
+              "navigation": 4997.0,
+              "heading": 5342.0,
+              "editable": 5665.0
+            },
+            {
+              "navigation": 1124.9,
+              "heading": 1497.9,
+              "editable": 1928.9
+            },
+            {
+              "navigation": 943.7,
+              "heading": 1291.7,
+              "editable": 1689.7
+            },
+            {
+              "navigation": 840.9,
+              "heading": 1182.9,
+              "editable": 1610.9
+            }
+          ],
+          "samples": [
+            {
+              "navigation": 762.1,
+              "heading": 983.1,
+              "editable": 1404.1
+            },
+            {
+              "navigation": 959.2,
+              "workspace": 1123.2,
+              "heading": 1312.2,
+              "editable": 1749.2
+            },
+            {
+              "navigation": 872.9,
+              "workspace": 1061.9,
+              "heading": 1181.9,
+              "editable": 1581.9
+            },
+            {
+              "navigation": 994.7,
+              "workspace": 1174.7,
+              "heading": 1368.7,
+              "editable": 1810.7
+            },
+            {
+              "navigation": 1017.4,
+              "workspace": 1226.4,
+              "heading": 1421.4,
+              "editable": 1853.4
+            }
+          ]
+        }
+      }
+    }
+  },
+  "desktop": {
+    "input": {
+      "samples_ms": [
+        44,
+        33,
+        34,
+        33,
+        33,
+        34.0,
+        33.0,
+        33,
+        34,
+        33.0,
+        33.0,
+        34,
+        33,
+        33.0,
+        33.0,
+        34,
+        33,
+        34,
+        33,
+        34
+      ],
+      "p50_ms": 33.0,
+      "p95_ms": 34
+    },
+    "switch": {
+      "samples_ms": [
+        99,
+        70,
+        96,
+        101,
+        68,
+        99,
+        69,
+        98,
+        99,
+        201.0,
+        103.0,
+        96,
+        137,
+        129,
+        102,
+        99,
+        200,
+        100,
+        100,
+        105
+      ],
+      "p50_ms": 99.5,
+      "p95_ms": 200
+    },
+    "selectionWrites": 3.9583333333333335,
+    "source": {
+      "samples_ms": [
+        3,
+        2,
+        3,
+        2,
+        5,
+        2.0,
+        2.0,
+        3,
+        1,
+        2.0,
+        1.0,
+        1,
+        2,
+        1,
+        1,
+        2.0,
+        1.0,
+        1,
+        1,
+        1
+      ],
+      "p50_ms": 2.0,
+      "p95_ms": 3
+    },
+    "save": {
+      "samples_ms": [
+        19,
+        19,
+        22,
+        18,
+        18,
+        19,
+        20,
+        19.0,
+        20.0,
+        19,
+        18,
+        19,
+        20,
+        19,
+        22,
+        21,
+        20,
+        20,
+        20.0,
+        19.0
+      ],
+      "p50_ms": 19.0,
+      "p95_ms": 22
+    },
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "revision": "v0.2.0-16-g1ef7b5f"
+  },
+  "pairedSwitch": {
+    "unit": "ms",
+    "order": [
+      "041",
+      "042",
+      "042",
+      "041"
+    ],
+    "041": [
+      [
+        160,
+        132,
+        133,
+        100,
+        100,
+        100,
+        98,
+        102,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100.00000000000045,
+        99.99999999999955,
+        100,
+        99,
+        134,
+        133,
+        135
+      ],
+      [
+        198,
+        167,
+        102,
+        130,
+        102,
+        98,
+        100.00000000000023,
+        98.99999999999977,
+        101,
+        98,
+        102,
+        100.00000000000045,
+        99.99999999999955,
+        100,
+        100,
+        100,
+        100.00000000000045,
+        99.99999999999955,
+        100,
+        100
+      ]
+    ],
+    "042": [
+      [
+        100.00000000000023,
+        132.99999999999977,
+        99.00000000000023,
+        100.99999999999977,
+        70,
+        96,
+        101,
+        69,
+        97.00000000000023,
+        70.99999999999977,
+        96,
+        100,
+        100,
+        101,
+        98,
+        101,
+        100.00000000000045,
+        98.99999999999955,
+        101,
+        100
+      ],
+      [
+        101,
+        133,
+        105,
+        194,
+        100,
+        101,
+        100,
+        98,
+        100,
+        100,
+        100,
+        102,
+        100.00000000000045,
+        68.99999999999955,
+        97,
+        100,
+        100,
+        101,
+        99,
+        100
+      ]
+    ]
+  },
+  "appKitMenu": "AppKit recording, menu rebind, Carbon conflict rollback, restart and unbinding passed.",
+  "nativeWindows": {
+    "first_ms": 565.0,
+    "warm": {
+      "n": 12,
+      "median_ms": 50.0,
+      "p95_ms": 53.9,
+      "samples_ms": [
+        50.2,
+        53.3,
+        50.3,
+        52.1,
+        45.9,
+        49.8,
+        53.9,
+        48.3,
+        47.1,
+        50.8,
+        46.0,
+        48.0
+      ]
+    },
+    "recreated_with_summary_ms": 352.0,
+    "tray_without_window_ms": 554.5,
+    "startup_webviews": 2,
+    "local_shortcuts": [
+      "Command+K",
+      "Escape",
+      "Command+Z",
+      "Command+W",
+      "Command+N",
+      "Command+Q",
+      "Command+/"
+    ],
+    "outline": true,
+    "pane_widths": true,
+    "settings_button": true,
+    "reattach_existing_note": true,
+    "markdown_in_workspace_archive_and_inbox": true,
+    "external_file_drop_opened_two_tabs": true,
+    "command_w_closed_only_active_tab": true,
+    "existing_markdown_opened_in_place": true,
+    "legacy_draft_restored_as_markdown": true,
+    "first_title_updates_visible_inbox_path": true,
+    "disk_file_reopened_by_apple_event": true,
+    "multi_file_finder_open_and_document_close_saved": true,
+    "native_mode_cycle_exactly_once_per_key": true,
+    "preserved_conflicting_edits": true,
+    "missing_file_recovered_in_single_editable_copy": true,
+    "list_geometry": true,
+    "source_file_and_text_drops_and_recall": true,
+    "native_drag_to_external_window": true,
+    "native_drag_from_quick_window": true,
+    "native_folded_drag_and_file_rename": true,
+    "search_raised_other_host_and_its_note": true,
+    "closing_search_preserved_attachment_and_editing": true,
+    "host_motion_keeps_note_screen_position": true,
+    "native_close_released_window": true,
+    "command_w_released_window": true,
+    "undo_preserved": true,
+    "close_saved": true,
+    "quit_saved": true
+  }
+}
