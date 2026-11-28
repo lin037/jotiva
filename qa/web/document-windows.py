@@ -7,6 +7,7 @@ import tempfile
 from playwright.sync_api import expect
 
 from cases.caret import check_heading_caret
+from cases.outline import check_outline, sample_document
 from fixtures import DOCUMENT_IPC
 from harness import PROJECT, webkit_session
 
@@ -704,7 +705,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name, (_, description) in cases.items():
         parser.add_argument(f"--{name}", action="append_const", const=name, dest="cases", help=description)
-    selected = parser.parse_args().cases or ["sync", "history", "resume", "preview"]
+    parser.add_argument("--outline", nargs="?", const="", metavar="MARKDOWN",
+                        help="Check outline alignment and scrolling with a sample or a supplied Markdown file")
+    options = parser.parse_args()
+    selected = options.cases or []
+    outline_document = None
+    if options.outline is not None:
+        selected.append("outline")
+        outline_document = Path(options.outline).read_text(encoding="utf-8") if options.outline else sample_document()
+    selected = selected or ["sync", "history", "resume", "preview"]
     dist = PROJECT / "dist"
     if not (dist / "index.html").is_file():
         parser.error("Run pnpm build first")
@@ -721,10 +730,10 @@ def main():
             component.write_text("globalThis.qaMissingHistory = true;\n" + source.replace("captureHistory(){", "missingHistory(){"))
             run(copied, selected, cases)
     else:
-        run(dist, selected, cases)
+        run(dist, selected, cases, outline_document)
 
 
-def run(dist, selected, cases):
+def run(dist, selected, cases, outline_document=None):
     with webkit_session(dist) as (browser, base):
         for case in selected:
             print(f"WebKit: {case}", flush=True)
@@ -734,7 +743,10 @@ def run(dist, selected, cases):
             context = browser.new_context()
             context.expose_function("fixtureNote", fixture_note)
             context.add_init_script(DOCUMENT_IPC)
-            if case == "sync":
+            if case == "outline":
+                records[1]["markdown"] = outline_document
+                check_outline(context.new_page(), f"{base}?window=main")
+            elif case == "sync":
                 check_document_sync(context, base)
             else:
                 url = f"{base}?window={cases[case][0]}"
