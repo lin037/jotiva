@@ -83,7 +83,8 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
                     | "jot-save"
                     | "jot-remove-css"
                     | "jot-outline"
-                    | "jot-previous"
+                    | "jot-next-tab"
+                    | "jot-previous-tab"
             );
         MenuItem::with_id(app, id, t(label), enabled, key(id))
     };
@@ -221,8 +222,10 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
             &item("jot-return-host", "返回宿主")?,
             &item("jot-pin", "切换置顶")?,
             &item("document:tile", "与主窗口并排")?,
-            &item("jot-previous", "上一份文档")?,
+            &item("jot-next-tab", "下一个标签页")?,
+            &item("jot-previous-tab", "上一个标签页")?,
             &item("jot-quick", "新建便签")?,
+            &item("jot-standalone", "独立速记")?,
             &item("jot-attach", "挂载便签到窗口…")?,
             &item("jot-locate", "定位到宿主窗口")?,
             &item("jot-overview", "平铺便签")?,
@@ -430,7 +433,7 @@ pub fn sync(app: &AppHandle, label: Option<&str>) -> tauri::Result<()> {
                         && document.storage != DocumentStorage::File
                         && label == Some(windows::MAIN)
                 }
-                "jot-previous" => multiple_tabs,
+                "jot-next-tab" | "jot-previous-tab" => multiple_tabs,
                 "jot-attach" => {
                     crate::platform::host_windows()
                         && document.exists
@@ -488,6 +491,7 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "jot-dark" => set_theme_mode(app, ThemeMode::Dark),
         "jot-remove-css" => set_stylesheet(app.clone(), None),
         "jot-quit" => desktop::request_quit(app),
+        "jot-standalone" => desktop::perform(app, Action::Standalone),
         "jot-quick" => desktop::perform(app, Action::Quick),
         "jot-open-file" | "jot-add-workspace" => {
             let app = app.clone();
@@ -517,7 +521,8 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "jot-return-host" => editor_action(app, "return-host"),
         "jot-find" => editor_action(app, "find"),
         "jot-close" => close_active(app),
-        "jot-previous" => editor_action(app, "previous-document"),
+        "jot-next-tab" => editor_action(app, "next-tab"),
+        "jot-previous-tab" => editor_action(app, "previous-tab"),
         "jot-overview" => editor_action(app, "overview"),
         "jot-dock" => desktop::perform(app, Action::Dock),
         "jot-sidebar" => app

@@ -274,14 +274,40 @@ fn register_source(app: AppHandle, choice: u64) -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn show_attachment_picker(window: WebviewWindow, id: NoteId) -> Result<(), String> {
+    windows::on_main_thread(move || {
+        desktop::attachment_context(&window, id)?;
+        windows::attachment_picker(&window, id).map_err(|error| error.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn attach_note(
     window: WebviewWindow,
     id: NoteId,
     choice: Option<u64>,
     source: Option<String>,
 ) -> Result<String, String> {
-    windows::on_main_thread(move || desktop::attach_note(&window, id, choice, source.as_deref()))
-        .await
+    windows::on_main_thread(move || {
+        if let Some((note, label)) = windows::picker_owner(window.label()) {
+            if note != id {
+                return Err("请选择当前便签的目标窗口".into());
+            }
+            let owner = window
+                .app_handle()
+                .get_webview_window(label)
+                .ok_or("发起关联的窗口已关闭")?;
+            let key = desktop::attach_note(&owner, id, choice, source.as_deref())?;
+            if label == windows::MAIN {
+                let _ = owner.emit("desktop:source-attached", &key);
+            }
+            Ok(key)
+        } else {
+            desktop::attach_note(&window, id, choice, source.as_deref())
+        }
+    })
+    .await
 }
 
 #[tauri::command]
@@ -351,7 +377,10 @@ fn pin_quick(window: WebviewWindow, id: NoteId, pinned: bool) -> Result<(), Stri
 
 #[tauri::command]
 fn source_at_drop(window: WebviewWindow) -> Result<host::DropTarget, String> {
-    if window.label() != windows::MAIN && !windows::is_quick(window.label()) {
+    if window.label() != windows::MAIN
+        && !windows::is_quick(window.label())
+        && windows::picker_owner(window.label()).is_none()
+    {
         return Err("请从文件树或便签浮窗拖出文档".into());
     }
     Native::source_at_drop()
@@ -840,6 +869,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         ("new-quick", "新建便签"),
         ("search", "查找便签和文档"),
         ("overview", "平铺便签"),
+        ("standalone", "独立速记"),
         ("dock", "靠右收拢 / 还原"),
         ("open-settings", "设置…"),
         ("quit", "退出 Jotiva"),
@@ -859,6 +889,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
             "new-quick" => desktop::report(desktop::perform(app, Action::Quick)),
             "search" => desktop::report(desktop::perform(app, Action::Search)),
             "overview" => desktop::report(desktop::show_find(app, true)),
+            "standalone" => desktop::report(desktop::perform(app, Action::Standalone)),
             "dock" => desktop::report(desktop::perform(app, Action::Dock)),
             "open-settings" => desktop::report(open_settings(app, None)),
             "quit" => desktop::report(desktop::request_quit(app)),
@@ -889,7 +920,11 @@ fn main() {
             app.manage(terminal::Terminal::default());
             app.manage(updates::Updates::default());
             app.manage(workspace::DroppedTabs::default());
+            app.manage(workspace::NativeDrops::default());
             app.manage(Mutex::new(Folders::load(data.join("folders.json"))?));
+            app.manage(Mutex::new(desktop::layouts::Layouts::load(
+                data.join("note-layouts.json"),
+            )?));
             app.manage(Mutex::new(desktop::Desktop::default()));
             app.manage(Mutex::new(menus::Context::default()));
             let (language, mode, has_stylesheet) = {
@@ -930,9 +965,16 @@ fn main() {
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
                 && window.label() != windows::SETTINGS
+                && windows::picker_owner(window.label()).is_none()
                 && !platform::MACOS
             {
-                workspace::open_drop(window.app_handle(), paths.clone());
+                if window.label() == windows::MAIN {
+                    window
+                        .state::<workspace::NativeDrops>()
+                        .received(paths.clone());
+                } else {
+                    workspace::open_drop(window.app_handle(), paths.clone());
+                }
             }
             if window.label() == windows::SETTINGS
                 && matches!(event, WindowEvent::Focused(false) | WindowEvent::Destroyed)
@@ -950,6 +992,7 @@ fn main() {
             }
             if matches!(event, WindowEvent::Focused(true))
                 && !windows::is_quick(window.label())
+                && windows::picker_owner(window.label()).is_none()
                 && window.is_focused().unwrap_or(false)
             {
                 desktop::own_window_focused(window.app_handle(), window.label());
@@ -990,6 +1033,7 @@ fn main() {
             source_choices,
             register_source,
             attach_note,
+            show_attachment_picker,
             source_at_drop,
             observe_document_drag,
             attach_on_activation,
@@ -1014,6 +1058,8 @@ fn main() {
             workspace::workspace_children,
             workspace::search_document_files,
             workspace::open_library_file,
+            workspace::finish_document_drop,
+            workspace::paste_documents,
             workspace::choose_markdown_file,
             #[cfg(target_os = "macos")]
             platform::file_drop::open_dropped_markdown,

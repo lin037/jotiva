@@ -16,7 +16,7 @@ export const fixedShortcuts = referenceRows.flatMap(row => {
   const key = desktopPlatform.shortcutSymbols ? row.key : "desktopKey" in row ? row.desktopKey : row.key.replace(/⌘/g, "Ctrl+").replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌃/g, "Ctrl+").replace(/↩/g,"Enter");
   return key ? [{...row, key}] : [];
 });
-export const globalActions = [["quick", "新建便签"], ["search", "查找便签和文档"], ["dock", "靠右收拢 / 还原"]] as const;
+export const globalActions = [["quick", "新建便签"], ["standalone", "独立速记"], ["focusNote", "聚焦窗口便签"], ["search", "查找便签和文档"], ["dock", "靠右收拢 / 还原"]] as const;
 export type GlobalAction = typeof globalActions[number][0];
 export type LocalBindings = Record<string, string | null>;
 export type GlobalBindings = Record<GlobalAction, string | null> & { quick: string; local?: LocalBindings };
@@ -115,7 +115,7 @@ export function matchesShortcut(event: KeyboardEvent, id: string) {
 export function recordedShortcut(event: KeyboardEvent, global = false) {
   const func = /^F([1-9]|1[0-9]|20)$/.test(event.code);
   if (!event.ctrlKey && !event.altKey && !event.metaKey && (global || !func)) return;
-  if (!func && !/^(Key[A-Z]|Digit[0-9]|Space|Enter|Tab|Comma|Period|Slash|Backslash|Minus|Equal|BracketLeft|BracketRight|Backquote|Semicolon|Quote|Arrow(Up|Down|Left|Right)|Backspace)$/.test(event.code)) return;
+  if (!func && !/^(Key[A-Z]|Digit[0-9]|Space|Enter|Tab|PageUp|PageDown|Comma|Period|Slash|Backslash|Minus|Equal|BracketLeft|BracketRight|Backquote|Semicolon|Quote|Arrow(Up|Down|Left|Right)|Backspace)$/.test(event.code)) return;
   return chordForEvent(event);
 }
 
@@ -128,7 +128,7 @@ export function bindWindowShortcuts(handlers: Partial<Record<string, Handler>>, 
     // Respect local remaps before the editor handles its context-specific keys.
     // An attached note also needs Command-Enter before the editor consumes it.
     if (action !== "terminal" && event.target instanceof Element && event.target.closest(".terminal-screen")) return;
-    const beforeEditor = action === "terminal" || action === "returnHost" || !!(action && local[action]);
+    const beforeEditor = action === "terminal" || action === "nextTab" || action === "previousTab" || action === "returnHost" || !!(action && local[action]);
     if (capture !== beforeEditor) return;
     const handle = action ? handlers[action] : chord === "Escape" ? escape : undefined;
     if (!handle) return;

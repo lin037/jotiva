@@ -14,13 +14,34 @@ async function wait(check, description) {
   throw Error(description);
 }
 
+async function expectIndependentNote() {
+  await wait(async () => {
+    const floating = (await run("plugin:window|get_all_windows")).find(label => label.startsWith("quick-"));
+    if (!floating) return false;
+    const id = Number(floating.slice(6));
+    const card = await run("read_card", {id});
+    return !card.attached && await run("plugin:window|is_visible", {label:floating})
+      && await run("plugin:window|is_always_on_top", {label:floating});
+  }, "global shortcut did not open a pinned note without a host");
+}
+
 async function verify() {
   await wait(() => document.querySelector(".settings-nav"), "settings did not mount");
-  const { preferences } = await run("read_settings");
+  const { preferences, shortcutError } = await run("read_settings");
+  if (new URL(import.meta.url).searchParams.has("standalone")) {
+    if (shortcutError) throw Error(shortcutError);
+    if (preferences.standalone !== "Alt+Shift+Space") throw Error("Missing default independent shortcut");
+    await key("independent-note");
+    await expectIndependentNote();
+    await record("independent");
+    return;
+  }
   if (preferences.local.settings === "Super+KeyJ") {
     if (await key("menu-,") || !await key("menu-j")) throw Error("Restored menu does not match saved preferences");
     await run("save_settings", {preferences: {...preferences, local:{settings:null}}});
     if (await key("menu-j") || await key("menu-,")) throw Error("A cleared menu shortcut still runs");
+    await run("shortcut", {action:"standalone"});
+    await expectIndependentNote();
     await record("restored");
     return;
   }

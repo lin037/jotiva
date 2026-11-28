@@ -9,11 +9,15 @@ use serde::{Deserialize, Serialize};
 use crate::storage::write_json;
 use shortcuts::Bindings;
 
+const STANDALONE_KEY: &str = "Alt+Shift+Space";
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
     pub quick: String,
     pub search: Option<String>,
+    pub standalone: Option<String>,
+    pub focus_note: Option<String>,
     pub dock: Option<String>,
     #[serde(default)]
     pub local: BTreeMap<String, Option<String>>,
@@ -24,6 +28,8 @@ impl Default for Preferences {
         Self {
             quick: "Control+Shift+Space".into(),
             search: None,
+            standalone: Some(STANDALONE_KEY.into()),
+            focus_note: None,
             dock: None,
             local: BTreeMap::new(),
         }
@@ -41,13 +47,34 @@ pub struct Settings {
 impl Settings {
     pub fn load(file: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
         let mut preferences: Preferences = match fs::read(&file) {
-            Ok(content) => serde_json::from_slice(&content)?,
+            Ok(content) => {
+                let saved: serde_json::Value = serde_json::from_slice(&content)?;
+                let add_standalone = saved.get("standalone").is_none();
+                let mut preferences: Preferences = serde_json::from_value(saved)?;
+                if add_standalone {
+                    let key = STANDALONE_KEY.parse::<global_hotkey::hotkey::HotKey>()?;
+                    let global = Bindings::parse(&preferences)?;
+                    let taken = preferences
+                        .local
+                        .values()
+                        .flatten()
+                        .any(|value| value.parse().ok() == Some(key));
+                    if global.get(key.id()).is_none() && !taken {
+                        preferences.standalone = Some(STANDALONE_KEY.into());
+                    }
+                }
+                preferences
+            }
             Err(err) if err.kind() == io::ErrorKind::NotFound => Preferences::default(),
             Err(err) => return Err(err.into()),
         };
         // The quick-note menu now uses the registered global shortcut.
         preferences.local.remove("quickNote");
+        if let Some(key) = preferences.local.remove("previousDocument") {
+            preferences.local.entry("nextTab".into()).or_insert(key);
+        }
         let bindings = Bindings::parse(&preferences)?;
+        bindings.preserve_tab_overrides(&mut preferences);
         Ok(Self {
             file,
             preferences,

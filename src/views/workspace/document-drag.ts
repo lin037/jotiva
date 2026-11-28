@@ -2,7 +2,7 @@ import { t, bindLabel, localized } from "../../i18n";
 import { desktopPlatform } from "../../desktop/platform";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
-import { openLibraryFile, sources, type NoteId } from "../../desktop/ipc";
+import { notes, openLibraryFile, sources, type NoteId } from "../../desktop/ipc";
 import { allowWindowAccess } from "../../desktop/window-access";
 import { button, element, report } from "../../ui/dom";
 
@@ -42,8 +42,7 @@ export async function attachOnSwitch(id: NoteId) {
   actions.append(button(localized("从列表选择…"), async () => {
     await cancel();
     dialog.close();
-    const { windowPicker } = await import("./source-dialog");
-    windowPicker()(t("选择挂载窗口"), t("挂载"), async choice => { await invoke("attach_note", { id, choice }); });
+    await notes.pickAttachment(id);
   }), button(localized("取消"), () => dialog.close()));
   dialog.addEventListener("close", () => {
     unlisten();

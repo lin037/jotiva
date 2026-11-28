@@ -122,11 +122,11 @@
     row-gap: var(--jot-space-2);
     width: max-content;
     padding: var(--jot-space-1) var(--jot-space-3);
-    border: var(--jot-line-width) solid var(--jot-color-line-strong);
-    border-radius: var(--jot-radius-small);
+    border: var(--jot-line-width) solid var(--jot-color-line);
+    border-radius: var(--jot-radius);
     font: var(--jot-type-small) / var(--jot-leading) var(--jot-font-ui);
-    color: var(--jot-color-bg);
-    background: var(--jot-color-text);
+    color: var(--jot-color-text);
+    background: var(--jot-color-bg);
     box-shadow: var(--jot-shadow-popup);
     pointer-events: none;
     user-select: none;

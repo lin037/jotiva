@@ -28,6 +28,12 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
   let active: NoteId | undefined;
   let preview: NoteId | undefined;
 
+  function adjacent(id: NoteId | undefined, step: number) {
+    const ids = [...tabs.keys()];
+    const index = id === undefined ? -1 : ids.indexOf(id);
+    return ids.length ? ids[(index + ids.length + step) % ids.length] : undefined;
+  }
+
   function pin(id = preview) {
     if (id === undefined || id !== preview) return;
     const tab = tabs.get(id);
@@ -87,9 +93,8 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
     title.addEventListener("keydown", event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const ids = [...tabs.keys()];
-      const index = ids.indexOf(id);
-      const target = event.key === "ArrowLeft" ? ids[(index + ids.length - 1) % ids.length]
-        : event.key === "ArrowRight" ? ids[(index + 1) % ids.length]
+      const target = event.key === "ArrowLeft" ? adjacent(id, -1)
+        : event.key === "ArrowRight" ? adjacent(id, 1)
         : event.key === "Home" ? ids[0] : event.key === "End" ? ids[ids.length - 1] : undefined;
       if (target !== undefined) {
         event.preventDefault();
@@ -162,6 +167,7 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
       if (tab) tab.session = undefined;
       return session;
     },
+    adjacent: (step: 1 | -1) => active !== undefined && multi ? adjacent(active, step) : undefined,
     previous: (keep: (id: NoteId) => boolean = () => true) =>
       [...recent].reverse().find(id => id !== active && keep(id)) ?? [...tabs.keys()].find(id => id !== active && keep(id)),
   };

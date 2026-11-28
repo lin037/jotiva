@@ -7,6 +7,8 @@ use super::Preferences;
 #[serde(rename_all = "camelCase")]
 pub enum Action {
     Quick,
+    Standalone,
+    FocusNote,
     Search,
     Dock,
 }
@@ -67,6 +69,8 @@ pub fn validate_local(preferences: &Preferences) -> Result<(), String> {
     }
     for (label, key) in [
         ("全局速记", Some(&preferences.quick)),
+        ("独立速记", preferences.standalone.as_ref()),
+        ("聚焦窗口便签", preferences.focus_note.as_ref()),
         ("全局查找", preferences.search.as_ref()),
         ("全局靠右", preferences.dock.as_ref()),
     ] {
@@ -171,11 +175,35 @@ pub use crate::platform::shortcuts::{record, watch};
 use crate::platform::shortcuts::{register, unregister};
 
 impl Bindings {
+    // A newly introduced default must not claim a key the user already assigned.
+    pub fn preserve_tab_overrides(&self, preferences: &mut Preferences) {
+        for command in commands()
+            .iter()
+            .filter(|c| matches!(c.id.as_str(), "nextTab" | "previousTab"))
+        {
+            if preferences.local.contains_key(&command.id) {
+                continue;
+            }
+            let default = command.key.as_deref().unwrap().parse::<Shortcut>().unwrap();
+            let taken = self.0.iter().any(|(_, key)| *key == default)
+                || preferences
+                    .local
+                    .values()
+                    .flatten()
+                    .any(|raw| raw.parse::<Shortcut>().ok() == Some(default));
+            if taken {
+                preferences.local.insert(command.id.clone(), None);
+            }
+        }
+    }
+
     pub fn parse(preferences: &Preferences) -> Result<Self, String> {
-        let mut bindings = Vec::with_capacity(3);
+        let mut bindings = Vec::new();
         for (action, value) in [
             (Action::Quick, Some(preferences.quick.as_str())),
             (Action::Search, preferences.search.as_deref()),
+            (Action::Standalone, preferences.standalone.as_deref()),
+            (Action::FocusNote, preferences.focus_note.as_deref()),
             (Action::Dock, preferences.dock.as_deref()),
         ] {
             let Some(value) = value else { continue };
@@ -259,6 +287,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn independent_capture_can_register_a_separate_global_key() {
+        let raw = r#"{"quick":"Control+Shift+Space","standalone":"Control+Shift+F12"}"#;
+        let preferences = serde_json::from_str(raw).unwrap();
+        let key: Shortcut = "Control+Shift+F12".parse().unwrap();
+        assert!(
+            Bindings::parse(&preferences)
+                .unwrap()
+                .get(key.id())
+                .is_some()
+        );
+    }
+
+    #[test]
     fn existing_preferences_and_local_defaults_are_compatible() {
         let mut preferences: Preferences =
             serde_json::from_str(r#"{"quick":"Control+Shift+Space","search":null,"dock":null}"#)
@@ -306,6 +347,30 @@ mod tests {
     }
 
     #[test]
+    fn existing_tab_shortcut_overrides_survive_the_switch_to_display_order() {
+        let file = std::env::temp_dir().join(format!("jot-tab-keys-{}.json", uuid::Uuid::new_v4()));
+        for key in [Some("Control+KeyJ"), None] {
+            let mut preferences = Preferences::default();
+            preferences
+                .local
+                .insert("previousDocument".into(), key.map(str::to_owned));
+            preferences
+                .local
+                .insert("search".into(), Some("Ctrl+Shift+Tab".into()));
+            crate::storage::write_json(&file, &preferences).unwrap();
+            let restored = crate::settings::Settings::load(file.clone())
+                .unwrap()
+                .preferences;
+            assert_eq!(restored.local["nextTab"].as_deref(), key);
+            assert_eq!(restored.local["previousTab"], None);
+            assert_eq!(restored.local["search"].as_deref(), Some("Ctrl+Shift+Tab"));
+            assert!(!restored.local.contains_key("previousDocument"));
+            assert!(validate_local(&restored).is_ok());
+        }
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
     fn local_conflicts_include_menu_commands_global_aliases_and_standard_editing() {
         let mut preferences = Preferences::default();
         for key in [
@@ -329,13 +394,44 @@ mod tests {
     }
 
     #[test]
-    fn default_registers_only_quick_capture() {
-        let bindings = Bindings::parse(&Preferences::default()).unwrap();
-        assert_eq!(bindings.0.len(), 1);
+    fn default_global_capture_keys() {
+        let preferences = Preferences::default();
+        let bindings = Bindings::parse(&preferences).unwrap();
+        validate_local(&preferences).unwrap();
+        let quick = "Control+Shift+Space".parse::<Shortcut>().unwrap();
+        let independent = "Alt+Shift+Space".parse::<Shortcut>().unwrap();
+        assert!(matches!(bindings.get(quick.id()), Some((Action::Quick, _))));
         assert!(matches!(
-            bindings.get(bindings.0[0].1.id()),
-            Some((Action::Quick, _))
+            bindings.get(independent.id()),
+            Some((Action::Standalone, _))
         ));
+    }
+
+    #[test]
+    fn standalone_upgrade_respects_existing_keys() {
+        let file = std::env::temp_dir().join(format!("jot-global-{}.json", uuid::Uuid::new_v4()));
+        for (old, expected) in [
+            (
+                r#"{"quick":"Control+Shift+Space"}"#,
+                Some("Alt+Shift+Space"),
+            ),
+            (r#"{"quick":"Control+Shift+Space","standalone":null}"#, None),
+            (
+                r#"{"quick":"Control+Shift+Space","standalone":"Control+KeyJ"}"#,
+                Some("Control+KeyJ"),
+            ),
+            (r#"{"quick":"Shift+Alt+Space"}"#, None),
+            (
+                r#"{"quick":"Ctrl+KeyJ","local":{"save":"Shift+Alt+Space"}}"#,
+                None,
+            ),
+        ] {
+            std::fs::write(&file, old).unwrap();
+            let loaded = crate::settings::Settings::load(file.clone()).unwrap();
+            assert_eq!(loaded.preferences.standalone.as_deref(), expected, "{old}");
+            validate_local(&loaded.preferences).unwrap();
+        }
+        std::fs::remove_file(file).unwrap();
     }
 
     #[test]
@@ -355,6 +451,6 @@ mod tests {
             assert!(Bindings::parse(&preferences).is_err(), "accepted {key}");
         }
         preferences.search = Some("Ctrl+Shift+F8".into());
-        assert_eq!(Bindings::parse(&preferences).unwrap().0.len(), 2);
+        assert_eq!(Bindings::parse(&preferences).unwrap().0.len(), 3);
     }
 }

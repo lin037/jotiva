@@ -1,5 +1,6 @@
 @layer jot-ui {
   .quick-view {
+    --jot-quick-content-inset: max(var(--jot-quick-editor-pad), calc(var(--jot-heading-fold-button-size) + var(--jot-space-2)));
     display: flex;
     flex-direction: column;
     color: var(--jot-color-text);
@@ -12,10 +13,10 @@
     padding-inline: var(--jot-quick-leading-inset) var(--jot-space-3);
     min-height: var(--jot-quick-titlebar-height);
   }
-  .quick-other-pane { display: contents; }
+  .quick-other-pane, .quick-note-slot, .quick-note:not(.quick-folded) { display: contents; }
   .quick-edit-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .quick-edit-pane[data-preparing] { position: absolute; inset: 0; visibility: hidden; }
-  .quick-edit-pane .quick-titlebar {
+  .quick-edit-pane[data-preparing] { position: absolute; inset: var(--jot-quick-titlebar-height) 0 0; visibility: hidden; }
+  .quick-note .quick-titlebar {
     gap: calc(.75 * var(--jot-space-1));
     padding-inline-end: var(--jot-space-2);
   }
@@ -23,12 +24,12 @@
     flex: 1;
     min-width: 0;
     margin: 0;
-    font-size: var(--jot-type-body);
-    font-weight: var(--jot-weight-semibold);
+    font-size: var(--jot-type-small);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .quick-note .quick-title { padding: 0; border: 0; background: transparent; text-align: start; }
   .quick-editor { flex: 1; min-height: 0; display: grid; }
   .quick-edit-pane > .workspace-footer { min-width: 0; }
   .quick-edit-pane .workspace-move { padding-inline: 0; }
@@ -58,42 +59,37 @@
     overflow: hidden;
     user-select: none;
   }
-  .quick-folded-bar {
-    display: flex;
+  .quick-folded[data-movable], .quick-note[data-movable] .quick-title { cursor: grab; }
+  .quick-titlebar .tree-name-field { position: relative; flex: 1; }
+  .quick-titlebar .tree-name-error { position: absolute; z-index: 1; inset: 100% 0 auto; background: var(--jot-color-bg); }
+  .quick-view .note-row strong { font-weight: var(--jot-weight-semibold); }
+  .quick-summary-preview {
+    container-type: size;
+    min-height: 0;
+    display: grid;
     align-items: center;
-    gap: var(--jot-space-1);
-    min-width: 0;
-    padding-inline: var(--jot-quick-leading-inset) var(--jot-space-2);
-  }
-  .quick-summary-title {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    text-align: start;
-    text-overflow: ellipsis;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-  .quick-folded[data-movable], .quick-folded[data-movable] .quick-summary-title { cursor: grab; }
-  .quick-folded-bar .tree-name-field { position: relative; flex: 1; }
-  .quick-folded-bar .tree-name-error { position: absolute; z-index: 1; inset: 100% 0 auto; background: var(--jot-color-bg); }
-  .quick-summary-title, .quick-view .note-row strong { font-weight: var(--jot-weight-semibold); }
-  .quick-summary-excerpt {
-    align-self: start;
-    margin: 0 var(--jot-space-3) 0 var(--jot-quick-leading-inset);
+    padding-block: var(--jot-space-1);
+    padding-inline: var(--jot-quick-content-inset);
+    font-family: var(--jot-editor-font-family);
     font-size: var(--jot-type-small);
     line-height: var(--jot-leading);
+    overflow: hidden;
+  }
+  .quick-summary-excerpt {
+    margin: 0;
+    font: inherit;
     white-space: pre-line;
     overflow-wrap: anywhere;
     overflow: hidden;
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 1;
     -webkit-box-orient: vertical;
   }
-  @media (max-height: 60px) {
-    .quick-summary-excerpt { display: none; }
+  @container (min-height: 2lh) {
+    .quick-summary-excerpt { -webkit-line-clamp: 2; }
+  }
+  @container (height < 1lh) {
+    .quick-summary-excerpt { visibility: hidden; }
   }
 
   .quick-view .note-list { flex: 1; gap: 0; }
@@ -161,10 +157,6 @@
     text-overflow: ellipsis;
     overflow: hidden;
     white-space: nowrap;
-  }
-  .note-rail-row[aria-current="true"] {
-    background: var(--jot-color-active);
-    font-weight: var(--jot-weight-medium);
   }
 }
 body:has(.quick-view:not([data-mode="edit"])) > .jot-direct-scrollbar { visibility: hidden; }

@@ -40,6 +40,7 @@ pub enum View {
     Hidden,
     Summary {
         note: Card,
+        pinned: bool,
         docked: bool,
         rail: Option<Rail>,
     },

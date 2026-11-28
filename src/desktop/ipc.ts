@@ -61,7 +61,7 @@ export interface EditorCursor {
 
 export type QuickView = { epoch: number } & (
   | { kind: "hidden" }
-  | { kind: "summary"; note: Card; docked: boolean; rail: (NotePage & { host: number }) | null }
+  | { kind: "summary"; note: Card; pinned: boolean; docked: boolean; rail: (NotePage & { host: number }) | null }
   | { kind: "edit"; id: NoteId; pinned: boolean; standalone: boolean; source: string | null; cursor: EditorCursor | null }
   | { kind: "search"; tiled: boolean; host: number | null }
 );
@@ -150,6 +150,7 @@ export const notes = {
   rename: (id: NoteId, name: string) => invoke("note_action", { id, action: { kind: "rename", name } }),
   create: () => invoke<NoteId>("new_note"),
   save: (id: NoteId, version: number, markdown: string) => invoke<number>("save_note", { id, version, markdown }),
+  pickAttachment: (id: NoteId) => invoke<void>("show_attachment_picker", { id }),
   attach: (id: NoteId, choice: number) => invoke<string>("attach_note", { id, choice }),
   release: (id: NoteId) => invoke("release_note", { id }),
 };

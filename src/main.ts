@@ -19,7 +19,11 @@ const id = /^document-([1-9]\d*)$/.exec(label)?.[1];
 bindTooltips();
 bindFocusRegions();
 if (label === "main" || quick || id) bindFileDrop();
-if (id) {
+const attachment = /^attach-([1-9]\d*)-(?:main|quick(?:-[1-9]\d*)?|document-[1-9]\d*)$/.exec(label);
+if (attachment) {
+  void Promise.all([import("./views/workspace/source-dialog"), bindAppearance()])
+    .then(([view]) => view.mountAttachmentPicker(Number(attachment[1]))).catch(report);
+} else if (id) {
   void Promise.all([import("./views/document/view"), bindAppearance(), loadLocalShortcuts()])
     .then(([view]) => view.mount(Number(id))).catch(report);
 } else if (quick || label in views) {

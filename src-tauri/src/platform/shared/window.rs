@@ -88,9 +88,15 @@ pub fn place(
     focus: bool,
 ) -> tauri::Result<()> {
     if crate::platform::can_position_windows() {
-        window.set_position(super::geometry::physical(origin))?;
+        let requested = super::geometry::physical(origin);
+        if window.outer_position()? != requested {
+            window.set_position(requested)?;
+        }
     }
-    window.set_size(LogicalSize::new(width, height))?;
+    let size = LogicalSize::new(width, height);
+    if window.inner_size()? != size.to_physical(window.scale_factor()?) {
+        window.set_size(size)?;
+    }
     if focus {
         window.show()?;
         window.set_focus()

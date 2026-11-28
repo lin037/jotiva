@@ -1,4 +1,4 @@
-// Linked only into a staged QA application. Events stay in this process.
+// Linked only into the isolated shortcut QA application.
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 
@@ -15,6 +15,15 @@ int jot_qa_menu(void *pointer, const char *request) {
     if ([action isEqualToString:@"release"]) {
         if (!reserved || UnregisterEventHotKey(reserved) != noErr) return -2;
         reserved = NULL;
+        return 1;
+    }
+    if ([action isEqualToString:@"independent-note"]) {
+        for (int down = 1; down >= 0; --down) {
+            CGEventRef event = CGEventCreateKeyboardEvent(NULL, kVK_Space, down);
+            CGEventSetFlags(event, kCGEventFlagMaskAlternate | kCGEventFlagMaskShift);
+            CGEventPost(kCGSessionEventTap, event);
+            CFRelease(event);
+        }
         return 1;
     }
     if (!window.isKeyWindow) return -3;

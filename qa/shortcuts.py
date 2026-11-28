@@ -14,7 +14,7 @@ BINDINGS = [
     ("Meta+KeyQ", "quit"), ("Meta+KeyW", "closeActive"), ("Meta+Backquote", "main"),
     ("Alt+Meta+KeyP", "pin"), ("Meta+Enter", "returnHost"), ("Meta+Backslash", "tile"),
     ("Meta+Digit1", "editor"), ("Meta+Digit2", "workspace"), ("Meta+Digit3", "archive"),
-    ("Control+Tab", "previousDocument"),
+    ("Control+Tab", "nextTab"), ("Control+Shift+Tab", "previousTab"),
 ]
 BUILD = """
 import { build } from 'vite';
@@ -40,6 +40,8 @@ DISPATCH = """async ({ chord, options = {}, prevent = false }) => {
 def verify(page):
     for chord, action in BINDINGS:
         assert page.evaluate(DISPATCH, {"chord": chord}) == {"hits": [action], "consumed": True}, chord
+    for chord in ("Control+PageUp", "Control+PageDown"):
+        assert page.evaluate(DISPATCH, {"chord": chord}) == {"hits": [], "consumed": False}
     assert page.evaluate(DISPATCH, {"chord": "Escape"}) == {"hits": ["escape"], "consumed": True}
 
     for options in ({"repeat": True}, {"isComposing": True}):
@@ -60,7 +62,7 @@ def verify(page):
     assert page.evaluate(DISPATCH, {"chord":"Meta+Shift+KeyS"}) == {"hits": ["save"], "consumed": True}
     page.evaluate("applyKeys({})")
     assert page.evaluate(DISPATCH, {"chord":"Meta+KeyS"}) == {"hits": ["save"], "consumed": True}
-    print("16 window shortcuts and Escape passed, with repeat, IME, modal and unbound-action checks.")
+    print(f"{len(BINDINGS)} window shortcuts and Escape passed, with repeat, IME, modal and unbound-action checks.")
 
 
 with tempfile.TemporaryDirectory(prefix="jot-shortcuts-") as directory:

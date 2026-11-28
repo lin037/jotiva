@@ -115,15 +115,33 @@ struct Entry {
     source_key: String,
 }
 
+// Cards use plain text, retaining the status of a task without its Markdown syntax.
+fn preview_prefix(line: &str) -> (&'static str, &str) {
+    let Some((marker, rest)) = line.split_once(char::is_whitespace) else {
+        return ("", line);
+    };
+    let rest = rest.trim_start();
+    if marker.len() <= 6 && marker.bytes().all(|b| b == b'#') {
+        return ("", rest);
+    }
+    if !matches!(marker, "-" | "*" | "+") {
+        return ("", line);
+    }
+    for (token, checkbox) in [("[ ]", "☐ "), ("[x]", "☑ "), ("[X]", "☑ ")] {
+        if let Some(label) = rest.strip_prefix(token)
+            && (label.is_empty() || label.starts_with(char::is_whitespace))
+        {
+            return (checkbox, label.trim_start());
+        }
+    }
+    ("• ", rest)
+}
+
 impl Entry {
     fn new(mut note: Note, host: Option<HostId>) -> Self {
-        let mut lines = note
-            .markdown
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty());
+        let mut lines = note.markdown.lines().filter(|line| !line.trim().is_empty());
         let opening = lines.next().unwrap_or("");
-        let first = opening.trim_start_matches('#').trim();
+        let first = opening.trim().trim_start_matches('#').trim();
         if note.file.is_none() && note.name.is_none() {
             note.name = note
                 .location
@@ -147,16 +165,32 @@ impl Entry {
             .and_then(Path::file_stem)
             .and_then(|s| s.to_str())
             .unwrap_or(title);
-        let mut preview = std::iter::once(opening)
-            .filter(|_| first != stem)
-            .chain(lines);
-        let mut excerpt: String = preview.next().unwrap_or("").chars().take(120).collect();
+        // A one-line quick capture often supplies its own filename. Its only
+        // paragraph is still useful preview text, even when both strings match.
+        let include_opening = first != stem
+            || (!opening.trim_start().starts_with('#') && lines.clone().next().is_none());
+        let preview = include_opening.then_some(opening).into_iter().chain(lines);
+        let mut literal = note
+            .disk_path()
+            .and_then(Path::extension)
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"));
+        let mut preview = preview.map(|line| {
+            let text = line.trim();
+            literal |= text.starts_with("```") || text.starts_with("~~~");
+            let (prefix, body) = if literal || line.starts_with("    ") || line.starts_with('\t') {
+                ("", text)
+            } else {
+                preview_prefix(text)
+            };
+            prefix.chars().chain(body.chars())
+        });
+        let mut excerpt: String = preview.next().into_iter().flatten().take(120).collect();
         let remaining = 120 - excerpt.chars().count();
         if remaining > 1
             && let Some(second) = preview.next()
         {
             excerpt.push('\n');
-            excerpt.extend(second.chars().take(remaining - 1));
+            excerpt.extend(second.take(remaining - 1));
         }
         let card = Card {
             id: note.id,
@@ -408,7 +442,11 @@ impl Notes {
         id
     }
 
-    fn origin_for_host(&self, host: HostId) -> Option<NoteId> {
+    pub fn has_origin(&self, origin: NoteId) -> bool {
+        self.by_origin.contains_key(&origin) || self.saved_sources.contains_key(&origin)
+    }
+
+    pub fn origin_for_host(&self, host: HostId) -> Option<NoteId> {
         self.source_hosts.get(&host).copied()
     }
 
@@ -494,7 +532,7 @@ impl Notes {
         let Some(wanted) = self.bindings.get(&origin) else {
             return false;
         };
-        if (!self.by_origin.contains_key(&origin) && !self.saved_sources.contains_key(&origin))
+        if !self.has_origin(origin)
             || self.source_hosts.contains_key(&host)
             || self.source_hosts.values().any(|&value| value == origin)
             || wanted.app != identity.app
@@ -726,6 +764,11 @@ impl Notes {
             return None;
         }
         (!note.markdown.trim().is_empty()).then_some(&note.markdown)
+    }
+
+    pub fn offline_origin(&self, id: NoteId) -> Option<NoteId> {
+        let entry = self.records.get(&id)?;
+        entry.note.origin.filter(|_| entry.host.is_none())
     }
 
     pub fn host(&self, id: NoteId) -> Option<HostId> {
@@ -1380,7 +1423,26 @@ mod tests {
             Entry::new(note.clone(), None).card.excerpt,
             "时间待定\n稍后确认"
         );
+        note.markdown = "# 工作任务待办\n- [x] GUI Agent的自定义图表需要优化 @志达哥".into();
+        assert_eq!(
+            Entry::new(note.clone(), None).card.excerpt,
+            "工作任务待办\n☑ GUI Agent的自定义图表需要优化 @志达哥"
+        );
+        note.markdown = "- [ ] 核对连接\n* [X] 更新配置".into();
+        assert_eq!(
+            Entry::new(note.clone(), None).card.excerpt,
+            "☐ 核对连接\n☑ 更新配置"
+        );
+        note.markdown = "PGSQL数据库配置信息\nDEV环境：".into();
+        assert_eq!(Entry::new(note.clone(), None).card.excerpt, note.markdown);
+        note.markdown = "```sh\n- [x] literal".into();
+        assert_eq!(Entry::new(note.clone(), None).card.excerpt, note.markdown);
+        note.file = Some("示例.txt".into());
+        note.markdown = "# 示例标记\n- [x] 原文".into();
+        assert_eq!(Entry::new(note.clone(), None).card.excerpt, note.markdown);
         note.markdown = "独立的一行".into();
+        assert_eq!(Entry::new(note.clone(), None).card.excerpt, note.markdown);
+        note.file = None;
         assert_eq!(Entry::new(note.clone(), None).card.excerpt, note.markdown);
         note.markdown = "字".repeat(150);
         assert_eq!(Entry::new(note, None).card.excerpt, "字".repeat(120));

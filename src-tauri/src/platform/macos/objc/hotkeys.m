@@ -45,6 +45,7 @@ static const struct { const char *name; UInt16 code; } keys[] = {
     {"F16", kVK_F16}, {"F17", kVK_F17}, {"F18", kVK_F18},
     {"F19", kVK_F19}, {"F20", kVK_F20}, {"Space", kVK_Space},
     {"Enter", kVK_Return}, {"Tab", kVK_Tab}, {"Backspace", kVK_Delete},
+    {"PageUp", kVK_PageUp}, {"PageDown", kVK_PageDown},
     {"ArrowLeft", kVK_LeftArrow}, {"ArrowUp", kVK_UpArrow}, {"ArrowRight", kVK_RightArrow},
     {"ArrowDown", kVK_DownArrow}, {"Comma", kVK_ANSI_Comma}, {"Period", kVK_ANSI_Period},
     {"Slash", kVK_ANSI_Slash}, {"Backslash", kVK_ANSI_Backslash}, {"Backquote", kVK_ANSI_Grave},

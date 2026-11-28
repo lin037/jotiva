@@ -402,7 +402,7 @@ def verify(browser, url):
     workspace.evaluate("window.previousEditor = document.querySelector('.cm-content')")
     # The settings control, the editor's painted type and the quick-note metrics
     # must change together, including after a preset is reapplied.
-    for preset, body_scale, quick_scale in (("default", 1.13, 1), ("material", 1.13, 1), ("blueprint", 1.13, 1), ("ink", 16/13, 15/13)):
+    for preset, body_scale in (("default", 1.13), ("material", 1.13), ("blueprint", 1.13), ("ink", 16/13)):
         settings.locator("#theme-preset").select_option(preset)
         for base in (18, 13):
             if base == 13:
@@ -410,9 +410,9 @@ def verify(browser, url):
             else:
                 settings.locator("#base-size").fill(str(base))
                 settings.get_by_role("button", name="应用", exact=True).click()
-            for page, ratio in ((workspace, body_scale), (document, body_scale), (quick, quick_scale)):
+            for page in (workspace, document, quick):
                 page.wait_for_function("""expected => Math.abs(parseFloat(getComputedStyle(
-                    document.querySelector('.cm-content')).fontSize) - expected) < .05""", arg=base*ratio)
+                    document.querySelector('.cm-content')).fontSize) - expected) < .05""", arg=base*body_scale)
         chrome = workspace.locator(".workspace-titlebar").evaluate("el => getComputedStyle(el).backgroundColor")
         for page in (settings, document):
             expect(page.locator(".secondary-titlebar")).to_have_css("background-color", chrome)
@@ -433,8 +433,8 @@ def verify(browser, url):
     expect(workspace.locator(".jot-sidebar")).to_have_css("background-color", "rgb(229, 221, 202)")
     expect(workspace.locator(".jot-titlebar input")).to_have_css("color", "rgb(33, 37, 42)")
     check_dialog_backdrop(workspace, "rgba(0, 0, 0, 0.3)")
-    for page, size in ((workspace, 16), (quick, 15), (document, 16)):
-        expect(page.locator(".cm-content")).to_have_css("font-size", f"{size}px")
+    for page in (workspace, quick, document):
+        expect(page.locator(".cm-content")).to_have_css("font-size", "16px")
     expect(workspace.locator(".cm-content")).to_have_css(
         "font-family", re.compile(r'^(?:Georgia|"Georgia"), (?:Songti SC|"Songti SC"), serif$')
     )

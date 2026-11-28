@@ -8,6 +8,7 @@
   "windows": [
     "main",
     "settings",
+    "attach-*",
     "document-*",
     "quick",
     "quick-*"

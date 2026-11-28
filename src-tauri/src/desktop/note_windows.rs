@@ -10,8 +10,7 @@ pub(super) struct NoteWindow {
     pub dragged: bool,
     pub search: Option<bool>,
     pub position: LogicalPosition<f64>,
-    pub edit_size: Option<LogicalSize<f64>>,
-    pub summary_size: Option<LogicalSize<f64>>,
+    pub size: NoteSize,
     pub epoch: u64,
     pub(super) focus: Option<bool>,
     painted: Option<bool>,
@@ -20,7 +19,11 @@ pub(super) struct NoteWindow {
 }
 
 impl NoteWindow {
-    fn new(host: Option<HostId>, position: LogicalPosition<f64>, expanded: bool) -> Self {
+    pub(super) fn new(
+        host: Option<HostId>,
+        position: LogicalPosition<f64>,
+        expanded: bool,
+    ) -> Self {
         Self {
             host,
             expanded,
@@ -29,8 +32,7 @@ impl NoteWindow {
             dragged: false,
             search: None,
             position,
-            edit_size: None,
-            summary_size: None,
+            size: NoteSize::default(),
             epoch: 0,
             focus: None,
             painted: None,
@@ -40,10 +42,13 @@ impl NoteWindow {
     }
 
     pub fn needs_visibility(&self, active: Option<HostId>, docked: bool) -> bool {
-        self.host.is_none() || self.pinned || (self.host == active && !docked)
+        // While docked, following the host must not reopen a pinned note the user put away.
+        self.host.is_none()
+            || (self.pinned && (!docked || self.visible))
+            || (self.host == active && !docked)
     }
 
-    pub fn view(&self, id: NoteId, notes: &Notes) -> QuickView {
+    pub fn view(&self, id: NoteId, notes: &Notes, from_dock: bool) -> QuickView {
         let view = if !self.visible {
             View::Hidden
         } else if let Some(tiled) = self.search {
@@ -51,7 +56,7 @@ impl NoteWindow {
                 tiled,
                 host: self.host,
             }
-        } else if self.expanded {
+        } else if self.expanded || from_dock {
             View::Edit {
                 id,
                 cursor: self.cursor.clone(),
@@ -62,6 +67,7 @@ impl NoteWindow {
         } else {
             notes.card(id).map_or(View::Hidden, |note| View::Summary {
                 note,
+                pinned: self.pinned,
                 docked: false,
                 rail: None,
             })
@@ -152,6 +158,44 @@ pub(super) fn open(
     update(app, id, true, true)
 }
 
+pub(super) fn toggle_from_dock(app: &AppHandle, id: NoteId, target: Target) -> Result<(), String> {
+    let state = app.state::<Mutex<Desktop>>();
+    let mut desktop = state.lock().unwrap();
+    let previous = desktop.dock_note.take().and_then(|other| {
+        let note = desktop.note_windows.get_mut(&other)?;
+        note.search = None;
+        Some((other, note.pinned))
+    });
+    if previous.is_some_and(|(other, _)| other == id) {
+        drop(desktop);
+        update(app, id, false, false)?;
+        restore_host(Some(target), target.pid);
+        return Ok(());
+    }
+    prepare_host_notes(app, &mut desktop, target);
+    if !desktop.note_windows.contains_key(&id) {
+        let scale = app
+            .state::<Mutex<crate::settings::appearance::Appearance>>()
+            .lock()
+            .unwrap()
+            .scale()
+            .max(1.0);
+        let layout = desktop.attachments.entry(target.id).or_default();
+        let position = layout
+            .position
+            .unwrap_or_else(|| windows::default_note_position(target.screen, scale));
+        let mut note = NoteWindow::new(Some(target.id), position, layout.expanded);
+        note.size = layout.size;
+        desktop.note_windows.insert(id, note);
+    }
+    desktop.dock_note = Some(id);
+    drop(desktop);
+    if let Some((other, pinned)) = previous {
+        update(app, other, pinned, false)?;
+    }
+    update(app, id, true, true)
+}
+
 pub(super) fn update(
     app: &AppHandle,
     id: NoteId,
@@ -162,6 +206,7 @@ pub(super) fn update(
     let state = app.state::<Mutex<Desktop>>();
     let (view, floating, warm) = {
         let mut desktop = state.lock().unwrap();
+        let from_dock = desktop.dock_note == Some(id);
         let Some(note) = desktop.note_windows.get_mut(&id) else {
             return Ok(());
         };
@@ -174,7 +219,8 @@ pub(super) fn update(
         if let Some(idle) = note.idle.take() {
             idle.abort();
         }
-        let warm = visible && note.search.is_none() && note.painted == Some(note.expanded);
+        let warm =
+            visible && note.search.is_none() && note.painted == Some(note.expanded || from_dock);
         if visible && !warm {
             note.painted = None;
         }
@@ -183,7 +229,7 @@ pub(super) fn update(
         note.focus = visible.then_some(focus || note.focus == Some(true));
         let notes = app.state::<RwLock<Notes>>();
         (
-            note.view(id, &notes.read().unwrap()),
+            note.view(id, &notes.read().unwrap(), from_dock),
             note.host.is_some() || note.pinned || note.search.is_some(),
             warm,
         )
@@ -208,6 +254,7 @@ pub(super) fn update(
 pub(super) fn presented(window: &WebviewWindow, id: NoteId, epoch: u64) -> Result<(), String> {
     let state = window.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
+    let from_dock = desktop.dock_note == Some(id);
     let Some(note) = desktop.note_windows.get_mut(&id) else {
         return Ok(());
     };
@@ -218,17 +265,41 @@ pub(super) fn presented(window: &WebviewWindow, id: NoteId, epoch: u64) -> Resul
         return Ok(());
     };
     let searching = note.search.is_some();
-    note.painted = (!searching).then_some(note.expanded);
-    let (size, dimensions) = match note.search {
-        Some(true) => (QuickSize::Overview, None),
-        Some(false) => (QuickSize::Search, None),
-        None if note.expanded => (QuickSize::Edit, note.edit_size),
-        None => (QuickSize::Summary, note.summary_size),
+    note.painted = (!searching).then_some(note.expanded || from_dock);
+    let size = match note.search {
+        Some(true) => QuickSize::Overview,
+        Some(false) => QuickSize::Search,
+        None if note.expanded || from_dock => QuickSize::Edit,
+        None => QuickSize::Summary,
     };
-    let position = (!searching).then_some(note.position);
+    let dimensions = note.size;
+    let mut position = (!searching).then_some(note.position);
     let host = note.host;
     let target = desktop.active_host.filter(|t| host == Some(t.id));
     drop(desktop);
+    if from_dock
+        && !searching
+        && let Some(rail) = window.app_handle().get_webview_window(windows::QUICK)
+    {
+        let origin = host::window_origin(&rail).map_err(|e| e.to_string())?;
+        let frame = rail
+            .outer_size()
+            .map_err(|e| e.to_string())?
+            .to_logical(rail.scale_factor().map_err(|e| e.to_string())?);
+        let scale = window
+            .state::<Mutex<crate::settings::appearance::Appearance>>()
+            .lock()
+            .unwrap()
+            .scale()
+            .max(1.0);
+        position = Some(windows::beside(
+            origin,
+            frame,
+            dimensions.expanded(scale),
+            host::screen_at(origin),
+            &[],
+        ));
+    }
     windows::present(window, size, target, false, position, dimensions, focus)
         .map_err(|e| e.to_string())
 }
@@ -242,11 +313,13 @@ fn prepare_host_notes(app: &AppHandle, desktop: &mut Desktop, target: Target) {
         desktop.current_note()
     } else {
         let primary = desktop.shared_note(&notes, target.id);
-        desktop
-            .attachments
-            .entry(target.id)
-            .or_default()
-            .select(primary);
+        if primary.is_some() {
+            desktop
+                .attachments
+                .entry(target.id)
+                .or_default()
+                .select(primary);
+        }
         primary
     };
     let missing: Vec<_> = notes
@@ -267,7 +340,7 @@ fn prepare_host_notes(app: &AppHandle, desktop: &mut Desktop, target: Target) {
     let anchor = layout
         .and_then(|layout| layout.position)
         .unwrap_or_else(|| windows::default_note_position(target.screen, scale));
-    let anchor_size = layout.and_then(|layout| layout.edit_size).unwrap_or(size);
+    let anchor_size = layout.map_or(size, |layout| layout.size.expanded(scale));
     let mut occupied: Vec<_> = desktop
         .note_windows
         .values()
@@ -298,6 +371,9 @@ pub(super) fn follow(
         if desktop.closing_for_quit.is_some() {
             return Ok(());
         }
+        if desktop.active_host.map(|t| t.id) != active {
+            desktop.dock_note = None;
+        }
         desktop.active_host = target;
         if !desktop.docked
             && let Some(target) = target
@@ -308,9 +384,15 @@ pub(super) fn follow(
             .note_windows
             .iter()
             .filter_map(|(&id, w)| {
+                let from_dock = desktop.dock_note == Some(id) && w.host == active;
                 let show = w.needs_visibility(active, desktop.docked)
+                    || from_dock
                     || desktop.accessibility_panels.contains(&Some(id));
-                let refresh = show && reposition && active.is_some() && w.host == active;
+                let refresh = show
+                    && ((reposition && active.is_some() && w.host == active)
+                        || w.search.is_none()
+                            && w.painted
+                                .is_some_and(|painted| painted != (w.expanded || from_dock)));
                 (show != w.visible || refresh).then_some((show, id))
             })
             .collect()
@@ -327,6 +409,17 @@ pub(super) fn follow(
 pub(super) fn dismiss(app: &AppHandle, id: NoteId) -> Result<(), String> {
     let state = app.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
+    if desktop.dock_note == Some(id)
+        && desktop
+            .note_windows
+            .get(&id)
+            .is_some_and(|w| w.search.is_none())
+    {
+        desktop.dock_note = None;
+        let active = desktop.active_host;
+        drop(desktop);
+        return follow(app, active, false);
+    }
     let Some(note) = desktop.note_windows.get_mut(&id) else {
         return Ok(());
     };

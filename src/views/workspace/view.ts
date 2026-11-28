@@ -85,6 +85,9 @@ export async function mount() {
     resumeMove = false;
     editFolder(folder);
   }, addSource, (id, folder) => move(id, folder), saveOpenNote, openTerminal);
+  await getCurrentWindow().listen<string>("desktop:source-attached", ({ payload }) => {
+    void Promise.all([library.showSource(payload), refreshCard()]).catch(report);
+  });
   const move = moveDocument((result, folder) => {
     bindLabel(status, "text", () => result.warning ?? t("已移动"));
     void Promise.all([library.showFolder(folder), refreshCard()]).catch(report);
@@ -153,10 +156,7 @@ export async function mount() {
     await current.save();
     if (current !== editor) return;
     if (current.savedVersion === 0) throw new Error(t("请先输入并保存正文"));
-    pickWindow(card?.attached ? t("更换便签的宿主窗口") : t("选择便签的宿主窗口"), t("挂载"), async choice => {
-      const key = await notes.attach(current.id, choice);
-      void Promise.all([library.showSource(key), refreshCard()]).catch(report);
-    });
+    await notes.pickAttachment(current.id);
   }
 
   function enqueue(action: () => Promise<void>) {
@@ -179,10 +179,10 @@ export async function mount() {
     });
   }
 
-  function previousDocument() {
+  function switchTab(step: 1 | -1) {
     return enqueue(async () => {
-      const id = tabs.previous();
-      if (id !== undefined) await present(id);
+      const id = tabs.adjacent(step);
+      if (id !== undefined) await present(id, false, "select");
     });
   }
 
@@ -348,7 +348,8 @@ export async function mount() {
   bindWindowShortcuts({
     editor: () => editor?.focus(), workspace: () => focusFiles(true), archive: () => focusFiles(false),
     tile: () => editor?.command("tile"),
-    previousDocument,
+    nextTab: () => switchTab(1),
+    previousTab: () => switchTab(-1),
     get closeActive() { return editor && (tabs.multiple || environment.os === "windows" || mountedTerminal?.hasSessions()) ? closeActive : undefined; },
     newDocument: newDocument,
     terminal: () => openTerminal(currentLocation(), "reveal"),
@@ -366,7 +367,8 @@ export async function mount() {
   const actionListener = currentWindow.listen<string>(events.editorAction, ({ payload }) => {
     const actions: Record<string, () => unknown> = {
       "close-tab": () => !document.querySelector("dialog[open]") && closeActive(),
-      "previous-document": previousDocument, new: newDocument, save: () => editor?.save(), file: () => editor?.file(), find: finder.focus,
+      "next-tab": () => switchTab(1), "previous-tab": () => switchTab(-1),
+      new: newDocument, save: () => editor?.save(), file: () => editor?.file(), find: finder.focus,
       overview: showOverview, outline: toggleOutline, move: async () => {
         if (!editor || !card || card.file) return;
         const active = card;
