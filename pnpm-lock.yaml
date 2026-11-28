@@ -4,13 +4,16 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@jot-md/editor@0.4.1': 82daeb00e16a8ceaaaedb50942ce7117b7556ad3617607221dbea5348ea0cc40
+
 importers:
 
   .:
     dependencies:
       '@jot-md/editor':
         specifier: 0.4.1
-        version: 0.4.1
+        version: 0.4.1(patch_hash=82daeb00e16a8ceaaaedb50942ce7117b7556ad3617607221dbea5348ea0cc40)
       '@tauri-apps/api':
         specifier: ^2
         version: 2.12.5
@@ -1017,7 +1020,7 @@ snapshots:
       '@iconify/types': 2.0.0
       import-meta-resolve: 4.2.0
 
-  '@jot-md/editor@0.4.1':
+  '@jot-md/editor@0.4.1(patch_hash=82daeb00e16a8ceaaaedb50942ce7117b7556ad3617607221dbea5348ea0cc40)':
     dependencies:
       '@codemirror/commands': 6.11.1
       '@codemirror/lang-markdown': 6.5.2

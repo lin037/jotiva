@@ -1,3 +1,5 @@
 packages: []
 minimumReleaseAgeExclude:
   - '@jot-md/editor@0.4.1'
+patchedDependencies:
+  '@jot-md/editor@0.4.1': patches/@jot-md__editor@0.4.1.patch
