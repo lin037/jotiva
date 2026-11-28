@@ -45,15 +45,24 @@ fn read_record((id, path): &Record) -> Option<Note> {
 }
 
 fn read_files(records: &[&Record]) -> Vec<Note> {
+    batches(records, records.len() > 64, |part| {
+        part.iter().filter_map(|r| read_record(r)).collect()
+    })
+}
+
+pub(super) fn batches<T: Sync, R: Send>(
+    records: &[T],
+    parallel: bool,
+    read: impl Fn(&[T]) -> Vec<R> + Sync,
+) -> Vec<R> {
+    if !parallel || records.len() < 2 {
+        return read(records);
+    }
+    let read = &read;
     let readers = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .min(4);
-    let read = |part: &[&Record]| {
-        part.iter()
-            .filter_map(|r| read_record(r))
-            .collect::<Vec<_>>()
-    };
-    if records.len() <= 64 || readers == 1 {
+    if readers == 1 {
         return read(records);
     }
     std::thread::scope(|scope| {
@@ -69,7 +78,10 @@ fn read_files(records: &[&Record]) -> Vec<Note> {
         workers
             .into_iter()
             .flat_map(|(part, worker)| {
-                worker.map_or_else(|_| read(part), |w| w.join().expect("note reader panicked"))
+                worker.map_or_else(
+                    |_| read(part),
+                    |w| w.join().expect("note restoration worker panicked"),
+                )
             })
             .collect()
     })

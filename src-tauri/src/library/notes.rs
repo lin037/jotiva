@@ -1,4 +1,6 @@
 mod restore;
+#[cfg(test)]
+mod search_bench;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -140,7 +142,7 @@ fn preview_prefix(line: &str) -> (&'static str, &str) {
 }
 
 impl Entry {
-    fn new(mut note: Note, host: Option<HostId>) -> Self {
+    fn unindexed(mut note: Note, host: Option<HostId>) -> Self {
         let mut lines = note.markdown.lines().filter(|line| !line.trim().is_empty());
         let opening = lines.next().unwrap_or("");
         let first = opening.trim().trim_start_matches('#').trim();
@@ -205,16 +207,6 @@ impl Entry {
             archive_path: note.location.as_ref().map(|location| location.path.clone()),
             folder: note.location.as_ref().and_then(|location| location.folder),
         };
-        let filename = note
-            .disk_path()
-            .and_then(Path::file_name)
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
-        let searchable = format!(
-            "{} {} {} {}",
-            card.title, filename, note.source, note.markdown
-        )
-        .to_lowercase();
         let source_key = note.origin.map_or_else(
             || format!("label/{}", note.source),
             |id| format!("window/{id}"),
@@ -223,9 +215,23 @@ impl Entry {
             note,
             host,
             card,
-            searchable,
+            searchable: String::new(),
             source_key,
         }
+    }
+
+    fn search_text(&self) -> String {
+        let filename = self
+            .note
+            .disk_path()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        format!(
+            "{} {} {} {}",
+            self.card.title, filename, self.note.source, self.note.markdown
+        )
+        .to_lowercase()
     }
 
     fn matches(&self, scope: Option<&Scope>) -> bool {
@@ -343,7 +349,8 @@ impl Notes {
             .restore_cache
             .as_deref()
             .and_then(|dir| restore::directory(dir, records.len()));
-        notes.restore_records(&records)?;
+        let restored = restore::read(&records, notes.restore_cache.as_deref());
+        notes.restore_notes(restored)?;
         // A crash after committing metadata may leave our staging hard link.
         for (id, stage) in stages {
             if let Some(path) = notes.records.get(&id).and_then(|e| e.note.disk_path())
@@ -373,18 +380,41 @@ impl Notes {
         Ok(notes)
     }
 
-    fn restore_records(&mut self, records: &[(NoteId, PathBuf)]) -> io::Result<()> {
-        for mut note in restore::read(records, self.restore_cache.as_deref()) {
+    fn restore_notes(&mut self, notes: Vec<Note>) -> io::Result<()> {
+        // Migration and insertion keep directory order. Only search-text preparation is independent.
+        let parallel = notes.len() >= 4
+            && notes.iter().map(|note| note.markdown.len()).sum::<usize>() >= 4 * 1024 * 1024;
+        let mut entries = Vec::new();
+        for mut note in notes {
             if note.version > 0 && note.disk_path().is_none() {
                 self.publish_inbox(&mut note)?;
             }
             self.next_id = self.next_id.max(note.id.max(note.origin.unwrap_or(0)) + 1);
-            self.insert(note, None);
+            if parallel {
+                entries.push(Entry::unindexed(note, None));
+            } else {
+                self.insert(note, None);
+            }
+        }
+        let texts = restore::batches(&entries, parallel, |batch| {
+            batch.iter().map(Entry::search_text).collect()
+        });
+        for (entry, text) in entries.into_iter().zip(texts) {
+            self.index(entry, text);
         }
         Ok(())
     }
 
     fn insert(&mut self, note: Note, host: Option<HostId>) {
+        let entry = Entry::unindexed(note, host);
+        let text = entry.search_text();
+        self.index(entry, text);
+    }
+
+    fn index(&mut self, mut entry: Entry, text: String) {
+        entry.searchable = text;
+        let note = &entry.note;
+        let host = entry.host;
         let key = (note.updated, note.id);
         self.recent.insert(key);
         if let Some(host) = host {
@@ -424,7 +454,7 @@ impl Notes {
         {
             restore::invalidate(self.restore_cache.as_deref(), note.id);
         }
-        self.records.insert(note.id, Entry::new(note, host));
+        self.records.insert(note.id, entry);
     }
 
     pub fn new_note(&mut self, host: Option<HostId>, source: String) -> NoteId {
@@ -1448,32 +1478,47 @@ mod tests {
             file: Some("议程.md".into()),
         };
         assert_eq!(
-            Entry::new(note.clone(), None).card.excerpt,
+            Entry::unindexed(note.clone(), None).card.excerpt,
             "时间待定\n稍后确认"
         );
         note.markdown = "# 工作任务待办\n- [x] GUI Agent的自定义图表需要优化 @志达哥".into();
         assert_eq!(
-            Entry::new(note.clone(), None).card.excerpt,
+            Entry::unindexed(note.clone(), None).card.excerpt,
             "工作任务待办\n☑ GUI Agent的自定义图表需要优化 @志达哥"
         );
         note.markdown = "- [ ] 核对连接\n* [X] 更新配置".into();
         assert_eq!(
-            Entry::new(note.clone(), None).card.excerpt,
+            Entry::unindexed(note.clone(), None).card.excerpt,
             "☐ 核对连接\n☑ 更新配置"
         );
         note.markdown = "PGSQL数据库配置信息\nDEV环境：".into();
-        assert_eq!(Entry::new(note.clone(), None).card.excerpt, note.markdown);
+        assert_eq!(
+            Entry::unindexed(note.clone(), None).card.excerpt,
+            note.markdown
+        );
         note.markdown = "```sh\n- [x] literal".into();
-        assert_eq!(Entry::new(note.clone(), None).card.excerpt, note.markdown);
+        assert_eq!(
+            Entry::unindexed(note.clone(), None).card.excerpt,
+            note.markdown
+        );
         note.file = Some("示例.txt".into());
         note.markdown = "# 示例标记\n- [x] 原文".into();
-        assert_eq!(Entry::new(note.clone(), None).card.excerpt, note.markdown);
+        assert_eq!(
+            Entry::unindexed(note.clone(), None).card.excerpt,
+            note.markdown
+        );
         note.markdown = "独立的一行".into();
-        assert_eq!(Entry::new(note.clone(), None).card.excerpt, note.markdown);
+        assert_eq!(
+            Entry::unindexed(note.clone(), None).card.excerpt,
+            note.markdown
+        );
         note.file = None;
-        assert_eq!(Entry::new(note.clone(), None).card.excerpt, note.markdown);
+        assert_eq!(
+            Entry::unindexed(note.clone(), None).card.excerpt,
+            note.markdown
+        );
         note.markdown = "字".repeat(150);
-        assert_eq!(Entry::new(note, None).card.excerpt, "字".repeat(120));
+        assert_eq!(Entry::unindexed(note, None).card.excerpt, "字".repeat(120));
     }
 
     #[test]
