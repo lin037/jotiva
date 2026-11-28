@@ -7,6 +7,7 @@ import tempfile
 from playwright.sync_api import expect
 
 from cases.caret import check_heading_caret
+from cases.first_input import check_first_input, check_open_metadata
 from cases.outline import check_outline, sample_document
 from fixtures import DOCUMENT_IPC
 from harness import PROJECT, webkit_session
@@ -693,6 +694,8 @@ def check_preview_tabs(page):
 
 def main():
     cases = {
+        "open-metadata": ("main", "A pending card read must not prevent typing in a ready workspace editor"),
+        "first-input": ("main", "Type at the first visible heading of a 20,000-line document and verify the saved text"),
         "sync": ("main", "Multi-window revision sync, conflicts, document actions and tabs"),
         "preview": ("main", "Preview tab replacement, pinning and opt-out"),
         "history": ("main", "Tab undo/redo and history reset after an external edit"),
@@ -713,7 +716,7 @@ def main():
     if options.outline is not None:
         selected.append("outline")
         outline_document = Path(options.outline).read_text(encoding="utf-8") if options.outline else sample_document()
-    selected = selected or ["sync", "history", "resume", "preview"]
+    selected = selected or ["sync", "history", "resume", "preview", "outline", "open-metadata"]
     dist = PROJECT / "dist"
     if not (dist / "index.html").is_file():
         parser.error("Run pnpm build first")
@@ -744,8 +747,16 @@ def run(dist, selected, cases, outline_document=None):
             context.expose_function("fixtureNote", fixture_note)
             context.add_init_script(DOCUMENT_IPC)
             if case == "outline":
-                records[1]["markdown"] = outline_document
+                records[1]["markdown"] = outline_document if outline_document is not None else sample_document()
                 check_outline(context.new_page(), f"{base}?window=main")
+            elif case == "open-metadata":
+                check_open_metadata(context.new_page(), f"{base}?window=main")
+            elif case == "first-input":
+                source = "# Launch benchmark heading\n\n" + "".join(
+                    f"## Section {i}\n\n- [ ] **任务 {i}** with inline `code` and text.\n\n" for i in range(4999)
+                ) + "End of launch benchmark\n\n"
+                records[1]["markdown"] = source
+                check_first_input(context.new_page(), f"{base}?window=main", source)
             elif case == "sync":
                 check_document_sync(context, base)
             else:

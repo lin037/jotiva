@@ -78,6 +78,7 @@ window.__TAURI_INTERNALS__ = {
           text:document.querySelector(".cm-content")?.innerText, editable:document.activeElement?.isContentEditable});
         return;
       case "read_card": {
+        if (window.beforeReadCard) await window.beforeReadCard(args.id);
         const note = await fixtureNote("read", args);
         return {id:note.id, title:"文档 " + note.id, excerpt:note.markdown.slice(0, 120), source:note.source, folder:null, attached:false,
           version:note.version, file:note.file, archivePath:note.archivePath};

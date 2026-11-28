@@ -254,8 +254,9 @@ export class NoteEditor {
       session.#unlisten = await listen<number | null>(events.notesChanged, ({ payload }) => {
         if (payload === null || payload === id) void opened.synchronize().catch(report);
       });
-      // A save in another window can land between the initial read and listener setup.
-      await session.synchronize();
+      // An embedded card consumer needs an initial snapshot after subscribing. Document
+      // windows read the card and reconcile its version themselves as soon as they focus.
+      if (onCard) await session.synchronize();
       window.addEventListener("keydown", event => {
         if (!opened.#menuActive || event.defaultPrevented || event.isComposing || event.repeat
           || document.querySelector("dialog[open]")) return;
