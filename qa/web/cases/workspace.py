@@ -526,33 +526,3 @@ def verify_terminal_layout(browser, url):
     panel.locator(".terminal-actions button").last.click()
     expect(panel).to_be_hidden()
     page.close()
-
-
-def verify_note_reference(browser, url):
-    page = browser.new_page(viewport={"width": 680, "height": 640})
-    page.add_init_script(UI_IPC + """
-      window.__jotPlatform = {os:'macos',hostWindows:true};
-      const nextInvoke = window.__TAURI_INTERNALS__.invoke;
-      window.groups = [[{...card, source:'会议', attached:true}]];
-      window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
-        if (cmd === 'toggle_note_reference') { window.toggles = (window.toggles || 0) + 1; return; }
-        if (cmd === 'attached_note_groups') return window.groups;
-        return nextInvoke(cmd, args);
-      };
-    """)
-    page.goto(url)
-    editor = page.locator(".cm-content").first
-    editor.focus()
-    page.keyboard.press("Meta+Shift+y")
-    page.wait_for_function("window.toggles === 1", timeout=2500)
-    expect(editor).to_be_focused()
-    page.goto(url + "?view=note-reference")
-    row = page.locator("details")
-    expect(row).to_contain_text("正文")
-    row.locator("summary").click()
-    expect(row).to_contain_text("下一章")
-    page.evaluate("window.groups = []; window.testEvent('desktop:notes-changed', null)")
-    expect(row).to_have_count(0)
-    page.keyboard.press("Meta+Shift+y")
-    page.wait_for_function("window.toggles === 1")
-    page.close()

@@ -8,7 +8,6 @@
   "windows": [
     "main",
     "settings",
-    "note-reference",
     "attach-*",
     "document-*",
     "quick",

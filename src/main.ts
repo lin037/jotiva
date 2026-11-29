@@ -10,7 +10,6 @@ import "./styles/index.css";
 const views = {
   main: () => import("./views/workspace/view"),
   quick: () => import("./views/quick/view"),
-  "note-reference": () => import("./views/workspace/note-reference"),
   settings: () => import("./views/settings/view"),
 } as const;
 

@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Local desktop windows",
-  "windows": ["main", "quick", "quick-*", "settings", "document-*", "attach-*", "note-reference"],
+  "windows": ["main", "quick", "quick-*", "settings", "document-*", "attach-*"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

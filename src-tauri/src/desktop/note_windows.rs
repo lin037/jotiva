@@ -275,9 +275,12 @@ pub(super) fn presented(window: &WebviewWindow, id: NoteId, epoch: u64) -> Resul
     let dimensions = note.size;
     let mut position = (!searching).then_some(note.position);
     let host = note.host;
+    let gathered = desktop.gathered.get(&id).map(|p| p.position);
     let target = desktop.active_host.filter(|t| host == Some(t.id));
     drop(desktop);
-    if from_dock
+    if let Some(point) = gathered {
+        position = Some(point);
+    } else if from_dock
         && !searching
         && let Some(rail) = window.app_handle().get_webview_window(windows::QUICK)
     {
@@ -385,7 +388,8 @@ pub(super) fn follow(
             .iter()
             .filter_map(|(&id, w)| {
                 let from_dock = desktop.dock_note == Some(id) && w.host == active;
-                let show = w.needs_visibility(active, desktop.docked)
+                let show = desktop.gathered.contains_key(&id)
+                    || w.needs_visibility(active, desktop.docked)
                     || from_dock
                     || desktop.accessibility_panels.contains(&Some(id));
                 let refresh = show
@@ -436,6 +440,37 @@ pub(super) fn dismiss(app: &AppHandle, id: NoteId) -> Result<(), String> {
     Ok(())
 }
 
+// Remove the temporary slot before sending Hidden. The editor saves its revision
+// and acknowledges with quick_inactive before the WebView can be destroyed.
+pub(super) fn release_gathered(app: &AppHandle, id: NoteId) -> Result<(), String> {
+    let removed = app
+        .state::<Mutex<Desktop>>()
+        .lock()
+        .unwrap()
+        .note_windows
+        .remove(&id);
+    let Some(note) = removed else {
+        return Ok(());
+    };
+    if let Some(idle) = note.idle {
+        idle.abort();
+    }
+    let label = windows::note_label(id);
+    if let Some(window) = app.get_webview_window(&label) {
+        window.hide().map_err(|e| e.to_string())?;
+        app.emit_to(
+            label.as_str(),
+            events::QUICK_VIEW,
+            QuickView {
+                epoch: note.epoch + 1,
+                view: View::Hidden,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 pub(super) fn inactive(
     app: &AppHandle,
     id: NoteId,
@@ -445,6 +480,20 @@ pub(super) fn inactive(
     let state = app.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
     let Some(note) = desktop.note_windows.get_mut(&id) else {
+        drop(desktop);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if !handle
+                .state::<Mutex<Desktop>>()
+                .lock()
+                .unwrap()
+                .note_windows
+                .contains_key(&id)
+                && let Some(window) = handle.get_webview_window(&windows::note_label(id))
+            {
+                report(windows::destroy_note(&window).map_err(|e| e.to_string()));
+            }
+        });
         return;
     };
     if note.epoch != epoch || note.visible || note.idle.is_some() {

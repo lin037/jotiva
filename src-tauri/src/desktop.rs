@@ -1,4 +1,5 @@
 use crate::platform::{HostBackend, Native};
+pub mod gather;
 pub mod layouts;
 mod note_windows;
 use std::{
@@ -83,6 +84,7 @@ pub struct Desktop {
     docked: bool,
     dock_note: Option<NoteId>,
     attachments: HashMap<HostId, Attachment>,
+    gathered: gather::Gathered,
     note_windows: HashMap<NoteId, note_windows::NoteWindow>,
     // Layout to update on the next presentation after a native title-bar drag.
     dragged_layout: Option<LayoutOwner>,
@@ -126,6 +128,7 @@ impl Default for Desktop {
             docked: false,
             dock_note: None,
             attachments: HashMap::new(),
+            gathered: Default::default(),
             note_windows: HashMap::new(),
             dragged_layout: None,
             epoch: 0,
@@ -149,13 +152,19 @@ impl Desktop {
     }
 
     fn keeps_visible(&self) -> bool {
-        self.accessibility_panels.contains(&None)
+        self.current_note()
+            .is_some_and(|id| self.gathered.contains_key(&id))
+            || self.accessibility_panels.contains(&None)
             || self.standalone.is_some()
             || (self.pinned.is_some() && self.pinned == self.current_note())
     }
 
     fn floats_above(&self) -> bool {
-        matches!(self.mode, Mode::Search(_)) || self.target.is_some() || self.pinned.is_some()
+        self.current_note()
+            .is_some_and(|id| self.gathered.contains_key(&id))
+            || matches!(self.mode, Mode::Search(_))
+            || self.target.is_some()
+            || self.pinned.is_some()
     }
 
     fn restored_mode(&self, summary: Mode, host: HostId) -> Mode {
@@ -357,7 +366,8 @@ pub fn quick_view(app: &AppHandle, label: &str) -> QuickView {
                 .filter(|bookmark| bookmark.id == id)
                 .map(|bookmark| bookmark.state.clone()),
             pinned: desktop.pinned == Some(id),
-            standalone: desktop.standalone == Some(id) || desktop.target.is_none(),
+            standalone: desktop.standalone == Some(id)
+                || desktop.target.is_none() && !desktop.gathered.contains_key(&id),
             source: app
                 .state::<RwLock<Notes>>()
                 .read()
@@ -509,14 +519,26 @@ pub fn quick_presented(window: &WebviewWindow, epoch: u64) -> Result<(), String>
 fn present(app: &AppHandle, window: &WebviewWindow, focus: bool) -> Result<(), String> {
     let state = app.state::<Mutex<Desktop>>();
     let desktop = state.lock().unwrap();
-    let (mode, target, docked) = (desktop.mode, desktop.target, desktop.docked);
+    let gathered = desktop
+        .current_note()
+        .and_then(|id| desktop.gathered.get(&id));
+    let (mode, target, docked) = (
+        desktop.mode,
+        desktop.target,
+        desktop.docked && gathered.is_none(),
+    );
     let layout = if desktop.standalone.is_some() {
         Some(&desktop.free_layout)
     } else {
         target.and_then(|t| desktop.attachments.get(&t.id))
     };
-    let offset = layout.and_then(|v| v.position);
-    let dimensions = layout.map_or_else(NoteSize::default, |layout| layout.size);
+    let offset = gathered
+        .map(|p| p.position)
+        .or_else(|| layout.and_then(|v| v.position));
+    let dimensions = gathered
+        .map(|p| p.size)
+        .or_else(|| layout.map(|v| v.size))
+        .unwrap_or_default();
     drop(desktop);
     let size = match mode {
         Mode::Summary(_) if docked => {
@@ -647,6 +669,7 @@ pub fn own_window_focused(app: &AppHandle, label: &str) {
 
 fn on_host_change(app: &AppHandle, closed: u64, space_changed: bool) -> Result<(), String> {
     if closed != 0 {
+        gather::restore(app)?;
         if !quitting(app) {
             report(layouts::save(app, Some(closed)));
         }
@@ -749,6 +772,7 @@ fn on_host_change(app: &AppHandle, closed: u64, space_changed: bool) -> Result<(
         }
     }
     if !target.own_app {
+        gather::restore(app)?;
         let dragging = state.lock().unwrap().dragging_note;
         if !dragging {
             note_windows::follow(
@@ -1239,6 +1263,14 @@ pub extern "C" fn quick_resized(id: NoteId, x: f64, y: f64, width: f64, height: 
     let app = APP.get().expect("native observers started");
     let state = app.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
+    if desktop.gathered.contains_key(&id)
+        || id == 0
+            && desktop
+                .current_note()
+                .is_some_and(|id| desktop.gathered.contains_key(&id))
+    {
+        return;
+    }
     if id != 0 {
         let from_dock = desktop.dock_note == Some(id);
         if let Some(note) = desktop.note_windows.get_mut(&id)
@@ -1943,6 +1975,7 @@ pub fn request_quit(app: &AppHandle) -> Result<(), String> {
     if quitting(app) {
         return Ok(());
     }
+    gather::restore(app)?;
     layouts::save(app, None)?;
     let windows = app.webview_windows();
     let state = app.state::<Mutex<Desktop>>();

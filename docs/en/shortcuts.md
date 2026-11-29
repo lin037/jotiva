@@ -22,7 +22,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 | Return focus to host window | `⌘Enter` | `Ctrl+Enter` |
 | Return to main window | `` ⌘` `` | `` Ctrl+` `` |
 | Tile notes | `⇧⌘O` | `Ctrl+Shift+F8` |
-| Show / close attached note reference | `⇧⌘Y` | `Ctrl+Shift+Y` |
+| Gather or restore note windows | `⇧⌘Y` | `Ctrl+Shift+Y` |
 | Toggle always on top | `⌥⌘P` | `Ctrl+Alt+P` |
 | Tile beside main window | `⌘\` | `Ctrl+\` |
 | Open current document in new window | `⌥⌘O` | `Ctrl+Alt+O` |

@@ -36,7 +36,7 @@ Whenever you are reading documentation, attending a meeting, or debugging in ano
 2. **Return focus without the mouse**: When you finish jotting something down in an attached note, press **`Cmd+Enter`** (macOS) or **`Ctrl+Enter`** (Windows / Linux) to hand keyboard focus straight back to the host window.
 3. **Auto-hide, collapse, or pin**: Press **`Esc`** to collapse a note into a compact summary bar, or click the pin icon to **Keep above other windows**. When you switch to another app, unpinned attached notes hide automatically and reappear when you return.
 
-From the main editor, press **`⇧⌘Y`** (**`Ctrl+Shift+Y`** on Windows / Linux) to view notes grouped by their host window. Select a summary to read the full note. Press the shortcut again to close the reference. Each note keeps its original host.
+Press **`⇧⌘Y`** (**`Ctrl+Shift+Y`** on Windows / Linux) in the main editor to gather attached note windows. Each uses the normal note editor. Press again to restore their host layouts.
 
 Double-click the title to rename a note, or focus it and press F2. This works both expanded and folded. Press Enter on a folded title to expand. While folded, you can pin the note, open More, or choose an attachment target in a separate window. On the docked list, click a filename or press Enter to open just that note. Activate the same row again to tuck the note away and keep the list visible. **Restore note layout** returns the group to its previous positions and folded states. Closing the host or quitting Jotiva saves each note’s position and folded state for recovery. On macOS, Jotiva restores the group when it recognizes the same host. On Windows and X11, choose a host for an offline note to restore its saved layout.
 
