@@ -197,7 +197,55 @@ async function checkDock() {
   restore();
 }
 
+async function checkReference() {
+  if (label === "note-reference") {
+    const rows = await wait(() => document.querySelectorAll("details").length === 2 && document.querySelectorAll("details"), "both attached notes");
+    for (const row of rows) row.open = true;
+    await wait(() => ["Fixture A", "Fixture B"].every(host => document.querySelector(".note-reference").innerText.includes("reference for " + host)), "attached bodies");
+    await record("reference-visible", {});
+    await wait(() => document.querySelectorAll("details").length === 3, "new note in open reference");
+    await record("reference-added", {});
+    await wait(() => document.querySelectorAll("details").length === 2, "detached note removed");
+    if (![...rows].every(row => row.isConnected && row.open)) throw Error("Reference discarded expanded notes");
+    await record("reference-updated", {});
+    return;
+  }
+  if (label !== "main") return;
+  await record("main-ready", {});
+  const ids = [];
+  for (const title of ["Fixture A", "Fixture B"]) {
+    const host = await wait(async () => (await run("source_choices"))?.find(choice => choice.title === title), title);
+    ids.push(await run("create_from_text", {text:"reference for " + title, choice:host.choice}));
+  }
+  const id = await run("new_note");
+  await run("show_main", {id});
+  const input = await wait(editor, "main editor");
+  input.focus();
+  await wait(() => document.hasFocus() && input.contains(document.activeElement), "main has focus");
+  const frame = async () => JSON.stringify([await run("plugin:window|outer_size"), await run("plugin:window|outer_position")]);
+  const before = await frame();
+  await record("reference-open-key", {});
+  await wait(async () => (await run("list_notes", {query:"#probe:reference-visible",offset:0})).items.length, "reference populated");
+  if (!document.hasFocus() || !input.contains(document.activeElement)) throw Error("Reference stole editor focus");
+  if (!document.execCommand("insertText", false, "still editing")) throw Error("Typing while reference is open failed");
+  await wait(async () => (await run("read_note", {id})).markdown.includes("still editing"), "main edit persisted");
+  const host = (await run("source_choices")).find(row => row.title === "Fixture A");
+  const extra = await run("create_from_text", {text:"temporary third reference", choice:host.choice});
+  await wait(async () => (await run("list_notes", {query:"#probe:reference-added",offset:0})).items.length, "reference observed new note");
+  await run("detach_note", {id:extra});
+  await wait(async () => (await run("list_notes", {query:"#probe:reference-updated",offset:0})).items.length, "reference observed detach");
+  await record("reference-close-key", {});
+  await wait(async () => !(await run("plugin:window|get_all_windows")).includes("note-reference"), "reference closed");
+  if ((await frame()) !== before) throw Error("Main frame changed");
+  const groups = await run("attached_note_groups");
+  for (const [index, title] of ["Fixture A", "Fixture B"].entries()) {
+    if (!groups.some(group => group.some(card => card.id === ids[index] && card.attached && card.source.includes(title)))) throw Error("Lost host " + title);
+  }
+  await record("reference-verified", {hosts:groups.length, mainFrame:before});
+}
+
 async function check() {
+  if (options.has("reference")) return checkReference();
   if (options.has("dock")) return checkDock();
   if (options.has("restart")) return checkRestart();
   if (label === "main") {

@@ -10,6 +10,7 @@
   {"id": "closeActive", "label": "关闭标签或窗口", "group": "文件", "key": "Primary+KeyW", "menu": "jot-close"},
   {"id": "search", "label": "查找便签和文档", "group": "查找与窗口", "key": "Primary+KeyK", "menu": "jot-find"},
   {"id": "overview", "label": "平铺便签", "group": "查找与窗口", "key": "Primary+Shift+KeyO", "desktopKey": "Control+Shift+F8", "menu": "jot-overview"},
+  {"id": "noteReference", "label": "显示或收起挂载便签参照", "group": "查找与窗口", "key": "Primary+Shift+KeyY", "menu": "jot-note-reference"},
   {"id": "sidebar", "label": "显示或隐藏侧栏", "group": "查找与窗口", "key": "Primary+Shift+KeyL", "desktopKey": "Control+Alt+KeyL", "menu": "jot-sidebar"},
   {"id": "outline", "label": "显示或隐藏文档大纲", "group": "查找与窗口", "key": null, "menu": "jot-outline"},
   {"id": "terminal", "label": "打开当前位置的终端", "group": "查找与窗口", "key": "Control+Shift+Backquote"},

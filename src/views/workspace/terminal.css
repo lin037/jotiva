@@ -1,7 +1,7 @@
 @layer jot-ui {
   .terminal-panel {
     position: relative; display: flex; flex-direction: column; flex: none;
-    height: clamp(96px, 30vh, 240px); max-height: 75%; min-width: 0;
+    container-type: inline-size; height: clamp(96px, 30vh, 240px); max-height: 75%; min-width: 0;
     border-top: var(--jot-line-width) solid var(--jot-color-line);
     color: var(--jot-color-text); background: var(--jot-color-bg);
   }
@@ -16,7 +16,7 @@
   .terminal-heading > strong { font-weight: var(--jot-weight-semibold); color: var(--jot-color-text); }
   .terminal-actions { display: flex; flex: none; align-items: center; margin-inline-start: auto; }
   .terminal-panel .icon-button { width: 25px; height: 25px; min-width: 0; padding: 4px; }
-  .terminal-deck { flex: 1; min-height: 0; display: flex; container-type: inline-size; }
+  .terminal-deck { flex: 1; min-height: 0; display: flex; }
   .terminal-body { font: var(--jot-type-body)/var(--jot-leading) var(--jot-font-mono); flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
   .terminal-screen { box-sizing: border-box; height: 100%; min-width: 0; overflow: hidden; padding: 5px 8px; }
   .terminal-sessions { min-width: 0; }
@@ -51,8 +51,12 @@
   .terminal-session:is(:hover, :focus-within) .terminal-tab { padding-inline-end: 27px; }
   .terminal-tab:focus-visible, .terminal-remove:focus-visible { outline-offset: -2px; }
   @container (max-width: 600px) {
-    .terminal-deck > .terminal-sessions { width: min(36%, 11.5rem); }
-    .terminal-deck .terminal-name { flex-shrink: 1; }
+    .terminal-deck { flex-direction: column-reverse; }
+    .terminal-deck > .terminal-sessions {
+      display: flex; flex: none; width: 100%; overflow: auto hidden;
+      gap: var(--jot-space-2); padding: 0 var(--jot-space-2);
+    }
+    .terminal-deck .terminal-session { flex: none; max-width: 65%; margin: 0; }
   }
   .document-pane:has(> .terminal-maximized:not([hidden])) > :is(.editor-root, .document-empty, .workspace-footer) { display: none; }
   .terminal-panel.terminal-maximized { flex: 1; max-height: none; }

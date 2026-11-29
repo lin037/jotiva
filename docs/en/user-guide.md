@@ -36,6 +36,8 @@ Whenever you are reading documentation, attending a meeting, or debugging in ano
 2. **Return focus without the mouse**: When you finish jotting something down in an attached note, press **`Cmd+Enter`** (macOS) or **`Ctrl+Enter`** (Windows / Linux) to hand keyboard focus straight back to the host window.
 3. **Auto-hide, collapse, or pin**: Press **`Esc`** to collapse a note into a compact summary bar, or click the pin icon to **Keep above other windows**. When you switch to another app, unpinned attached notes hide automatically and reappear when you return.
 
+From the main editor, press **`⇧⌘Y`** (**`Ctrl+Shift+Y`** on Windows / Linux) to view notes grouped by their host window. Select a summary to read the full note. Press the shortcut again to close the reference. Each note keeps its original host.
+
 Double-click the title to rename a note, or focus it and press F2. This works both expanded and folded. Press Enter on a folded title to expand. While folded, you can pin the note, open More, or choose an attachment target in a separate window. On the docked list, click a filename or press Enter to open just that note. Activate the same row again to tuck the note away and keep the list visible. **Restore note layout** returns the group to its previous positions and folded states. Closing the host or quitting Jotiva saves each note’s position and folded state for recovery. On macOS, Jotiva restores the group when it recognizes the same host. On Windows and X11, choose a host for an offline note to restore its saved layout.
 
 Press `Alt+Shift+Space` (`Option+Shift+Space` on Mac), or choose **New independent quick note** in the Window or tray menu to create a pinned note without a host. In Settings → Shortcuts you can assign separate global keys to independent capture, focusing a host’s note, and docking or restoring notes.
@@ -135,7 +137,7 @@ When you paste a screenshot or insert an image from the toolbar, Jotiva stores i
 
 Run blog previews, link checks, or Git commands right from the active document's folder without leaving the keyboard:
 - **Open at the active file's path**: Press **`` Ctrl+Shift+` ``** in the main window to return to a terminal session for the current location or start a new one. You can also right-click a folder or tab and choose **New terminal here**.
-- **Persistent sessions**: Switching or closing documents keeps running shells alive. Click **`+`** to start additional sessions, switch sessions from the right-hand list, or rename them via context menu / `F2`.
+- **Persistent sessions**: Switching or closing documents keeps running shells alive. Click **`+`** to start additional sessions, switch sessions from the right-hand list (a tab strip above the output in narrow panes), or rename them via context menu / `F2`.
 - **Drag paths & `JOTIVA_INBOX_DIR`**: Drag a file or document tab into the terminal to insert its escaped path. Scripts can write generated `.md` files into `JOTIVA_INBOX_DIR` (`"$JOTIVA_INBOX_DIR"` in Bash/Zsh, `$env:JOTIVA_INBOX_DIR` in PowerShell) to place them straight in **Archive → Inbox**.
 
 ---

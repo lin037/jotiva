@@ -82,6 +82,7 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
                     | "jot-locate"
                     | "jot-save"
                     | "jot-remove-css"
+                    | "jot-note-reference"
                     | "jot-outline"
                     | "jot-next-tab"
                     | "jot-previous-tab"
@@ -228,6 +229,7 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
             &item("jot-standalone", "独立速记")?,
             &item("jot-attach", "挂载便签到窗口…")?,
             &item("jot-locate", "定位到宿主窗口")?,
+            &item("jot-note-reference", "显示或收起挂载便签参照")?,
             &item("jot-overview", "平铺便签")?,
             &item("jot-dock", "靠右收拢 / 还原")?,
         ],
@@ -439,6 +441,10 @@ pub fn sync(app: &AppHandle, label: Option<&str>) -> tauri::Result<()> {
                         && document.exists
                         && label == Some(windows::MAIN)
                 }
+                "jot-note-reference" => {
+                    crate::platform::host_windows()
+                        && matches!(label, Some(windows::MAIN | windows::NOTE_REFERENCE))
+                }
                 "jot-outline" => document.exists && label == Some(windows::MAIN),
                 "jot-locate" => document.attached && label == Some(windows::MAIN),
                 "jot-sidebar" => label == Some(windows::MAIN),
@@ -523,6 +529,11 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "jot-close" => close_active(app),
         "jot-next-tab" => editor_action(app, "next-tab"),
         "jot-previous-tab" => editor_action(app, "previous-tab"),
+        "jot-note-reference" => focused(app)
+            .and_then(|label| app.get_webview_window(&label))
+            .map_or(Ok(()), |window| {
+                windows::toggle_reference(&window).map_err(|e| e.to_string())
+            }),
         "jot-overview" => editor_action(app, "overview"),
         "jot-dock" => desktop::perform(app, Action::Dock),
         "jot-sidebar" => app

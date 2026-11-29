@@ -372,6 +372,7 @@ export async function mount() {
     save: () => editor?.save(),
     search: finder.focus,
     overview: showOverview,
+    noteReference: () => invoke("toggle_note_reference"),
     sidebar: toggleSidebar,
     settings: showSettings,
     quit: () => invoke("quit"),

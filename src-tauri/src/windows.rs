@@ -44,6 +44,7 @@ pub async fn on_main_thread<T: Send + 'static>(
 }
 
 pub const MAIN: &str = "main";
+pub const NOTE_REFERENCE: &str = "note-reference";
 pub const SETTINGS: &str = "settings";
 pub const QUICK: &str = "quick";
 
@@ -174,6 +175,58 @@ pub fn settings(app: &AppHandle, section: Option<SettingsSection>) -> tauri::Res
     window.show()?;
 
     window.set_focus()
+}
+
+pub fn toggle_reference(caller: &WebviewWindow) -> tauri::Result<()> {
+    use crate::platform::{HostBackend, Native};
+    if !matches!(caller.label(), MAIN | NOTE_REFERENCE) || !crate::platform::host_windows() {
+        return Ok(());
+    }
+    let app = caller.app_handle();
+    if let Some(reference) = app.get_webview_window(NOTE_REFERENCE) {
+        return reference.destroy();
+    }
+    if caller.label() != MAIN {
+        return Ok(());
+    }
+    let reference = builder(app, NOTE_REFERENCE)
+        .title(crate::i18n::t("挂载便签参照"))
+        .inner_size(340.0, 480.0)
+        .min_inner_size(240.0, 180.0)
+        .parent(caller)?
+        .focused(false)
+        .visible(false)
+        .build()?;
+    let show = || {
+        crate::platform::prepare_caption(&reference)?;
+        if let Some(monitor) = caller.current_monitor()? {
+            let scale = caller.scale_factor()?;
+            let work = monitor.work_area();
+            let bounds = work.position.to_logical::<f64>(scale);
+            let area = work.size.to_logical::<f64>(scale);
+            let position = beside(
+                caller.outer_position()?.to_logical(scale),
+                caller.outer_size()?.to_logical(scale),
+                reference
+                    .outer_size()?
+                    .to_logical(reference.scale_factor()?),
+                Rect {
+                    x: bounds.x,
+                    y: bounds.y,
+                    width: area.width,
+                    height: area.height,
+                },
+                &[],
+            );
+            reference.set_position(position.to_physical::<i32>(scale))?;
+        }
+        Native::show_passive(&reference)
+    };
+    let result = show();
+    if result.is_err() {
+        let _ = reference.destroy();
+    }
+    result
 }
 
 pub fn picker_owner(label: &str) -> Option<(NoteId, &str)> {

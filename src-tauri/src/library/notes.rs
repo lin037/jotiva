@@ -862,6 +862,22 @@ impl Notes {
             .filter(|id| self.records[id].note.version != 0)
     }
 
+    pub fn attached_note_groups(&self) -> Vec<Vec<Card>> {
+        let mut groups: Vec<Vec<Card>> = self
+            .by_host
+            .keys()
+            .filter_map(|host| {
+                let cards: Vec<_> = self
+                    .saved_on_host(*host)
+                    .filter_map(|id| self.card(id))
+                    .collect();
+                (!cards.is_empty()).then_some(cards)
+            })
+            .collect();
+        groups.sort_by(|a, b| a[0].source.cmp(&b[0].source).then(a[0].id.cmp(&b[0].id)));
+        groups
+    }
+
     pub fn saved_for_host(&self, host: HostId) -> usize {
         self.saved_on_host(host).take(9).count()
     }
@@ -1633,6 +1649,44 @@ mod tests {
             }
             assert!(reopened.note(sibling).unwrap().origin.is_some());
         }
+        fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn reference_groups_include_only_saved_notes_with_live_hosts() {
+        let data = std::env::temp_dir().join(format!(
+            "jot-reference-{}-{}",
+            std::process::id(),
+            timestamp()
+        ));
+        let mut notes = Notes::load(data.clone()).unwrap();
+        let first = notes.new_note(Some(11), "Meeting".into());
+        let second = notes.new_note(Some(22), "Meeting".into());
+        let sibling = notes.new_note(Some(11), "Meeting".into());
+        let free = notes.new_note(None, "Jotiva".into());
+        notes.new_note(Some(33), "Empty".into());
+        for id in [first, second, sibling, free] {
+            notes.save(id, 0, format!("Body {id}")).unwrap();
+        }
+        let ids = |notes: &Notes| {
+            notes
+                .attached_note_groups()
+                .into_iter()
+                .map(|group| {
+                    group
+                        .into_iter()
+                        .map(|card| card.id)
+                        .collect::<BTreeSet<_>>()
+                })
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(
+            ids(&notes),
+            BTreeSet::from([BTreeSet::from([first, sibling]), BTreeSet::from([second])])
+        );
+        notes.detach(first).unwrap();
+        notes.return_to_main(22);
+        assert_eq!(ids(&notes), BTreeSet::from([BTreeSet::from([sibling])]));
         fs::remove_dir_all(data).unwrap();
     }
 

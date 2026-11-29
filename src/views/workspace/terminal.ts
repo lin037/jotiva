@@ -83,6 +83,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
   let opening = Promise.resolve();
   function resize() {
     if (!panel.hidden && active?.screen.clientWidth && active.screen.clientHeight) active.fit.fit();
+    list.setAttribute("aria-orientation", list.parentNode === bar || getComputedStyle(list).display === "flex" ? "horizontal" : "vertical");
     handle.setAttribute("aria-valuenow", String(panel.offsetHeight));
   }
   new ResizeObserver(resize).observe(body);
@@ -144,6 +145,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
     visible(true);
     update();
     resize();
+    s.tab.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (focusTab || !s.live) s.tab.focus(); else s.client.focus();
   }
   async function rename(s: Session) {
@@ -160,9 +162,10 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
     const index = entries.findIndex(s => s.tab === event.target);
     if (index < 0) return;
     let next: Session;
+    const horizontal = list.getAttribute("aria-orientation") === "horizontal";
     switch (event.key) {
-      case "ArrowDown": next = entries[(index + 1) % entries.length]; break;
-      case "ArrowUp": next = entries[(index + entries.length - 1) % entries.length]; break;
+      case horizontal ? "ArrowRight" : "ArrowDown": next = entries[(index + 1) % entries.length]; break;
+      case horizontal ? "ArrowLeft" : "ArrowUp": next = entries[(index + entries.length - 1) % entries.length]; break;
       case "Home": next = entries[0]; break;
       case "End": next = entries[entries.length - 1]; break;
       case "F2":

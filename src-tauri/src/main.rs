@@ -239,6 +239,24 @@ async fn search_notes(
 }
 
 #[tauri::command]
+async fn attached_note_groups(app: AppHandle) -> Result<Vec<Vec<Card>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<RwLock<Notes>>()
+            .read()
+            .unwrap()
+            .attached_note_groups()
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn toggle_note_reference(window: WebviewWindow) -> Result<(), String> {
+    windows::on_main_thread(move || windows::toggle_reference(&window).map_err(|e| e.to_string()))
+        .await
+}
+
+#[tauri::command]
 async fn list_sources(app: AppHandle) -> Result<Vec<SourceGroup>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<RwLock<Notes>>().read().unwrap().sources()
@@ -969,7 +987,7 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
-                && window.label() != windows::SETTINGS
+                && !matches!(window.label(), windows::SETTINGS | windows::NOTE_REFERENCE)
                 && windows::picker_owner(window.label()).is_none()
                 && !platform::MACOS
             {
@@ -990,12 +1008,16 @@ fn main() {
             if matches!(event, WindowEvent::Destroyed) {
                 if window.label() == windows::MAIN {
                     window.state::<terminal::Terminal>().shutdown();
+                    if let Some(reference) = window.get_webview_window(windows::NOTE_REFERENCE) {
+                        let _ = reference.destroy();
+                    }
                 }
                 desktop::window_destroyed(window.app_handle(), window.label());
                 let _ = menus::window_destroyed(window.app_handle(), window.label());
                 Native::clear_sources(window.label());
             }
             if matches!(event, WindowEvent::Focused(true))
+                && window.label() != windows::NOTE_REFERENCE
                 && !windows::is_quick(window.label())
                 && windows::picker_owner(window.label()).is_none()
                 && window.is_focused().unwrap_or(false)
@@ -1035,6 +1057,8 @@ fn main() {
             list_notes,
             search_notes,
             list_sources,
+            attached_note_groups,
+            toggle_note_reference,
             source_choices,
             register_source,
             attach_note,

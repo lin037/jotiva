@@ -4,7 +4,7 @@ import argparse
 from cases.images import check_image_settings_and_picker
 from cases.quick_note import verify_folded_actions, verify_quick_appearance
 from cases.settings import verify_filing_settings, verify_language, verify_shortcut_settings
-from cases.workspace import verify_desktop_titlebar, verify_tree_focus, verify_workspace
+from cases.workspace import verify_desktop_titlebar, verify_tree_focus, verify_workspace, verify_note_reference, verify_terminal_layout
 from fixtures import UI_IPC
 from harness import webkit_session
 
@@ -19,9 +19,15 @@ if __name__ == "__main__":
     mode.add_argument("--shortcut-settings", action="store_true")
     mode.add_argument("--filing-settings", action="store_true")
     mode.add_argument("--image-settings", action="store_true")
+    mode.add_argument("--terminal-layout", action="store_true")
+    mode.add_argument("--note-reference", action="store_true")
     options = parser.parse_args()
     with webkit_session() as (browser, url):
-        if options.quick_appearance:
+        if options.terminal_layout:
+            verify_terminal_layout(browser, url)
+        elif options.note_reference:
+            verify_note_reference(browser, url)
+        elif options.quick_appearance:
             verify_quick_appearance(browser, url)
         elif options.folded:
             verify_folded_actions(browser, url)
@@ -42,4 +48,6 @@ if __name__ == "__main__":
                 verify_folded_actions(browser, url)
                 verify_language(browser, url)
                 verify_workspace(browser, url)
+                verify_note_reference(browser, url)
+                verify_terminal_layout(browser, url)
     print("WebKit checks passed.")
