@@ -2,7 +2,7 @@ const api = window.__TAURI_INTERNALS__;
 const options = new URL(import.meta.url).searchParams;
 const keepMain = options.get("main") === "open";
 const label = api.metadata.currentWindow.label;
-const run = (command, args = {}) => api.invoke(command, args);
+const run = (command, args = {}) => api.invoke(command, args).catch(error => { throw Error(command + ": " + error); });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const editor = () => document.querySelector("[data-jot-editor-ready] .cm-content[contenteditable=true]");
 async function wait(read, description, timeout = 25000) {
@@ -198,28 +198,70 @@ async function checkDock() {
 }
 
 async function checkGather() {
-  if (label !== "main") return;
+  if (label !== "main") {
+    if (label === "quick") {
+      await wait(() => document.querySelector("#app").dataset.mode === "summary" &&
+        document.querySelector(".quick-summary-excerpt")?.checkVisibility() &&
+        !editor()?.checkVisibility(), "shared note visibly folded");
+      await record("folded-before-gather", {});
+    }
+    await wait(async () => (await run("list_notes", {query:"#probe:gather-open-key", offset:0})).items.length, "gather shortcut requested");
+    const text = await wait(() => {
+      const content = editor();
+      if (!content || !content.checkVisibility() || document.querySelector("#app").dataset.mode !== "edit") return;
+      for (const line of content.querySelectorAll(".cm-line")) {
+        if (!line.textContent.startsWith("Decision from Fixture ")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(line);
+        const rect = range.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 && line.contains(document.elementFromPoint(rect.left + 2, rect.top + rect.height / 2))) return line.textContent;
+      }
+    }, "readable body paragraph in gathered editor");
+    await record("readable-" + text, {});
+    return;
+  }
   await record("main-ready", {});
   const notes = [];
   for (const title of ["Fixture A", "Fixture B"]) {
     const host = await wait(async () => (await run("source_choices"))?.find(choice => choice.title === title), title);
-    const id = await run("create_from_text", {text:"## Gather " + title, choice:host.choice});
+    const id = await run("create_from_text", {text:"## Gather " + title + "\n\nDecision from " + title, choice:host.choice});
     notes.push({id, title});
   }
   const primary = notes[1];
+  const visible = async label => (await run("plugin:window|get_all_windows")).includes(label) && await run("plugin:window|is_visible", {label});
   await run("locate", {id:primary.id});
-  await wait(async () => (await run("quick_view")).id === primary.id && await run("plugin:window|is_visible",{label:"quick"}), "existing shared editor");
+  await wait(async () => (await run("quick_view")).id === primary.id && await visible("quick"), "existing shared editor");
+  await run("dismiss_quick");
+  await wait(async () => (await run("list_notes", {query:"#probe:folded-before-gather", offset:0})).items.length, "folded body hidden before gathering");
   const id = await run("new_note");
   await run("show_main", {id});
   const input = await wait(editor, "main editor");
   input.focus();
-  const visible = async label => (await run("plugin:window|get_all_windows")).includes(label)
-      && await run("plugin:window|is_visible", {label});
+  const monitor = await run("plugin:window|current_monitor", {label:"main"});
+  await run("plugin:window|set_size", {value:{Logical:{width:640, height:600}}});
+  await run("plugin:window|set_position", {value:{Physical:{
+    x:monitor.workArea.position.x + 16, y:monitor.workArea.position.y + 16
+  }}});
   await wait(() => document.hasFocus() && input.contains(document.activeElement), "main has focus");
   await record("gather-open-key", {});
   const labelFor = note => note === primary ? "quick" : "quick-" + note.id;
   for (const note of notes) {
     await wait(() => visible(labelFor(note)), "regular native note " + note.title);
+    await wait(async () => (await run("list_notes", {query:"#probe:readable-Decision from " + note.title, offset:0})).items.length, "body visible: " + note.title);
+  }
+  const boxes = await Promise.all(["main", ...notes.map(labelFor)].map(async label => ({
+    ...await run("plugin:window|outer_position", {label}), ...await run("plugin:window|outer_size", {label})
+  })));
+  const [mainBox, firstBox, secondBox] = boxes;
+  const rightRoom = monitor.workArea.position.x + monitor.workArea.size.width - mainBox.x - mainBox.width;
+  const roomForBoth = rightRoom >= Math.max(firstBox.width, secondBox.width) + 16 * monitor.scaleFactor &&
+      monitor.workArea.size.height >= firstBox.height + secondBox.height + 24 * monitor.scaleFactor;
+  if (roomForBoth) {
+    for (let i = 0; i < boxes.length; i++) for (const b of boxes.slice(i + 1)) {
+      const a = boxes[i];
+      if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height)
+        throw Error("Readable windows overlap: " + JSON.stringify(boxes));
+    }
   }
   if ((await run("quick_view")).id !== primary.id) throw Error("Shared editor was replaced");
   const pos = label => run("plugin:window|outer_position", {label});
@@ -241,10 +283,10 @@ async function checkGather() {
     await record("return-" + note.title, {});
     await wait(async () => {
       const view = await run("quick_view");
-      return (view.id === note.id || view.note?.id === note.id) && await visible("quick");
+      return (note === primary ? view.kind === "summary" && view.note.id === note.id : view.id === note.id || view.note?.id === note.id) && await visible("quick");
     }, "note shown at its original host " + note.title);
   }
-  await record("gather-verified", {hosts:notes.length});
+  await record("gather-verified", {readableBodies:notes.length, checkedNativeOverlap:roomForBoth});
 }
 
 async function check() {

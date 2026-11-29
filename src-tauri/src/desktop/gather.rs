@@ -30,15 +30,88 @@ pub fn active(app: &AppHandle) -> bool {
         .is_empty()
 }
 
+const GAP: f64 = 8.;
+
+#[derive(Default)]
+struct Rows {
+    x: f64,
+    y: f64,
+    height: f64,
+}
+
+impl Rows {
+    fn place(&mut self, area: host::Rect, frame: LogicalSize<f64>) -> Option<LogicalPosition<f64>> {
+        if frame.width > area.width {
+            return None;
+        }
+        let wrap = self.x + frame.width > area.width;
+        let y = if wrap {
+            self.y + self.height + GAP
+        } else {
+            self.y
+        };
+        if y + frame.height > area.height {
+            return None;
+        }
+        if wrap {
+            self.x = 0.;
+            self.y = y;
+            self.height = 0.;
+        }
+        let point = LogicalPosition::new(area.x + self.x, area.y + y);
+        self.x += frame.width + GAP;
+        self.height = self.height.max(frame.height);
+        Some(point)
+    }
+}
+
 struct Arrangement {
-    origin: LogicalPosition<f64>,
-    size: LogicalSize<f64>,
+    editor_top: f64,
+    areas: [host::Rect; 4],
+    rows: [Rows; 4],
     screen: host::Rect,
     scale: f64,
-    occupied: Vec<(LogicalPosition<f64>, LogicalSize<f64>)>,
+    overflow: usize,
 }
 
 impl Arrangement {
+    fn around(
+        origin: LogicalPosition<f64>,
+        size: LogicalSize<f64>,
+        screen: host::Rect,
+        scale: f64,
+    ) -> Self {
+        let (left, top) = (screen.x + GAP, screen.y + GAP);
+        let (right, bottom) = (
+            screen.x + screen.width - GAP,
+            screen.y + screen.height - GAP,
+        );
+        let x = origin.x.clamp(left, right.max(left));
+        let end = (origin.x + size.width).clamp(x, right.max(x));
+        let y = origin.y.clamp(top, bottom.max(top));
+        let lower = (origin.y + size.height).clamp(y, bottom.max(y));
+        let area = |x, y, width, height| host::Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let areas = [
+            area(end + GAP, top, right - end - GAP, bottom - top),
+            area(left, top, x - left - GAP, bottom - top),
+            area(x, top, end - x, y - GAP - top),
+            area(x, lower + GAP, end - x, bottom - lower - GAP),
+        ];
+        Self {
+            editor_top: y,
+            areas,
+            rows: Default::default(),
+            screen,
+            scale,
+            overflow: 0,
+        }
+    }
+
     fn new(window: &WebviewWindow) -> Result<Self, String> {
         let app = window.app_handle();
         let origin = host::window_origin(window).map_err(|e| e.to_string())?;
@@ -53,41 +126,75 @@ impl Arrangement {
             .unwrap()
             .scale()
             .max(1.);
-        Ok(Self {
-            origin,
-            size,
-            screen,
-            scale,
-            occupied: Vec::new(),
-        })
+        Ok(Self::around(origin, size, screen, scale))
     }
 
-    fn next(&mut self, frame: LogicalSize<f64>) -> LogicalPosition<f64> {
-        let points: Vec<_> = self.occupied.iter().map(|(p, _)| *p).collect();
-        let adjacent = windows::beside(self.origin, self.size, frame, self.screen, &points);
-        let fits = |p: LogicalPosition<f64>| {
-            self.occupied.iter().all(|(other, size)| {
-                p.x + frame.width <= other.x
-                    || other.x + size.width <= p.x
-                    || p.y + frame.height <= other.y
-                    || other.y + size.height <= p.y
-            })
-        };
-        let position = if fits(adjacent) {
-            adjacent
-        } else {
-            self.occupied
+    fn positions(
+        mut self,
+        sizes: impl Iterator<Item = NoteSize>,
+    ) -> Vec<(NoteSize, LogicalPosition<f64>)> {
+        let mut positions = Vec::with_capacity(sizes.size_hint().0);
+        let mut sides = Vec::new();
+        for size in sizes {
+            let frame = size.expanded(self.scale);
+            let slot = self
+                .areas
                 .iter()
-                .map(|(p, size)| LogicalPosition::new(p.x, p.y + size.height + 8.))
-                .find(|p| {
-                    p.y + frame.height <= self.screen.y + self.screen.height
-                        && p.x + frame.width <= self.screen.x + self.screen.width
-                        && fits(*p)
-                })
-                .unwrap_or(adjacent)
+                .zip(&mut self.rows)
+                .enumerate()
+                .find_map(|(i, (area, rows))| rows.place(*area, frame).map(|point| (i, point)));
+            let point = match slot {
+                Some((side, mut point)) => {
+                    if side == 1 {
+                        let left = self.areas[1];
+                        point.x = left.x + left.width - (point.x - left.x) - frame.width;
+                    }
+                    if side < 2 {
+                        sides.push((positions.len(), side));
+                    }
+                    point
+                }
+                None => self.overflow_position(frame),
+            };
+            positions.push((size, point));
+        }
+        // Align the whole stack with the editor while keeping the last note on screen.
+        for (index, side) in sides {
+            let area = self.areas[side];
+            let row = &self.rows[side];
+            let spare = (area.height - row.y - row.height).max(0.);
+            positions[index].1.y += (self.editor_top - area.y).clamp(0., spare);
+        }
+        positions
+    }
+
+    fn overflow_position(&mut self, frame: LogicalSize<f64>) -> LogicalPosition<f64> {
+        // When neither margin can hold a full window, keep the middle of the
+        // editor accessible and expose the next window's title at the screen edge.
+        let right_used = self.rows[0].height > 0.;
+        let left_used = self.rows[1].height > 0.;
+        let one_edge_free = right_used != left_used;
+        let right = if one_edge_free {
+            !right_used
+        } else {
+            self.overflow.is_multiple_of(2) == (self.areas[0].width >= self.areas[1].width)
         };
-        self.occupied.push((position, frame));
-        position
+        let room = (self.screen.height - frame.height - 2. * GAP).max(0.);
+        let rows = (room / (frame.height + GAP)).floor() as usize + 1;
+        let index = if one_edge_free {
+            self.overflow
+        } else {
+            self.overflow / 2
+        };
+        self.overflow += 1;
+        let y =
+            ((index % rows) as f64 * (frame.height + GAP) + (index / rows) as f64 * 32.).min(room);
+        let x = if right {
+            (self.screen.width - frame.width - 2. * GAP).max(0.)
+        } else {
+            0.
+        };
+        LogicalPosition::new(self.screen.x + GAP + x, self.screen.y + GAP + y)
     }
 }
 
@@ -99,12 +206,12 @@ pub fn follow_main(window: &WebviewWindow) -> Result<(), String> {
     if window.is_minimized().map_err(|e| e.to_string())? {
         return restore(app);
     }
-    let mut layout = Arrangement::new(window)?;
+    let layout = Arrangement::new(window)?;
     let state = app.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
     let mut moves = Vec::new();
-    for (&id, placement) in &mut desktop.gathered {
-        let position = layout.next(placement.size.expanded(layout.scale));
+    let positions = layout.positions(desktop.gathered.values().map(|p| p.size));
+    for ((&id, placement), (_, position)) in desktop.gathered.iter_mut().zip(positions) {
         if placement.position != position {
             placement.position = position;
             moves.push((
@@ -143,7 +250,7 @@ pub fn toggle(window: &WebviewWindow) -> Result<(), String> {
     if window.label() != windows::MAIN || !crate::platform::host_windows() {
         return Ok(());
     }
-    let mut arrangement = Arrangement::new(window)?;
+    let arrangement = Arrangement::new(window)?;
     let ids = app
         .state::<RwLock<Notes>>()
         .read()
@@ -163,15 +270,15 @@ pub fn toggle(window: &WebviewWindow) -> Result<(), String> {
             }
             _ => None,
         });
-    for &(host, id) in &ids {
-        let dimensions = desktop
+    let positions = arrangement.positions(ids.iter().map(|&(host, id)| {
+        desktop
             .note_windows
             .get(&id)
             .map(|w| w.size)
             .or_else(|| desktop.attachments.get(&host).map(|a| a.size))
-            .unwrap_or_default();
-        let frame = dimensions.expanded(arrangement.scale);
-        let position = arrangement.next(frame);
+            .unwrap_or_default()
+    }));
+    for (&(host, id), (dimensions, position)) in ids.iter().zip(positions) {
         let original = if shared == Some(id) {
             Original::Shared(desktop.mode)
         } else if let Some(note) = desktop.note_windows.get_mut(&id) {
@@ -255,4 +362,74 @@ pub fn restore(app: &AppHandle) -> Result<(), String> {
         result = result.and(restored);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn left_editor() -> Arrangement {
+        Arrangement::around(
+            LogicalPosition::new(8., 8.),
+            LogicalSize::new(640., 720.),
+            host::Rect {
+                x: 0.,
+                y: 0.,
+                width: 1200.,
+                height: 760.,
+            },
+            1.,
+        )
+    }
+
+    #[test]
+    fn two_notes_fit_beside_the_editor_without_covering_text() {
+        let frame = NoteSize::default().expanded(1.);
+        let slots = left_editor().positions(std::iter::repeat_n(NoteSize::default(), 2));
+        let (first, second) = (slots[0].1, slots[1].1);
+        for point in [first, second] {
+            assert!(point.x >= 648., "note overlaps main document at {point:?}");
+            assert!(point.x + frame.width <= 1200. && point.y + frame.height <= 760.);
+        }
+        assert!(first.y + frame.height <= second.y || second.y + frame.height <= first.y);
+    }
+
+    #[test]
+    fn stack_follows_editor_vertically_until_it_reaches_screen_edge() {
+        let layout = Arrangement::around(
+            LogicalPosition::new(8., 160.),
+            LogicalSize::new(640., 560.),
+            host::Rect {
+                x: 0.,
+                y: 0.,
+                width: 1200.,
+                height: 760.,
+            },
+            1.,
+        );
+        let slots = layout.positions(std::iter::once(NoteSize::default()));
+        assert_eq!(slots[0].1.y, 160.);
+    }
+
+    #[test]
+    fn overflow_leaves_the_two_readable_notes_uncovered() {
+        let frame = NoteSize::default().expanded(1.);
+        let slots = left_editor().positions(std::iter::repeat_n(NoteSize::default(), 3));
+        let (first, second, third) = (slots[0].1, slots[1].1, slots[2].1);
+        assert!(third.x + frame.width <= first.x.min(second.x));
+    }
+
+    #[test]
+    #[ignore = "layout timing only"]
+    fn gather_layout_workload() {
+        for count in [2, 16, 64] {
+            let start = Instant::now();
+            for _ in 0..100 {
+                std::hint::black_box(
+                    left_editor().positions(std::iter::repeat_n(NoteSize::default(), count)),
+                );
+            }
+            println!("{count} notes: {:?} per layout", start.elapsed() / 100);
+        }
+    }
 }
