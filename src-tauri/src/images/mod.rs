@@ -276,7 +276,7 @@ fn document(app: &AppHandle, id: NoteId) -> Result<PathBuf, String> {
     Ok(notes.inbox_directory().join(format!("{id}.md")))
 }
 
-fn raster(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+fn image_format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some(("png", "image/png"))
     } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
@@ -289,8 +289,55 @@ fn raster(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
         && matches!(bytes.get(8..12), Some(b"avif" | b"avis"))
     {
         Some(("avif", "image/avif"))
+    } else if is_svg(bytes) {
+        Some(("svg", "image/svg+xml"))
     } else {
         None
+    }
+}
+
+fn is_svg(bytes: &[u8]) -> bool {
+    use quick_xml::{NsReader, events::Event, name::ResolveResult};
+
+    let Ok(source) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    if !source
+        .trim_start_matches('\u{feff}')
+        .trim_start()
+        .starts_with('<')
+    {
+        return false;
+    }
+    let mut reader = NsReader::from_str(source);
+    let mut depth = 0_usize;
+    let mut seen_root = false;
+    loop {
+        let Ok((namespace, event)) = reader.read_resolved_event() else {
+            return false;
+        };
+        let open = matches!(event, Event::Start(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                if depth == 0 {
+                    if seen_root
+                        || element.local_name().as_ref() != "svg"
+                        || !matches!(namespace, ResolveResult::Bound(ns) if ns.as_ref() == "http://www.w3.org/2000/svg")
+                    {
+                        return false;
+                    }
+                    seen_root = true;
+                }
+                depth += usize::from(open);
+            }
+            Event::End(_) if depth > 0 => depth -= 1,
+            Event::Comment(_) | Event::Decl(_) | Event::PI(_) => {}
+            Event::Text(text) if depth > 0 || text.as_ref().trim().is_empty() => {}
+            Event::CData(_) | Event::GeneralRef(_) if depth > 0 => {}
+            Event::Eof => return seen_root && depth == 0,
+            // In particular, a DTD is outside the supported image format.
+            _ => return false,
+        }
     }
 }
 
@@ -326,7 +373,7 @@ pub async fn store_note_image(app: AppHandle, request: Request<'_>) -> Result<St
     if bytes.len() > LIMIT {
         return Err("图片超过 32 MiB".into());
     }
-    let (ext, mime) = raster(bytes).ok_or("支持 PNG、JPEG、GIF、WebP 和 AVIF 图片")?;
+    let (ext, mime) = image_format(bytes).ok_or("支持 PNG、JPEG、GIF、WebP、AVIF 和 SVG 图片")?;
     let name = request
         .headers()
         .get("x-jot-name")
@@ -390,15 +437,19 @@ pub fn serve(
             Some((mime, bytes)) => (200, mime, bytes),
             None => (404, "text/plain", Vec::new()),
         };
-        responder.respond(
-            http::Response::builder()
-                .status(code)
-                .header("Content-Type", mime)
-                .header("X-Content-Type-Options", "nosniff")
-                .header("Cache-Control", "no-store")
-                .body(bytes)
-                .unwrap(),
-        );
+        let mut response = http::Response::builder()
+            .status(code)
+            .header("Content-Type", mime)
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Cache-Control", "no-store");
+        if mime == "image/svg+xml" {
+            // Keep SVG inert even if the asset URL is opened as a document.
+            response = response.header(
+                "Content-Security-Policy",
+                "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+            );
+        }
+        responder.respond(response.body(bytes).unwrap());
     });
 }
 

@@ -27,6 +27,8 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 percent-encoding = "2"
 uuid = { version = "1", features = ["v4"] }
 portable-pty = "0.9"
+quick-xml = "0.42"
+tauri-plugin-opener = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -41,7 +43,6 @@ dunce = "1"
 tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-tauri-plugin-opener = "2"
 x11rb = "0.13"
 gtk = "0.18"
 

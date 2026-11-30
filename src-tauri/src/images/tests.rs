@@ -6,6 +6,41 @@ use std::{
 };
 
 #[test]
+fn svg_files_are_detected_and_read_without_changing_their_bytes() {
+    let base = std::env::temp_dir().join(format!("jot-svg-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&base).unwrap();
+    let doc = base.join("会议.md");
+    let data = br#"<?xml version="1.0" encoding="UTF-8"?>
+<!-- exported by a drawing tool -->
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16">
+  <rect width="32" height="16" fill="red"/>
+</svg>"#;
+    let link = local::save(
+        &doc,
+        &Config::default(),
+        Destination::Relative,
+        "diagram",
+        "svg",
+        data,
+    )
+    .unwrap();
+    assert!(link.ends_with(".svg"));
+    assert_eq!(
+        local::read(&doc, &link, &[]),
+        Some(("image/svg+xml", data.to_vec()))
+    );
+    for invalid in [
+        b"<html><svg/></html>".as_slice(),
+        b"<!DOCTYPE svg><svg xmlns='http://www.w3.org/2000/svg'/>",
+        b"<svg xmlns='http://www.w3.org/2000/svg'><rect></svg>",
+    ] {
+        fs::write(base.join("fake.svg"), invalid).unwrap();
+        assert!(local::read(&doc, "fake.svg", &[]).is_none());
+    }
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
 fn relative_fixed_and_grouped_images_remain_readable_without_overwrite() {
     let base = std::env::temp_dir().join(format!("jot-images-{}", uuid::Uuid::new_v4()));
     let docs = base.join("docs");

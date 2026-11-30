@@ -9,7 +9,7 @@ def check_image_settings_and_picker(browser, url, ipc):
     context = browser.new_context()
     context.add_init_script(ipc + """
       const native = window.__TAURI_INTERNALS__.invoke;
-      window.__TAURI_INTERNALS__.convertFileSrc = () => '/fixture.png';
+      window.__TAURI_INTERNALS__.convertFileSrc = path => path.endsWith('.svg') ? '/fixture.svg' : '/fixture.png';
       window.__TAURI_INTERNALS__.invoke = async (cmd, args, options) => {
         if (cmd === 'save_image_settings') {
           const saved = {config:args.config, revision:args.revision+1, folder:null};
@@ -25,6 +25,10 @@ def check_image_settings_and_picker(browser, url, ipc):
         if (cmd === 'store_note_image') {
           if (window.failImage) throw new Error('fixture upload failed');
           const bytes = new Uint8Array(args);
+          if (options.headers['x-jot-name'].endsWith('.svg')) {
+            window.svgUpload = new TextDecoder().decode(bytes);
+            return '_assets/fixture.svg';
+          }
           window.upload = {size: bytes.length, headers: options.headers,
             width: (await createImageBitmap(new Blob([bytes]))).width};
           return '_assets/fixture.png';
@@ -47,17 +51,17 @@ def check_image_settings_and_picker(browser, url, ipc):
     expect(form.locator("#image-directory")).to_be_hidden()
     expect(form.locator("#image-endpoint")).to_be_hidden()
     form.locator("#image-group").check()
-    expect(preview).to_contain_text("notes/_assets/周报/image.png")
+    expect(preview).to_contain_text("每篇文档有自己的图片文件夹。")
     expect(status).to_have_text("有未保存的更改")
     form.get_by_role("button", name="放弃更改").click()
     expect(form.locator("#image-group")).not_to_be_checked()
-    expect(preview).to_contain_text("notes/_assets/image.png")
+    expect(preview).to_have_text("图片会存到文档旁的「_assets」文件夹。")
     expect(save).to_be_disabled()
 
     form.locator("#image-mode-fixed").check()
     form.get_by_role("button", name="选择…", exact=True).click()
     expect(form.locator("#image-directory")).to_have_value("/photos")
-    expect(preview).to_contain_text("图片目录/image.png")
+    expect(preview).to_have_text("图片会存到你选的文件夹。")
     expect(preview).not_to_contain_text("/photos")
     form.locator("#image-mode-http").check()
     form.locator("#image-bearer").check()
@@ -92,7 +96,7 @@ def check_image_settings_and_picker(browser, url, ipc):
     dialog.get_by_label("保存方式", exact=True).select_option("fixed")
     dialog.get_by_label("图片目录来源").select_option("relative")
     dialog.get_by_label("相对位置", exact=True).fill("../access")
-    expect(dialog.locator(".image-preview")).to_contain_text("assets/image.png")
+    expect(dialog.locator(".image-preview")).to_have_text("图片会存到上面设置的位置。")
     expect(dialog.locator(".image-preview")).not_to_contain_text("access")
     expect(dialog).not_to_contain_text("/work")
     apply.click()
@@ -156,7 +160,7 @@ def check_image_settings_and_picker(browser, url, ipc):
     data = pixels.getvalue()
     page.route("**/fixture.png", lambda r: r.fulfill(body=data, content_type="image/png"))
 
-    def select_image(*, keyboard=False):
+    def select_image(*, keyboard=False, filename="test.png", mime="image/png", payload=data):
         page.locator('[data-jot-toolbar-command="toolbar.open-image"]').click()
         button = page.get_by_role("button", name="选择本地图片…")
         with page.expect_file_chooser() as chooser:
@@ -164,7 +168,7 @@ def check_image_settings_and_picker(browser, url, ipc):
                 button.press("Enter")
             else:
                 button.click()
-        chooser.value.set_files({"name": "test.png", "mimeType": "image/png", "buffer": data})
+        chooser.value.set_files({"name": filename, "mimeType": mime, "buffer": payload})
 
     content = page.locator(".cm-content")
     content.focus()
@@ -177,5 +181,15 @@ def check_image_settings_and_picker(browser, url, ipc):
     select_image(keyboard=True)
     expect(page.get_by_text("fixture upload failed", exact=True)).to_be_visible()
     assert page.evaluate("window.priorVersion === window.savedImageNote")
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"><rect width="32" height="16" fill="teal"/></svg>'
+    page.route("**/fixture.svg", lambda r: r.fulfill(body=svg, content_type="image/svg+xml"))
+    page.evaluate("window.failImage = false")
+    select_image(filename="test.svg", mime="image/svg+xml", payload=svg)
+    page.wait_for_function("window.savedImageNote?.includes('_assets/fixture.svg')")
+    assert page.evaluate("window.svgUpload") == svg.decode("utf-8")
+    page.evaluate("document.querySelector('.cm-content').cmTile.root.view.dispatch({selection:{anchor:0}})")
+    page.wait_for_function("""() => [...document.images].some(image =>
+      image.src.endsWith('/fixture.svg') && image.complete && image.naturalWidth > 0
+      && Math.abs(image.naturalWidth / image.naturalHeight - 2) < .01)""")
     context.close()
-    print("Image preferences persisted. File picker compressed without resizing; a failed save left the Markdown intact.")
+    print("Image copy, settings, PNG compression, original SVG and save failure all passed.")

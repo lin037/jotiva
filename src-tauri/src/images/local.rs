@@ -1,4 +1,4 @@
-use super::{Config, Destination, LIMIT, raster};
+use super::{Config, Destination, LIMIT, image_format};
 use crate::storage;
 use std::{
     fs,
@@ -192,5 +192,5 @@ pub(super) fn read(doc: &Path, dest: &str, roots: &[PathBuf]) -> Option<(&'stati
     if bytes.len() > LIMIT {
         return None;
     }
-    Some((raster(&bytes)?.1, bytes))
+    Some((image_format(&bytes)?.1, bytes))
 }
