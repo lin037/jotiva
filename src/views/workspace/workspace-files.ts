@@ -137,7 +137,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     return branch;
   }
 
-  type Action = { kind: "createDirectory" | "rename"; name: string }
+  type Action = { kind: "rename"; name: string }
     | { kind: "move"; directory: string } | { kind: "trash" | "duplicate" };
 
   function owningRoot(path: string) {
@@ -155,7 +155,6 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
         }
       }
     }
-    if (action.kind === "createDirectory") expanded.add(path);
     if (action.kind === "move") expanded.add(action.directory);
     await refresh();
     return result.path;
@@ -176,9 +175,22 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     }).catch(report);
   }
 
-  async function createDirectory(directory: string) {
-    const name = await fileDialog(t("新建文件夹"), t("创建"), { initial: t("未命名文件夹") });
-    if (name) await change(directory, { kind: "createDirectory", name });
+  async function createDirectory(row: HTMLElement) {
+    const directory = row.dataset.directory!;
+    if (!expanded.has(directory)) {
+      expanded.add(directory);
+      await readers.get(row)?.();
+    }
+    const children = row.parentElement?.nextElementSibling;
+    if (!row.isConnected || !expanded.has(directory) || !(children instanceof HTMLElement)) return;
+    if (children.querySelector(":scope > .tree-name-field")) return;
+    const placeholder = element("div");
+    children.prepend(placeholder);
+    const field = editFileName(placeholder, "", async name => {
+      await invoke("workspace_action", { path: directory, action: { kind: "createDirectory", name } });
+      await readers.get(row)?.();
+    }, row, { label: localized("新文件夹名称"), commitOnBlur: false });
+    field.addEventListener("naming-finished", () => placeholder.remove(), { once: true });
   }
 
   panel.addEventListener("contextmenu", event => {
@@ -189,7 +201,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     const directory = !!row.dataset.directory;
     const menu = directory ? [
       { label: t("新建文档"), run: () => createFile(row) },
-      { label: t("新建文件夹…"), run: () => createDirectory(path) },
+      { label: t("新建文件夹…"), run: () => createDirectory(row) },
       { label: t("图片管理…"), run: () => manageFolderImages(path, row) },
     ] : [
       { label: t("打开"), run: async () => openNote(await openLibraryFile(path)) },

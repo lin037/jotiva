@@ -692,8 +692,29 @@ def check_preview_tabs(page):
     print("Preview replacement, typing, double-click pinning and opt-out passed.")
 
 
+def check_links(page):
+    page.bring_to_front()
+    primary = page.evaluate("/Mac|iPhone|iPad/.test(navigator.platform) ? 'Meta' : 'Control'")
+    website = page.locator('a[href="https://example.test/help"]')
+    local = page.locator('a[href="./2.md"]')
+    website.click(modifiers=[primary])
+    page.wait_for_function("openedLinks?.length === 1")
+    assert page.evaluate("openedLinks[0]") == {"id": 1, "destination": "https://example.test/help"}
+    expect(page.get_by_role("tab", include_hidden=True)).to_have_count(1)
+
+    for count in (2, 3):
+        local.click(modifiers=[primary])
+        page.wait_for_function("count => openedLinks.length === count", arg=count)
+        expect(page.get_by_role("tab", selected=True)).to_have_text("文档 2")
+        expect(page.get_by_role("tab")).to_have_count(2)
+        page.get_by_role("tab", name="文档 1").click()
+        local.wait_for()
+    assert page.evaluate("openedLinks.slice(1)") == [{"id": 1, "destination": "./2.md"}] * 2
+
+
 def main():
     cases = {
+        "links": ("main", "Check website delegation and local document tab reuse"),
         "open-metadata": ("main", "A pending card read must not prevent typing in a ready workspace editor"),
         "first-input": ("main", "Type at the first visible heading of a 20,000-line document and verify the saved text"),
         "sync": ("main", "Multi-window revision sync, conflicts, document actions and tabs"),
@@ -763,6 +784,10 @@ def run(dist, selected, cases, outline_document=None):
                 url = f"{base}?window={cases[case][0]}"
                 if case == "caret":
                     records[1]["markdown"] = ""
+                if case == "links":
+                    records[1]["markdown"] = "开头\n\n[帮助](https://example.test/help) [本地文档](./2.md)\n"
+                    records[1]["file"] = "/work/1.md"
+                    records[2]["file"] = "/work/2.md"
                 page = context.new_page()
                 page.set_default_timeout(9000)
                 if case == "history-compat":
@@ -772,6 +797,8 @@ def run(dist, selected, cases, outline_document=None):
                     page.wait_for_function("window.menu?.exists")
                     if case == "caret":
                         check_heading_caret(page)
+                    elif case == "links":
+                        check_links(page)
                     elif case == "preview":
                         check_preview_tabs(page)
                     elif case == "resume":

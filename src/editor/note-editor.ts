@@ -23,6 +23,13 @@ type DocumentStorage = "draft" | "archive" | "file";
 type DocumentId = MarkdownEditorOptions["session"]["documentId"];
 export type TabSession = Cursor & { history: MarkdownEditorOptions["history"] };
 
+const mermaidOptions = {
+  load: () => import("./mermaid"),
+  flowchartLayout: "elk",
+  theme: "base",
+  themeVariables: diagramTheme,
+} as const;
+
 function editorLayout(root: HTMLElement) {
   const metric = document.createElement("span");
   metric.className = "jot-editor-metrics";
@@ -146,6 +153,18 @@ export class NoteEditor {
       root.style.removeProperty("--jot-ordered-task-width");
       const initial = normalizeInsertedText(note.markdown);
       let layout = editorLayout(root);
+      const openLink = (destination: string) => {
+        void (async () => {
+          if (!/^(https?|mailto|tel):/i.test(destination)) await session?.save();
+          await invoke("open_note_link", { id, destination });
+        })().catch(report);
+      };
+      const livePreview = {
+        onOpenLink: openLink,
+        onLink: (destination: string, event: MouseEvent) => {
+          if (primaryPressed(event) && !event.altKey && !event.shiftKey) openLink(destination);
+        },
+      };
       editor = new MarkdownEditor({
         root,
         mode,
@@ -155,7 +174,7 @@ export class NoteEditor {
         openShortcutSettings: () => { void invoke("show_settings", { section: "shortcuts" }).catch(report); },
         plugins: [
           createHeadingFoldPlugin({ enabled: preferences.foldHeadings }),
-          createMermaidPlugin({ load: () => import("mermaid"), theme: "base", themeVariables: diagramTheme }),
+          createMermaidPlugin(mermaidOptions),
           compact ? createToolbarPlugin({
             enabled: false,
             groups: [
@@ -166,7 +185,8 @@ export class NoteEditor {
             ],
           }) : createToolbarPlugin({ enabled: preferences.toolbar }),
         ],
-        surface: { renderMath, table: { mode: "adaptive" } },
+        livePreview,
+        surface: { renderMath, table: { mode: "adaptive" }, onLink: openLink },
         theme: { colors, layout },
         session: {
           endpoint: worker,
@@ -279,6 +299,13 @@ export class NoteEditor {
       await notes.release(id);
       throw error;
     }
+  }
+
+  openFocusedLink(event: KeyboardEvent): boolean {
+    const view = this.editor.input.view;
+    return event.code === "Enter" && primaryPressed(event) && !event.altKey && !event.shiftKey
+      && event.target instanceof Node && view.dom.contains(event.target)
+      && this.editor.canExecuteCommand("link.open") && this.editor.executeCommand("link.open");
   }
 
   private changed() {

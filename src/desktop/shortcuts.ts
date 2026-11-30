@@ -119,7 +119,7 @@ export function recordedShortcut(event: KeyboardEvent, global = false) {
   return chordForEvent(event);
 }
 
-type Handler = () => unknown;
+type Handler = (event: KeyboardEvent) => unknown;
 export function bindWindowShortcuts(handlers: Partial<Record<string, Handler>>, escape?: Handler) {
   const dispatch = (event: KeyboardEvent, capture: boolean) => {
     if (event.defaultPrevented || event.repeat || event.isComposing || document.querySelector("dialog[open]")) return;
@@ -134,7 +134,7 @@ export function bindWindowShortcuts(handlers: Partial<Record<string, Handler>>, 
     if (!handle) return;
     event.preventDefault();
     if (capture) event.stopPropagation();
-    void Promise.resolve().then(handle).catch(report);
+    void Promise.resolve().then(() => handle(event)).catch(report);
   };
   window.addEventListener("keydown", event => dispatch(event, true), true);
   window.addEventListener("keydown", event => dispatch(event, false));

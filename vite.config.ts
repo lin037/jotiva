@@ -4,8 +4,8 @@ import editorRelease from "./node_modules/@jot-md/editor/package.json" with { ty
 export default defineConfig({
   clearScreen: false,
   cacheDir: `node_modules/.vite/editor-${editorRelease.version}`,
-  // The worker entry is discovered after the first editor opens in development.
-  optimizeDeps: { include: ["@jot-md/editor/worker", "@jot-md/editor/wasm"] },
+  // Avoid a development reload when opening the first editor or Mermaid block.
+  optimizeDeps: { include: ["@jot-md/editor/worker", "@jot-md/editor/wasm", "mermaid", "@mermaid-js/layout-elk"] },
   build: {
     // Ship KaTeX fonts as same-origin assets under the desktop CSP.
     assetsInlineLimit: path => /\.(woff2?|ttf)$/.test(path) ? false : undefined,

@@ -224,39 +224,92 @@ pub async fn search_document_files(app: AppHandle, query: String) -> Result<Vec<
 
 #[tauri::command]
 pub async fn open_library_file(app: AppHandle, path: PathBuf) -> Result<NoteId, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let file = fs::canonicalize(path).map_err(|error| error.to_string())?;
-        let workspace_file = app
-            .state::<Mutex<Workspace>>()
+    tauri::async_runtime::spawn_blocking(move || read_library_file(&app, &path))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn read_library_file(app: &AppHandle, path: &Path) -> Result<NoteId, String> {
+    let file = fs::canonicalize(path).map_err(|error| error.to_string())?;
+    let workspace_file = app
+        .state::<Mutex<Workspace>>()
+        .lock()
+        .unwrap()
+        .roots
+        .iter()
+        .any(|root| file.starts_with(root));
+    let inbox = app
+        .state::<RwLock<Notes>>()
+        .read()
+        .unwrap()
+        .inbox_directory();
+    if file.parent() != Some(inbox.as_path())
+        && !workspace_file
+        && !app
+            .state::<Mutex<folders::Folders>>()
             .lock()
             .unwrap()
-            .roots
+            .items
             .iter()
-            .any(|root| file.starts_with(root));
-        let inbox = app
+            .any(|folder| Some(folder.path.as_path()) == file.parent())
+    {
+        return Err("文件已移出工作区或归档目录".into());
+    }
+    app.state::<RwLock<Notes>>()
+        .write()
+        .unwrap()
+        .open_file(&file)
+}
+
+fn document_link_path(base: Option<&Path>, destination: &str) -> Result<PathBuf, String> {
+    let decoded = percent_encoding::percent_decode_str(destination)
+        .decode_utf8()
+        .map_err(|_| "链接路径编码无效")?;
+    let path = Path::new(decoded.as_ref());
+    if !is_document(path) {
+        return Err("链接目标需要是受支持的本地文档".into());
+    }
+    if path.is_absolute() {
+        return Ok(path.to_path_buf());
+    }
+    base.and_then(Path::parent)
+        .map(|directory| directory.join(path))
+        .ok_or_else(|| "当前便签没有可用于解析相对链接的文件路径".into())
+}
+
+#[tauri::command]
+pub async fn open_note_link(app: AppHandle, id: NoteId, destination: String) -> Result<(), String> {
+    let handle = app.clone();
+    let note = tauri::async_runtime::spawn_blocking(move || {
+        let destination = destination.trim();
+        if !Path::new(destination).is_absolute()
+            && let Ok(url) = reqwest::Url::parse(destination)
+        {
+            if !matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
+                return Err("不支持此链接协议".to_string());
+            }
+            tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
+                .map_err(|error| error.to_string())?;
+            return Ok(None);
+        }
+        let card = handle
             .state::<RwLock<Notes>>()
             .read()
             .unwrap()
-            .inbox_directory();
-        if file.parent() != Some(inbox.as_path())
-            && !workspace_file
-            && !app
-                .state::<Mutex<folders::Folders>>()
-                .lock()
-                .unwrap()
-                .items
-                .iter()
-                .any(|folder| Some(folder.path.as_path()) == file.parent())
-        {
-            return Err("文件已移出工作区或归档目录".into());
-        }
-        app.state::<RwLock<Notes>>()
-            .write()
-            .unwrap()
-            .open_file(&file)
+            .card(id)
+            .ok_or_else(|| "当前文档已不存在".to_string())?;
+        let path = document_link_path(
+            card.file.as_deref().or(card.archive_path.as_deref()),
+            destination,
+        )?;
+        read_library_file(&handle, &path).map(Some)
     })
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())??;
+    if let Some(id) = note {
+        windows::on_main_thread(move || desktop::open_main(&app, Some(id))).await?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -519,6 +572,24 @@ pub async fn menu_add(app: &AppHandle) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::platform::test_links::directory as symlink;
+
+    #[test]
+    fn document_links_resolve_against_the_origin_document() {
+        let root = std::env::temp_dir();
+        let origin = root.join("work").join("current.md");
+        assert_eq!(
+            document_link_path(Some(&origin), "./meeting%20notes.markdown").unwrap(),
+            root.join("work").join("meeting notes.markdown")
+        );
+        let absolute = root.join("target.md");
+        assert_eq!(
+            document_link_path(None, absolute.to_str().unwrap()).unwrap(),
+            absolute
+        );
+        assert!(document_link_path(None, "./other.md").is_err());
+        assert!(document_link_path(Some(&origin), "./other.pdf").is_err());
+        assert!(document_link_path(Some(&origin), "./%FF.md").is_err());
+    }
 
     #[test]
     fn folder_import_opens_the_copy_and_preserves_collisions() {

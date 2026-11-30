@@ -1,4 +1,4 @@
-import { t, bindLabel } from "../i18n";
+import { t, bindLabel, type Label } from "../i18n";
 import { desktopPlatform, fileName } from "../desktop/platform";
 import { element, report } from "./dom";
 import { invoke } from "@tauri-apps/api/core";
@@ -54,11 +54,11 @@ export function nameCreatedDocument(row: HTMLElement, id: number, path = row.dat
   }, previousFocus instanceof HTMLElement ? previousFocus : row);
 }
 
-export function editFileName(anchor: HTMLElement, initial: string, commit: (name: string) => Promise<unknown>, returnTo?: HTMLElement) {
-  const created = !!returnTo;
+export function editFileName(anchor: HTMLElement, initial: string, commit: (name: string) => Promise<unknown>, returnTo?: HTMLElement, options?: { label: Label; commitOnBlur: boolean }) {
+  const created = options?.commitOnBlur ?? !!returnTo;
   const field = element("div", "tree-name-field");
   const input = element("input");
-  bindLabel(input, "aria-label", () => created ? t("新文档名称") : t("重命名"));
+  bindLabel(input, "aria-label", options?.label ?? (() => created ? t("新文档名称") : t("重命名")));
   input.value = initial;
   const error = element("span", "tree-name-error");
   error.setAttribute("role", "alert");
@@ -136,4 +136,5 @@ export function editFileName(anchor: HTMLElement, initial: string, commit: (name
   input.focus();
   const suffix = initial.match(/\.(?:md|markdown|txt)$/i);
   input.setSelectionRange(0, initial.length - (suffix?.[0].length ?? 0));
+  return field;
 }

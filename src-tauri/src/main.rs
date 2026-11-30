@@ -1077,6 +1077,7 @@ fn main() {
             workspace::workspace_children,
             workspace::search_document_files,
             workspace::open_library_file,
+            workspace::open_note_link,
             workspace::finish_document_drop,
             workspace::paste_documents,
             workspace::choose_markdown_file,

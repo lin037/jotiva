@@ -196,8 +196,47 @@ def check_sidebar_actions(page):
     page.get_by_role("button", name="工作区", exact=True).click()
 
 
+def check_inline_folder_creation(page):
+    page.evaluate("async () => { window.workspaceRoots=['/work']; await testSidebar.showWorkspace(); }")
+    root = page.locator('[data-directory="/work"]')
+    field = page.get_by_role("textbox", name="新文件夹名称", exact=True)
+
+    def begin(row):
+        page.evaluate("window.pick = '新建文件夹…'")
+        row.click(button="right")
+        expect(page.get_by_role("dialog", name="新建文件夹")).to_have_count(0)
+        expect(field).to_be_focused()
+
+    count = "fileCalls.filter(([cmd,args]) => cmd === 'workspace_action' && args.action.kind === 'createDirectory').length"
+    begin(root)
+    assert page.evaluate(count) == 0
+    field.fill("取消后不创建")
+    field.press("Escape")
+    expect(field).to_have_count(0)
+    assert page.evaluate(count) == 0
+
+    begin(root)
+    field.fill("专题")
+    field.press("Enter")
+    expect(field).to_have_attribute("aria-invalid", "true")
+    expect(field).to_be_focused()
+    field.fill("新的文件夹")
+    field.press("Enter")
+    nested = page.locator('[data-directory="/work/新的文件夹"]')
+    expect(nested).to_be_visible()
+    expect(field).to_have_count(0)
+
+    begin(nested)
+    field.fill("子文件夹")
+    field.press("Enter")
+    expect(page.locator('[data-directory="/work/新的文件夹/子文件夹"]')).to_be_visible()
+    assert page.evaluate(count) == 3
+    print("Folder creation stayed in the tree and handled cancel, duplicate, and nested paths.")
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--capacity", action="store_true", help="Check large window and file lists")
+parser.add_argument("--new-folder", action="store_true")
 parser.add_argument("--sidebar-actions", action="store_true")
 parser.add_argument("--folder-import", choices=("windows", "linux"), help="Replay native file-drop coordinates and Ctrl+V at 2× scale")
 options = parser.parse_args()
@@ -292,6 +331,14 @@ window.__TAURI_INTERNALS__ = {{ metadata:{{currentWindow:{{label:'main'}}, curre
   if(cmd==='workspace_action') {{
     window.fileCalls.push([cmd,args]);
     const action = args.action;
+    if(action.kind==='createDirectory') {{
+      const children = tree.get(args.path);
+      if (children.includes(action.name)) throw Error('文件已存在');
+      const path = args.path+'/'+action.name;
+      children.push(action.name);
+      tree.set(path, []);
+      return {{path}};
+    }}
     if(action.kind==='createFile') {{
       const children = tree.get(args.path);
       if (action.name && children.includes(action.name)) throw Error('文件已存在');
@@ -408,6 +455,10 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
             check_native_folder_import(page, options.folder_import)
             browser.close()
             raise SystemExit(0)
+        if options.new_folder:
+            check_inline_folder_creation(page)
+            browser.close()
+            raise SystemExit(0)
         if options.sidebar_actions:
             check_sidebar_actions(page)
             browser.close()
@@ -469,7 +520,7 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
             dialog.get_by_label("保存方式", exact=True).select_option("fixed")
             dialog.get_by_label("图片目录来源").select_option("relative")
             dialog.get_by_label("相对位置", exact=True).fill("../assets")
-            expect(dialog.locator(".image-preview")).to_contain_text("assets/image.png")
+            expect(dialog.locator(".image-preview")).to_have_text("图片会存到上面设置的位置。")
             dialog.get_by_role("button", name="应用", exact=True).click()
             expect(dialog).to_have_count(0)
             assert page.evaluate("savedImageFolder.rule.directory") == "${ruleDir}/../assets"

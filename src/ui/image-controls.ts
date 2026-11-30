@@ -13,7 +13,7 @@ export const imageModeName = {
 export const imageModeDetail = {
   relative: localized("存到文档旁的图片子文件夹。"),
   fixed: localized("把图片集中存到同一个文件夹。"),
-  http: localized("上传图片，并在文档中插入网络链接。"),
+  http: localized("把图片传到你设置的服务。"),
 };
 
 export function imageFolderName(path: string) {
@@ -146,29 +146,24 @@ export function imageRuleFields(id: string, rule: ImageRule, onChange: () => voi
 
 export function imagePreview(node: HTMLElement, config: ImageConfig, mode: ImageMode, rule?: ImageRule | null) {
   bindLabel(node, "text", () => {
-    if (mode === "http") {
-      return config.endpoint
-        ? t("文档会引用上传服务返回的图片链接。")
-        : t("填写上传接口地址后，文档会引用服务返回的图片链接。");
-    }
-    const demo = t("周报");
-    let base = "notes/_assets";
-    let link = t("文档写入相对链接。");
-    if (mode === "fixed") {
+    if (mode === "http") return config.endpoint
+      ? t("插入图片时会上传到你设置的服务。")
+      : t("请先填写图片上传地址。");
+    let location: string;
+    if (mode === "relative") {
+      const folder = rule?.subfolder || config.subfolder;
+      location = t("图片会存到文档旁的「{folder}」文件夹。", { folder: displayPath(folder) });
+    } else {
       const directory = rule?.directory || config.directory;
-      if (!directory) return t("请选择图片存放目录。");
+      if (!directory) return t("请先选择存放图片的文件夹。");
       const relative = ruleRelativePath(directory);
-      if (relative === null) {
-        base = t("图片目录");
-        link = t("文档写入本机文件链接。");
-      } else {
-        const location = relative.split(desktopPlatform.pathSeparator === "\\" ? /[/\\]/ : /\//).filter(part => part && part !== ".");
-        base = location.includes("..") ? "assets" : location.length ? "notes/assets" : "notes";
-      }
+      location = relative === null
+        ? t("图片会存到你选的文件夹。")
+        : relative === ""
+          ? t("图片会存到这个文件夹。")
+          : t("图片会存到上面设置的位置。");
     }
-    const path = [base, ...(config.groupByDocument ? [demo] : []), "image.png"].join("/")
-      .split("/").join(desktopPlatform.pathSeparator);
-    return t("例如「{name}.md」的图片保存到 {path}。{link}", { name: demo, path, link });
+    return config.groupByDocument ? location + " " + t("每篇文档有自己的图片文件夹。") : location;
   });
 }
 

@@ -41,6 +41,11 @@ window.__TAURI_INTERNALS__ = {
         if (index === -1) throw Error("Missing file action: " + window.pickFileAction);
         return index;
       }
+      case "open_note_link": {
+        (window.openedLinks ??= []).push(args);
+        if (args.destination === "./2.md") notify("desktop:main-note", 2);
+        return;
+      }
       case "open_document_window": window.separateDocument = args.id; return;
       case "note_action": if (args.action.kind === "duplicate") return fixtureNote("duplicate", args);
         throw Error("Unexpected note action " + args.action.kind);

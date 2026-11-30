@@ -28,7 +28,7 @@ document.documentElement.toggleAttribute("data-custom-caption", desktopPlatform.
 
 export const fileName = (path: string) => path.slice(path.lastIndexOf(desktopPlatform.pathSeparator) + 1);
 
-export function primaryPressed(event: KeyboardEvent) {
+export function primaryPressed(event: Pick<KeyboardEvent, "metaKey" | "ctrlKey">) {
   return appKit ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 

@@ -465,7 +465,9 @@ export async function mount() {
   const returnHost = () => afterSave(() => invoke("return_to_host", { id: currentNote() }));
   bindWindowShortcuts({
     gatherNotes: () => invoke("toggle_gathered_notes"),
-    main, pin, get returnHost() { return attached ? returnHost : undefined; },
+    main, pin, get returnHost() {
+      return attached ? (event: KeyboardEvent) => editor?.openFocusedLink(event) || returnHost() : undefined;
+    },
     save: () => editor?.save(),
     search: () => find(),
     overview: () => find(true),
