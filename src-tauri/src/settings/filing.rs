@@ -62,7 +62,13 @@ impl AddressKind {
         let mut url = endpoint(address)?;
         if matches!(self, Self::Base) {
             let base = url.path().trim_end_matches('/');
-            let suffix = if base.ends_with("/v1") {
+            let suffix = if url.host_str() == Some("api.openai.com") {
+                if base.ends_with("/v1") {
+                    "/chat/completions"
+                } else {
+                    "/v1/chat/completions"
+                }
+            } else if base.ends_with("/v1") {
                 "/systemone"
             } else {
                 "/v1/systemone"
@@ -100,11 +106,11 @@ pub(crate) fn http_endpoint(value: &str) -> Result<tauri::Url, String> {
 
 fn parse_http_endpoint(value: &str, allow_remote_http: bool) -> Result<tauri::Url, String> {
     let value = value.trim();
-    let (_, rest) = value.split_once("://").ok_or("请填写完整的服务地址")?;
+    let (_, rest) = value.split_once("://").ok_or("请填写完整的接口地址")?;
     if value.contains('\\') || value.chars().any(char::is_whitespace) {
-        return Err("请填写有效的服务地址".into());
+        return Err("请填写有效的接口地址".into());
     }
-    let url = tauri::Url::parse(value).map_err(|_| "请填写有效的服务地址")?;
+    let url = tauri::Url::parse(value).map_err(|_| "请填写有效的接口地址")?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     if !url.has_host()
         || authority.contains('@')
@@ -116,7 +122,7 @@ fn parse_http_endpoint(value: &str, allow_remote_http: bool) -> Result<tauri::Ur
         return Err("地址中不能含有账号、密码、查询参数或片段".into());
     }
     if !matches!(url.scheme(), "http" | "https") {
-        return Err("请填写 HTTP 或 HTTPS 服务地址".into());
+        return Err("请填写 HTTP 或 HTTPS 接口地址".into());
     }
     if url.scheme() == "http" && !allow_remote_http {
         let numeric_loopback = matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
@@ -227,7 +233,7 @@ impl Filing {
                 self.cancel(id, version, ticket);
                 other.map(|_| {
                     Some(FilingReply::Message {
-                        message: "没有匹配的目录，便签保留在「其他」".into(),
+                        message: "没有匹配的目录，便签已保留在「收件箱」".into(),
                     })
                 })
             }
@@ -340,7 +346,7 @@ pub async fn filing_key(
 
 fn request(text: &str, folders: &[Folder], model: &str) -> Result<Value, String> {
     if folders.len() > 254 {
-        return Err("Jev 一次最多可比较 254 个归档文件夹，请手动选择".into());
+        return Err("AI 一次最多可比较 254 个归档文件夹，请手动选择".into());
     }
     let mut criteria = BTreeMap::from([(
         "other".to_string(),
@@ -360,7 +366,7 @@ fn request(text: &str, folders: &[Folder], model: &str) -> Result<Value, String>
         .count()
         < 20
     {
-        return Err("正文至少需要 20 个文字或数字，便于 Jev 判断主题".into());
+        return Err("正文至少需要 20 个文字或数字，便于 AI 判断主题".into());
     }
     Ok(json!({
         "model": model,
@@ -373,12 +379,57 @@ fn request(text: &str, folders: &[Folder], model: &str) -> Result<Value, String>
     }))
 }
 
+fn wire_payload(url: &str, payload: &Value) -> Value {
+    if !url.trim_end_matches('/').ends_with("/chat/completions") {
+        return payload.clone();
+    }
+    let question = &payload["questions"]["destination"];
+    json!({"model":payload["model"], "messages":[
+        {"role":"system","content":format!("{} Return only the selected key. {}", question["instructions"].as_str().unwrap_or_default(), question["criteria"])},
+        {"role":"user","content":payload["state"]}
+    ]})
+}
+
+#[tauri::command]
+pub async fn test_filing_connection(
+    window: WebviewWindow,
+    endpoint: String,
+    address_kind: AddressKind,
+    model: String,
+) -> Result<(), String> {
+    if window.label() != windows::SETTINGS {
+        return Err("请在设置中管理归档".into());
+    }
+    let url = address_kind.service_url(&endpoint)?;
+    let model = model_name(&model)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let probe = request("This is a synthetic connection test.", &[], &model)?;
+        let (status, body) = crate::platform::filing::post(
+            &window.app_handle().config().identifier,
+            &url,
+            &wire_payload(&url, &probe),
+        );
+        match status {
+            200 => destination(&body, &[]).map(|_| ()),
+            401 => Err("连接失败：API 密钥无效（401）".into()),
+            code => Err(http_error(code)),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn destination(reply: &[u8], folders: &[Folder]) -> Result<Option<FolderId>, String> {
-    let json: Value = serde_json::from_slice(reply).map_err(|_| "Jev 返回了无效的 JSON")?;
+    let json: Value = serde_json::from_slice(reply).map_err(|_| "AI 返回了无效的 JSON")?;
     let answer = &json["answers"]["destination"];
-    if answer["type"] == "choice"
-        && let Some(choice) = answer["choice"].as_str()
-    {
+    let choice = if answer["type"] == "choice" {
+        answer["choice"].as_str()
+    } else {
+        json.pointer("/choices/0/message/content")
+            .and_then(Value::as_str)
+            .map(str::trim)
+    };
+    if let Some(choice) = choice {
         if choice == "other" {
             return Ok(None);
         }
@@ -389,7 +440,7 @@ fn destination(reply: &[u8], folders: &[Folder]) -> Result<Option<FolderId>, Str
             return Ok(Some(folder.id));
         }
     }
-    Err("Jev 的回答不在归档候选项中，便签仍在原位置".into())
+    Err("AI 的回答不在归档候选项中，便签仍在原位置".into())
 }
 
 fn retryable(code: i64) -> bool {
@@ -398,14 +449,15 @@ fn retryable(code: i64) -> bool {
 
 fn http_error(code: i64) -> String {
     match code {
-        -1 => "此服务的 API 密钥不可用，请到「设置 → 归档」配置密钥".into(),
-        -2 => "Jev 请求超时，可以重新归档".into(),
-        -3 => "Jev 响应过大或格式有误".into(),
-        -4 => "无法建立安全连接，请检查服务地址和证书".into(),
-        0 => "无法连接 Jev，请检查网络后重试".into(),
-        401 | 403 => "Jev 未接受此 API 密钥，请检查归档设置".into(),
-        429 => "Jev 请求受限，请稍后重试".into(),
-        status => format!("Jev 归档未完成（HTTP {status}）"),
+        -1 => "此服务的 API 密钥不可用，请到「设置 → AI 智能归档」配置密钥".into(),
+        -2 => "AI 请求超时，可以重新归档".into(),
+        -3 => "AI 响应过大或格式有误".into(),
+        -4 => "无法建立安全连接，请检查接口地址和证书".into(),
+        0 => "无法连接 AI，请检查网络后重试".into(),
+        401 | 403 => "AI 未接受此 API 密钥，请检查归档设置".into(),
+        429 => "AI 请求受限，请稍后重试".into(),
+        status => crate::i18n::t("AI 智能归档未完成（HTTP {status}）")
+            .replace("{status}", &status.to_string()),
     }
 }
 
@@ -442,7 +494,7 @@ fn query_model(
 fn verify_saved_note(notes: &Notes, id: NoteId, version: u64) -> Result<(), String> {
     let text = notes
         .filing_text(id, version)
-        .ok_or("请在「其他」中打开已保存的便签")?;
+        .ok_or("请在「收件箱」中打开已保存的便签")?;
     if let Some(path) = notes.disk_path(id) {
         check_markdown(path, text).map_err(|_| "原文件已更改或无法读取，请先检查文件再归档")?;
     }
@@ -459,19 +511,19 @@ fn classify(
     let catalog = app.state::<Mutex<Folders>>();
     let folders = catalog.lock().unwrap().filing_candidates();
     if folders.is_empty() {
-        return Err("请在归档目录设置中勾选「参与 Jev 分类」".into());
+        return Err("请在归档目录设置中勾选「允许 AI 自动归入此目录」".into());
     }
     let notes = app.state::<RwLock<Notes>>();
     let payload = {
         let notes = notes.read().unwrap();
         let text = notes
             .filing_text(id, version)
-            .ok_or("请在「其他」中打开已保存的便签")?;
+            .ok_or("请在「收件箱」中打开已保存的便签")?;
         request(text, &folders, &config.model)?
     };
     let state = app.state::<Mutex<Filing>>();
     let url = config.service_url()?;
-    query_model(&payload, &folders, |payload| {
+    query_model(&wire_payload(&url, &payload), &folders, |payload| {
         if state.lock().unwrap().pending_for_edit(id, version) != Some(ticket)
             || catalog.lock().unwrap().filing_candidates() != folders
         {
@@ -558,9 +610,9 @@ fn apply_destination(
         return Err("便签已被编辑或移动，请重新归档".into());
     }
     let moved = notes.move_to(id, Some(chosen))?;
-    Ok(moved
-        .warning
-        .unwrap_or_else(|| format!("已归档至「{}」", chosen.name)))
+    Ok(moved.warning.unwrap_or_else(|| {
+        crate::i18n::t("已归档至「{folder}」").replace("{folder}", &chosen.name)
+    }))
 }
 
 #[tauri::command]

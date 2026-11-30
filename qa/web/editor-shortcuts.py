@@ -33,16 +33,13 @@ def verify(page, url):
     expect(content).to_be_visible()
     page.wait_for_function("window.menu?.editable")
     content.focus()
-    page.keyboard.press("Control+Shift+P")
-    palette = page.get_by_role("listbox", name="编辑命令")
+    page.keyboard.press("Meta+Shift+P")
+    palette = page.locator(".command-results")
     expect(palette).to_be_visible()
-    registered = set(palette.locator("[data-jot-command]").evaluate_all(
-        "items => items.map(item => item.dataset.jotCommand)"
-    ))
     catalog = json.loads((PROJECT / "src/desktop/shortcut-editor.json").read_text())
-    # The desktop owns the two-mode toggle. AppKit owns undo/redo; Tab navigation is contextual.
-    fixed = {"history.undo", "history.redo", "table.next-cell", "table.previous-cell"}
-    assert registered == {row["editor"] for row in catalog} - {"mode.cycle"} | fixed
+    registered = set(palette.get_by_role("option").all_text_contents())
+    assert {row["label"] for row in catalog if row["id"] != "command.palette"} <= registered
+    assert {"新建全局便签", "靠边收起", "便签总览", "AI 智能归档"} <= registered
     page.keyboard.press("Escape")
     content.focus()
     page.keyboard.press("Meta+/")

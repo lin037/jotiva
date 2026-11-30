@@ -19,7 +19,7 @@ await build({configFile: false, logLevel: 'error', build: {
 
 
 def check_capacity(page):
-    missing_toggle = page.get_by_role("button", name="待重新挂载", exact=True)
+    missing_toggle = page.get_by_role("button", name="未打开的应用", exact=True)
     page.wait_for_function("document.querySelectorAll('.source-window').length === 40 && window.noteReads() === 1")
     assert missing_toggle.get_attribute("aria-expanded") == "false"
     assert page.locator('[data-source-state="missing"] .source-window').count() == 0
@@ -145,7 +145,7 @@ def check_sidebar_actions(page):
         assert abs(title_center - path_center) <= 2, (size, title_box, path_box)
     page.evaluate("document.documentElement.style.removeProperty('--jot-preferred-size')")
     source_panel = page.get_by_role("region", name="窗口便签")
-    offline_toggle = missing.get_by_role("button", name="待重新挂载")
+    offline_toggle = missing.get_by_role("button", name="未打开的应用")
     expect(offline_toggle).to_have_attribute("aria-expanded", "false")
     collapsed_height = missing.bounding_box()["height"]
 
@@ -487,11 +487,12 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
             page.evaluate("window.pick = '图片管理…'; window.savedImageFolder = null")
             page.locator(selector).click(button="right")
             dialog = page.get_by_role("dialog", name="此文件夹的图片保存方式")
-            expect(dialog.get_by_text(path.rsplit("/", 1)[-1], exact=True)).to_be_visible()
+            name = "收件箱" if selector == '[data-archive-folder=""]' else path.rsplit("/", 1)[-1]
+            expect(dialog.get_by_text(name, exact=True)).to_be_visible()
             expect(dialog).not_to_contain_text(path)
             expect(dialog.locator(".image-dialog-choice")).to_have_count(4)
             marker = dialog.locator(".image-dialog-choice[data-current]")
-            expect(marker).to_contain_text("目录规则" if inherited or path == "/work" else "跟随文档")
+            expect(marker).to_contain_text("目录规则" if inherited or path == "/work" else "存在文档旁边")
             if not edit:
                 dialog.get_by_role("button", name="取消").click()
                 assert page.evaluate("savedImageFolder") is None
@@ -518,7 +519,7 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
             dialog.locator(".image-dialog-choice").filter(has_text="目录规则").click()
             dialog.get_by_role("button", name="立即自定义").click()
             dialog.get_by_label("保存方式", exact=True).select_option("fixed")
-            dialog.get_by_label("图片目录来源").select_option("relative")
+            dialog.get_by_label("保存位置").select_option("relative")
             dialog.get_by_label("相对位置", exact=True).fill("../assets")
             expect(dialog.locator(".image-preview")).to_have_text("图片会存到上面设置的位置。")
             dialog.get_by_role("button", name="应用", exact=True).click()
@@ -662,12 +663,12 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
         form = page.get_by_role("dialog")
         form.get_by_label("名称", exact=True).fill("每周会议")
         form.get_by_label("用途说明").fill("周会纪要与行动项")
-        form.get_by_label("参与 Jev 分类").check()
+        form.get_by_label("允许 AI 自动归入此目录").check()
         form.get_by_role("button", name="保存文件夹").click()
         expect(folder_row).to_contain_text("每周会议")
         folder_row.click(button="right")
         expect(form.get_by_label("用途说明")).to_have_value("周会纪要与行动项")
-        expect(form.get_by_label("参与 Jev 分类")).to_be_checked()
+        expect(form.get_by_label("允许 AI 自动归入此目录")).to_be_checked()
         form.get_by_role("button", name="取消").click()
         create_at('[data-archive-folder=""]')
         page.wait_for_function("window.opened === 81")
@@ -716,8 +717,8 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
         assert first.locator('[data-note="20001"][aria-current=true]').count() == 1
         assert page.locator('[data-source="window/20002"] [data-note="20001"]').count() == 0
         print("A second untitled window kept the first document under its original key.")
-        page.evaluate("pickTestWindow('添加来源窗口','登记')")
-        picker = page.get_by_role("dialog",name="添加来源窗口")
+        page.evaluate("pickTestWindow('添加要贴靠的应用','登记')")
+        picker = page.get_by_role("dialog",name="添加要贴靠的应用")
         search = picker.get_by_role("combobox")
         expect(search).to_be_focused()
         options = picker.get_by_role("option")
@@ -730,14 +731,14 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
         search.press("ArrowDown")
         search.press("Enter")
         page.wait_for_function("id=>window.chosenWindow===id",arg=second)
-        page.evaluate("pickTestWindow('将会议纪要挂载到窗口','挂载')")
-        picker = page.get_by_role("dialog",name="将会议纪要挂载到窗口")
+        page.evaluate("pickTestWindow('将会议纪要贴靠到应用','贴靠')")
+        picker = page.get_by_role("dialog",name="将会议纪要贴靠到应用")
         picker.get_by_role("combobox").fill("设计评审")
         picker.get_by_role("option").click()
         page.wait_for_function("window.chosenWindow===6")
         reads = page.evaluate("window.choiceReads")
-        page.evaluate("window.permissionMissing=true; pickTestWindow('添加来源窗口','登记')")
-        picker = page.get_by_role("dialog",name="添加来源窗口")
+        page.evaluate("window.permissionMissing=true; pickTestWindow('添加要贴靠的应用','登记')")
+        picker = page.get_by_role("dialog",name="添加要贴靠的应用")
         allow = picker.get_by_role("button",name="打开辅助功能设置…")
         expect(allow).to_be_focused()
         expect(picker.get_by_role("combobox")).to_have_count(0)
@@ -758,8 +759,8 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
         assert page.evaluate("window.choiceReads") == reads
         assert page.evaluate("window.chosenWindow===6")
 
-        page.evaluate("window.permissionMissing=true; pickTestWindow('将会议纪要挂载到窗口','挂载')")
-        picker = page.get_by_role("dialog",name="将会议纪要挂载到窗口")
+        page.evaluate("window.permissionMissing=true; pickTestWindow('将会议纪要贴靠到应用','贴靠')")
+        picker = page.get_by_role("dialog",name="将会议纪要贴靠到应用")
         picker.get_by_role("button",name="打开辅助功能设置…").click()
         # A non-activating panel can return without any DOM focus event. While
         # in System Settings, detect the grant but do not start choosing a window yet.
@@ -777,8 +778,8 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
         picker.get_by_role("option").filter(has_text="每周例会").click()
         page.wait_for_function("window.chosenWindow===5")
 
-        page.evaluate("window.choiceError=true; pickTestWindow('添加来源窗口','登记')")
-        picker = page.get_by_role("dialog",name="添加来源窗口")
+        page.evaluate("window.choiceError=true; pickTestWindow('添加要贴靠的应用','登记')")
+        picker = page.get_by_role("dialog",name="添加要贴靠的应用")
         expect(picker.get_by_role("status")).to_contain_text("读取窗口列表失败")
         expect(picker.get_by_role("button",name="打开辅助功能设置…")).to_have_count(0)
         page.evaluate("window.choiceError=false")
@@ -787,15 +788,15 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
         picker.get_by_role("button",name="取消").click()
 
         page.evaluate("window.permissionMissing=true; switchTestWindow(37)")
-        switcher = page.get_by_role("dialog",name="切换应用挂载")
+        switcher = page.get_by_role("dialog",name="切换到目标软件以贴靠")
         switcher.get_by_role("button",name="打开辅助功能设置…").click()
         assert page.evaluate("window.pendingAttach===undefined")
         page.evaluate("window.permissionMissing=false; window.dispatchEvent(new Event('focus'))")
         page.wait_for_function("window.pendingAttach===37")
-        expect(switcher.get_by_role("heading")).to_have_text("切换到要挂载的窗口")
+        expect(switcher.get_by_role("heading")).to_have_text("请切换到要贴靠的软件窗口")
         switcher.get_by_role("button",name="取消").click()
-        page.evaluate("window.manyChoices=true; pickTestWindow('添加来源窗口','登记')")
-        picker = page.get_by_role("dialog",name="添加来源窗口")
+        page.evaluate("window.manyChoices=true; pickTestWindow('添加要贴靠的应用','登记')")
+        picker = page.get_by_role("dialog",name="添加要贴靠的应用")
         page.wait_for_function("document.querySelectorAll('.window-picker-option').length===60")
         picker.get_by_role("button",name="显示更多").click()
         assert picker.get_by_role("option").count() == 120

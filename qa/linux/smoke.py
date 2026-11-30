@@ -124,7 +124,7 @@ with tempfile.TemporaryDirectory(dir=cache) as directory, ExitStack() as stack:
     assert app.wait(timeout=12) == 0, "Confirmed quit did not exit cleanly"
     shell_pid = int((nested / "terminal-pid.txt").read_text())
     assert shell_pid > 0 and not Path(f"/proc/{shell_pid}").exists(), "Closed terminal shell is still running"
-    assert (work / "terminal-context.txt").read_text().splitlines() == [str(work), str(work / "profile/notes/其他")]
+    assert (work / "terminal-context.txt").read_text().splitlines() == [str(work), str(work / "profile/notes/收件箱")]
     assert "Desktop edit" in doc.read_text()
     assert doc.as_uri() in log.read_text(), "Missing FileManager1.ShowItems for the test document"
     print("WebKitGTK passed on", env["GDK_BACKEND"], "with Markdown save, caption controls, multiple windows and file-manager reveal.")

@@ -15,10 +15,10 @@ export function windowPicker(): WindowPicker {
 }
 
 export function mountAttachmentPicker(id: NoteId) {
-  document.title = t("挂载到窗口");
-  secondaryTitlebar(localized("挂载到窗口"));
+  document.title = t("贴靠到应用");
+  secondaryTitlebar(localized("贴靠到应用"));
   root.className = "attachment-picker-view";
-  createPicker(root)(document.title, t("挂载"), async choice => { await notes.attach(id, choice); });
+  createPicker(root)(document.title, t("贴靠"), async choice => { await notes.attach(id, choice); });
 }
 
 function createPicker(host?: HTMLElement): WindowPicker {

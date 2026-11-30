@@ -102,7 +102,7 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
             &item("jot-add-workspace", "添加文件夹到工作区…")?,
             &item("jot-save", "保存")?,
             &item("jot-move", "移动便签…")?,
-            &item("jot-file-note", "用 Jev 归档")?,
+            &item("jot-file-note", "AI 智能归档")?,
         ],
     )?;
     file.append_items(&[&Native::separator(app)?, &item("jot-close", "关闭")?])?;
@@ -186,7 +186,7 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
                 false,
                 key("document:mode.source"),
             )?,
-            &item("document:command.palette", "编辑器命令…")?,
+            &item("document:command.palette", "命令面板…")?,
         ],
     )?;
     let theme = Submenu::with_id_and_items(
@@ -220,18 +220,18 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
             &Native::maximize(app, Some(t("缩放")))?,
             &Native::separator(app)?,
             &item("jot-main", "返回主窗口")?,
-            &item("jot-return-host", "返回宿主")?,
+            &item("jot-return-host", "切回关联应用")?,
             &item("jot-pin", "切换置顶")?,
             &item("document:tile", "与主窗口并排")?,
             &item("jot-next-tab", "下一个标签页")?,
             &item("jot-previous-tab", "上一个标签页")?,
-            &item("jot-quick", "新建便签")?,
-            &item("jot-standalone", "独立速记")?,
-            &item("jot-attach", "挂载便签到窗口…")?,
-            &item("jot-locate", "定位到宿主窗口")?,
-            &item("jot-gather-notes", "汇集或还原便签窗口")?,
-            &item("jot-overview", "平铺便签")?,
-            &item("jot-dock", "靠右收拢 / 还原")?,
+            &item("jot-quick", "新建全局便签")?,
+            &item("jot-standalone", "为当前应用新建贴靠便签")?,
+            &item("jot-attach", "把便签贴靠到应用…")?,
+            &item("jot-locate", "显示关联的应用窗口")?,
+            &item("jot-gather-notes", "显示或隐藏素材便签栏")?,
+            &item("jot-overview", "便签总览")?,
+            &item("jot-dock", "靠边收起 / 展开")?,
         ],
     )?;
     let help = Submenu::with_id_and_items(
@@ -441,13 +441,7 @@ pub fn sync(app: &AppHandle, label: Option<&str>) -> tauri::Result<()> {
                         && document.exists
                         && label == Some(windows::MAIN)
                 }
-                "jot-gather-notes" => {
-                    crate::platform::host_windows()
-                        && label.is_some_and(|l| {
-                            l == windows::MAIN
-                                || windows::is_quick(l) && desktop::gather::active(app)
-                        })
-                }
+                "jot-gather-notes" => true,
                 "jot-outline" => document.exists && label == Some(windows::MAIN),
                 "jot-locate" => document.attached && label == Some(windows::MAIN),
                 "jot-sidebar" => label == Some(windows::MAIN),
@@ -532,9 +526,7 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "jot-close" => close_active(app),
         "jot-next-tab" => editor_action(app, "next-tab"),
         "jot-previous-tab" => editor_action(app, "previous-tab"),
-        "jot-gather-notes" => focused(app)
-            .and_then(|label| app.get_webview_window(&label))
-            .map_or(Ok(()), |window| desktop::gather::toggle(&window)),
+        "jot-gather-notes" => desktop::request_workspace(app, "references".into(), None),
         "jot-overview" => editor_action(app, "overview"),
         "jot-dock" => desktop::perform(app, Action::Dock),
         "jot-sidebar" => app

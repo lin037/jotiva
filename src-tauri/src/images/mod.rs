@@ -205,7 +205,7 @@ pub fn save_image_folder(
             rule.path = path;
             if let Some(upload) = upload {
                 if rule.mode != Destination::Http {
-                    return Err("仅 HTTP 上传可修改上传服务".into());
+                    return Err("仅在使用图床上传时可修改上传服务".into());
                 }
                 config.endpoint = upload.endpoint;
                 config.field = upload.field;

@@ -1,25 +1,26 @@
+import { invoke } from "@tauri-apps/api/core";
 import { t, bindLabel, localized } from "../i18n";
-import { primaryPressed, desktopPlatform } from "../desktop/platform";
+import { primaryPressed } from "../desktop/platform";
 import { openLibraryFile, notes, type NoteId, type Scope, type SearchPage } from "../desktop/ipc";
 import { button, element, report } from "./dom";
 import { documentSearch, hitKey, type SearchHit } from "../desktop/document-search";
 import "./note-list.css";
 
 export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
-  source, host = null, onDismiss,
-}: { source?: Extract<Scope, { kind: "source" }>; host?: number | null; onDismiss?: () => void } = {}) {
+  source, host = null, onDismiss, spotlight = false,
+}: { source?: Extract<Scope, { kind: "source" }>; host?: number | null; spotlight?:boolean; onDismiss?: () => void } = {}) {
   const inline = !!onDismiss;
   const panel = element("div", source ? "note-list library-notes" : "note-list");
   const input = element("input");
   input.type = "search";
-  bindLabel(input, "placeholder", localized("搜索便签和文档"));
+  bindLabel(input, "placeholder", localized(spotlight ? "搜索便签、文档，或输入 > 执行命令…" : "搜索便签和文档"));
   bindLabel(input, "aria-label", () => input.placeholder);
   const list = element("div", "results");
   const browser = element("div", "note-browser");
   browser.hidden = inline;
   browser.append(list);
   if (!source) {
-    list.id = "jot-search-results";
+    list.id = spotlight ? "jot-spotlight-results" : "jot-search-results";
     list.setAttribute("role", "listbox");
     bindLabel(list, "aria-label", localized("搜索结果"));
     input.setAttribute("role", "combobox");
@@ -30,6 +31,22 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
   }
   panel.append(browser);
 
+  let filter = "全部";
+  if (spotlight) {
+    const filters = element("div","center-filters");
+    for (const key of ["全部","便签","收件箱","工作区"] as const) {
+      const chip = button(localized(key), () => {
+        filter = key;
+        for (const item of filters.children) item.setAttribute("aria-pressed",String(item === chip));
+        invalidate(); return load();
+      });
+      chip.setAttribute("aria-pressed",String(filter === key)); filters.append(chip);
+    }
+    panel.insertBefore(filters,browser);
+    const footer = element("footer","center-footer");
+    for (const label of ["↩ 打开","⌘↩ 主窗口打开","⇧↩ 浮窗打开","> 命令模式"] as const) footer.append(element("span",undefined,localized(label)));
+    panel.append(footer);
+  }
   let records: SearchHit[] = [];
   const loadedIds = new Set<NoteId | string>();
   const sections = new Map<keyof Omit<SearchPage, "more">, HTMLElement>();
@@ -39,7 +56,6 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
   let more = false;
   let selected = 0;
   let active: NoteId | undefined;
-  let tiled = false;
   let displayedQuery: string | undefined;
   let timer = 0;
   let serial = 0;
@@ -64,7 +80,9 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
 
   async function choose(card: SearchHit) {
     if (inline) close();
-    return onChoose(card.id ?? await openLibraryFile(card.file!), card);
+    const result = await onChoose(card.id ?? await openLibraryFile(card.file!), card);
+    if (spotlight) panel.closest("dialog")?.close();
+    return result;
   }
 
   function appendRow(parent: HTMLElement, card: SearchHit) {
@@ -82,14 +100,13 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
     if (source) {
       row.title = card.title;
     } else {
-      row.id = "jot-search-option-" + (card.id ?? "file-" + index);
+      row.id = (spotlight ? "jot-spotlight-option-" : "jot-search-option-") + (card.id ?? "file-" + index);
       row.tabIndex = -1;
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", "false");
       const location = card.attached ? card.source : card.file ?? card.archivePath;
       if (location) row.append(element("small", "muted", location));
-      if (card.excerpt && (tiled || input.value)) row.append(element("span", "muted", card.excerpt));
-      if (tiled && index < 9) row.append(element("kbd", "note-key", `${desktopPlatform.primaryLabel}${index + 1}`));
+      if (card.excerpt && input.value) row.append(element("span", "muted", card.excerpt));
     }
     parent.append(row);
     rows.push(row);
@@ -106,25 +123,28 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
       for (const card of result.items) append(list, card);
       return;
     }
-    const labels = { current: localized("当前窗口"), attached: () => host === null ? t("已挂载便签") : t("其他窗口便签"), documents: localized("文档") };
+    const labels = { current: localized("当前窗口"), attached: () => host === null ? t("已贴靠的便签") : t("其他应用的便签"), documents: localized("文档") };
     for (const key of ["current", "attached", "documents"] as const) {
-      if (!result[key].length) continue;
+      if (filter === "工作区" && key !== "documents") continue;
+      const cards = result[key].filter(card => filter === "便签" ? card.attached || card.id !== null && !card.file && card.folder == null
+        : filter === "工作区" ? !!card.file : true);
+      if (!cards.length) continue;
       let items = sections.get(key);
       if (!items) {
         const group = element("div", "note-search-group");
         group.setAttribute("role", "group");
         bindLabel(group, "aria-label", labels[key]);
-        items = element("div", tiled ? "note-search-items note-grid" : "note-search-items");
+        items = element("div", "note-search-items");
         group.append(element("h3", "note-search-heading", labels[key]), items);
         sections.set(key, items);
         list.append(group);
       }
-      for (const card of result[key]) append(items, card);
+      for (const card of cards) append(items, card);
     }
   }
 
   function load(append = false): Promise<void> {
-    if (disposed || browser.hidden) return Promise.resolve();
+    if (disposed || browser.hidden || spotlight && input.value.startsWith(">")) return Promise.resolve();
     const query = input.value;
     const target = append ? page + 1 : 0;
     if (pending?.query === query) {
@@ -137,9 +157,10 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
     if (append && (!more || displayedQuery !== query)) return Promise.resolve();
     const ticket = ++serial;
     if (!append) search = undefined;
-    const fetch = source
+    const fetch = filter === "收件箱" ? (index:number) => notes.list(query,index*40,{kind:"folder",id:null})
+      : source
       ? (index: number) => notes.list(query, index * 40, source)
-      : (search ??= documentSearch(query, host));
+      : (search ??= documentSearch(query, host, filter === "工作区"));
     const work = (async () => {
       // A background refresh must not discard the loaded extent or move keyboard focus.
       const last = !append && displayedQuery === query ? page : target;
@@ -238,7 +259,6 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
     });
   }
 
-  function showKeys(visible: boolean) { panel.toggleAttribute("data-show-keys", tiled && visible); }
   input.addEventListener("input", () => {
     invalidate();
     timer = window.setTimeout(() => { void load().catch(report); }, 100);
@@ -246,19 +266,6 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
 
   function nextIndex(key: string) {
     const forward = key === "ArrowDown" || key === "ArrowRight";
-    if (tiled && (key === "ArrowDown" || key === "ArrowUp")) {
-      // Separate grids can have incomplete last lines. Navigate the actual adjacent visual row.
-      const origin = rows[selected].getBoundingClientRect();
-      let best = -1, bestY = Infinity, bestX = Infinity;
-      rows.forEach((row, index) => {
-        const rect = row.getBoundingClientRect();
-        const dy = (rect.top - origin.top) * (forward ? 1 : -1);
-        const dx = Math.abs(rect.left - origin.left);
-        if (dy > 1 && (dy < bestY || (dy === bestY && dx < bestX))) { best = index; bestY = dy; bestX = dx; }
-      });
-      if (best !== -1) return best;
-      return forward ? 0 : rows.length - 1;
-    }
     return (selected + (forward ? 1 : -1) + rows.length) % rows.length;
   }
 
@@ -271,21 +278,21 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
       onDismiss?.();
       return;
     }
-    showKeys(primaryPressed(event));
-    if (tiled && primaryPressed(event) && !event.altKey && !event.shiftKey) {
-      const digit = /^Digit([1-9])$/u.exec(event.code);
-      if (digit) {
-        event.preventDefault();
-        void runWhenReady(() => { const card = records[Number(digit[1]) - 1]; if (card) return choose(card); });
-      }
+    if (spotlight && event.key === "Enter" && !event.altKey && (primaryPressed(event) || event.shiftKey)) {
+      event.preventDefault();
+      void runWhenReady(async () => {
+        const hit = records[selected]; if (!hit) return;
+        const id = hit.id ?? await openLibraryFile(hit.file!);
+        await invoke(event.shiftKey ? "float_note" : "show_main", {id, standalone:true});
+        panel.closest("dialog")?.close();
+      });
       return;
     }
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
     if (event.key === "Enter" && event.target === input) {
       event.preventDefault();
       void runWhenReady(() => { const card = records[selected]; if (card) return choose(card); });
-    } else if (["PageDown", "PageUp", "ArrowDown", "ArrowUp"].includes(event.key) ||
-      (tiled && !input.value && ["ArrowLeft", "ArrowRight"].includes(event.key))) {
+    } else if (["PageDown", "PageUp", "ArrowDown", "ArrowUp"].includes(event.key)) {
       event.preventDefault();
       const key = event.key;
       const version = intent;
@@ -303,10 +310,8 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
       });
     }
   });
-  panel.addEventListener("keyup", event => showKeys(primaryPressed(event)));
   panel.addEventListener("focusout", event => {
     if (!panel.contains(event.relatedTarget as Node | null)) {
-      showKeys(false);
       if (inline && event.relatedTarget) close();
     }
   });
@@ -315,19 +320,6 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
     panel, input,
     focus: () => { input.focus(); reveal(); },
     refresh: () => load(),
-    setHost(next: number | null) {
-      if (host === next) return;
-      host = next;
-      invalidate();
-      void load().catch(report);
-    },
-    setTiled(value: boolean) {
-      if (tiled === value) return;
-      tiled = value;
-      showKeys(false);
-      for (const items of sections.values()) items.classList.toggle("note-grid", tiled);
-      if (!browser.hidden) void load().catch(report);
-    },
     setActive(id: NoteId) {
       active = id;
       for (const row of rows) {

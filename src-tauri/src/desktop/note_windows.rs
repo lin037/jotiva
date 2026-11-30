@@ -1,6 +1,7 @@
 // Extra notes have stable native window identities. A hidden WebView
 // may be reclaimed without losing the note's host, geometry or presentation.
 use super::*;
+use tauri::LogicalSize;
 
 pub(super) struct NoteWindow {
     pub host: Option<HostId>,
@@ -68,8 +69,6 @@ impl NoteWindow {
             notes.card(id).map_or(View::Hidden, |note| View::Summary {
                 note,
                 pinned: self.pinned,
-                docked: false,
-                rail: None,
             })
         };
         QuickView {
@@ -158,40 +157,37 @@ pub(super) fn open(
     update(app, id, true, true)
 }
 
-pub(super) fn toggle_from_dock(app: &AppHandle, id: NoteId, target: Target) -> Result<(), String> {
+pub(super) fn select_docked(
+    app: &AppHandle,
+    id: NoteId,
+    owner: Option<HostId>,
+) -> Result<(), String> {
     let state = app.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
-    let previous = desktop.dock_note.take().and_then(|other| {
-        let note = desktop.note_windows.get_mut(&other)?;
-        note.search = None;
-        Some((other, note.pinned))
-    });
-    if previous.is_some_and(|(other, _)| other == id) {
+    let previous = desktop.dock_note.take();
+    if previous == Some(id) {
         drop(desktop);
-        update(app, id, false, false)?;
-        restore_host(Some(target), target.pid);
-        return Ok(());
+        return update(app, id, false, false);
     }
-    prepare_host_notes(app, &mut desktop, target);
     if !desktop.note_windows.contains_key(&id) {
-        let scale = app
-            .state::<Mutex<crate::settings::appearance::Appearance>>()
-            .lock()
-            .unwrap()
-            .scale()
-            .max(1.0);
-        let layout = desktop.attachments.entry(target.id).or_default();
+        let layout = owner.and_then(|host| desktop.attachments.get(&host));
         let position = layout
-            .position
-            .unwrap_or_else(|| windows::default_note_position(target.screen, scale));
-        let mut note = NoteWindow::new(Some(target.id), position, layout.expanded);
-        note.size = layout.size;
+            .and_then(|layout| layout.position)
+            .unwrap_or_else(host::pointer);
+        let mut note = NoteWindow::new(
+            owner,
+            position,
+            layout.is_some_and(|layout| layout.selected == Some(id) && layout.expanded),
+        );
+        if let Some(layout) = layout {
+            note.size = layout.size;
+        }
         desktop.note_windows.insert(id, note);
     }
     desktop.dock_note = Some(id);
     drop(desktop);
-    if let Some((other, pinned)) = previous {
-        update(app, other, pinned, false)?;
+    if let Some(other) = previous {
+        update(app, other, false, false)?;
     }
     update(app, id, true, true)
 }
@@ -275,12 +271,9 @@ pub(super) fn presented(window: &WebviewWindow, id: NoteId, epoch: u64) -> Resul
     let dimensions = note.size;
     let mut position = (!searching).then_some(note.position);
     let host = note.host;
-    let gathered = desktop.gathered.get(&id).map(|p| p.position);
     let target = desktop.active_host.filter(|t| host == Some(t.id));
     drop(desktop);
-    if let Some(point) = gathered {
-        position = Some(point);
-    } else if from_dock
+    if from_dock
         && !searching
         && let Some(rail) = window.app_handle().get_webview_window(windows::QUICK)
     {
@@ -387,9 +380,9 @@ pub(super) fn follow(
             .note_windows
             .iter()
             .filter_map(|(&id, w)| {
-                let from_dock = desktop.dock_note == Some(id) && w.host == active;
-                let show = desktop.gathered.contains_key(&id)
-                    || w.needs_visibility(active, desktop.docked)
+                let from_dock =
+                    desktop.dock_note == Some(id) && (w.host.is_none() || w.host == active);
+                let show = !desktop.docked && w.needs_visibility(active, false)
                     || from_dock
                     || desktop.accessibility_panels.contains(&Some(id));
                 let refresh = show
@@ -436,37 +429,6 @@ pub(super) fn dismiss(app: &AppHandle, id: NoteId) -> Result<(), String> {
     update(app, id, true, editing)?;
     if !editing && let Some(host) = host {
         Native::raise(host);
-    }
-    Ok(())
-}
-
-// Remove the temporary slot before sending Hidden. The editor saves its revision
-// and acknowledges with quick_inactive before the WebView can be destroyed.
-pub(super) fn release_gathered(app: &AppHandle, id: NoteId) -> Result<(), String> {
-    let removed = app
-        .state::<Mutex<Desktop>>()
-        .lock()
-        .unwrap()
-        .note_windows
-        .remove(&id);
-    let Some(note) = removed else {
-        return Ok(());
-    };
-    if let Some(idle) = note.idle {
-        idle.abort();
-    }
-    let label = windows::note_label(id);
-    if let Some(window) = app.get_webview_window(&label) {
-        window.hide().map_err(|e| e.to_string())?;
-        app.emit_to(
-            label.as_str(),
-            events::QUICK_VIEW,
-            QuickView {
-                epoch: note.epoch + 1,
-                view: View::Hidden,
-            },
-        )
-        .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -537,7 +499,17 @@ pub(super) fn close(window: &WebviewWindow, id: NoteId, epoch: u64) -> Result<()
     if !quitting && note.epoch != epoch {
         return Ok(());
     }
-    if !quitting && note.search.is_some() {
+    if !quitting
+        && (note.search.is_some()
+            || app
+                .state::<Mutex<super::Settings>>()
+                .lock()
+                .unwrap()
+                .preferences
+                .notes
+                .close
+                == crate::settings::Close::Collapse)
+    {
         drop(desktop);
         return dismiss(app, id);
     }
@@ -554,7 +526,14 @@ pub(super) fn close(window: &WebviewWindow, id: NoteId, epoch: u64) -> Result<()
     {
         super::detach(app, id)?;
     }
-    let removed = state.lock().unwrap().note_windows.remove(&id);
+    let removed = {
+        let mut desktop = state.lock().unwrap();
+        if desktop.dock_note == Some(id) {
+            desktop.dock_note = None;
+        }
+        desktop.note_windows.remove(&id)
+    };
+    let _ = app.emit(events::NOTES_CHANGED, ());
     if let Some(idle) = removed.and_then(|note| note.idle) {
         idle.abort();
     }

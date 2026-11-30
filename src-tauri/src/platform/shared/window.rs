@@ -23,7 +23,7 @@ pub fn tile(
 ) -> tauri::Result<()> {
     if !crate::platform::can_position_windows() {
         return Err(tauri::Error::Io(std::io::Error::other(
-            "请使用当前桌面的窗口平铺命令",
+            "请使用当前桌面的窗口总览命令",
         )));
     }
     if let Some(m) = caller.current_monitor()? {

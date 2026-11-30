@@ -1,3 +1,4 @@
+import { fileDialog } from "../../ui/file-dialog";
 import { field, select } from "./controls";
 import { mountImageSettings } from "./images";
 import { mountGlobalCss, mountThemeSettings } from "./themes";
@@ -8,7 +9,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { accentPreset, accentPresets } from "../../appearance/accent";
 import { currentAppearance, defaultHeadingScale, onAppearanceChange, saveAppearance, type AppearancePreferences, type EditingPreferences, type HeadingScale, type ThemeMode, type WritingFont } from "../../appearance/preferences";
-import { commands, effectiveShortcut, fixedShortcuts, globalActions, recordedShortcut, shortcutLabel, type GlobalBindings, type GlobalAction } from "../../desktop/shortcuts";
+import { commands, effectiveShortcut, normalized, fixedShortcuts, globalActions, recordedShortcut, shortcutLabel, type GlobalBindings, type GlobalAction, type NotePreferences } from "../../desktop/shortcuts";
 import { events } from "../../desktop/ipc";
 import { mountUpdateSettings } from "../../desktop/updates";
 import { accessibilityHelp, watchAccessibility } from "../../desktop/window-access";
@@ -28,10 +29,10 @@ interface SettingsView {
 const sections = [
   ["appearance", localized("界面外观"), "appearance"],
   ["editor", localized("编辑选项"), "format"],
+  ["windows", localized("便签与窗口"), "window"],
   ["images", localized("图片管理"), "image"],
-  ["filing", localized("文档归档"), "folder"],
+  ["filing", localized("AI 智能归档"), "folder"],
   ["shortcuts", localized("快捷键"), "keys"],
-  ["windows", localized("窗口关联"), "window"],
   ["updates", localized("软件更新"), "settings"],
 ] as const;
 
@@ -42,12 +43,12 @@ function mountEditorSettings(page: HTMLElement, change: (patch: EditingPatch) =>
   const editing = element("section", "settings-group");
   editing.append(element("h2", undefined, localized("正文")), field(localized("正文字体"), family, family.id));
   const behavior = element("section", "settings-group");
-  behavior.append(element("h2", undefined, localized("编辑控件")));
+  behavior.append(element("h2", undefined, localized("编辑器偏好")));
   const toggles = [
     ["ruledPaper", localized("横线稿纸")],
     ["wrapCode", localized("代码块内自动换行")],
-    ["foldHeadings", localized("显示标题折叠控件")],
-    ["previewTabs", localized("单击文件时使用预览标签")],
+    ["foldHeadings", localized("允许折叠文档标题")],
+    ["previewTabs", localized("单击文件时先预览（双击固定标签）")],
     ["toolbar", localized("显示主编辑器工具栏")],
   ] as const;
   const checkboxes = new Map<typeof toggles[number][0], HTMLInputElement>();
@@ -59,13 +60,14 @@ function mountEditorSettings(page: HTMLElement, change: (patch: EditingPatch) =>
     checkboxes.set(key, check);
     (key === "ruledPaper" ? editing : behavior).append(field(label, check, check.id));
   }
-  const headings = element("section", "settings-group");
+  const headings = element("details", "settings-group");
   const headingBar = element("div", "settings-heading-bar");
   const resetHeadings = button(localized("恢复默认"), () => change({ headingScale: null }));
   resetHeadings.id = "reset-heading-scale";
   headingBar.append(element("h2", undefined, localized("标题字号")), resetHeadings);
-  headings.append(headingBar, element("p", "settings-detail muted", localized("以正文为 100%，可设为 80%–240%。")));
+  headings.append(element("summary", undefined, localized("自定义各级标题字号比例")), headingBar, element("p", "settings-detail muted", localized("以正文为 100%，可设为 80%–240%。")));
   const samples = element("div", "settings-heading-samples");
+  let hadScale = false;
   const levels = defaultHeadingScale.map((_, index) => {
     const input = element("input");
     input.id = "heading-scale-" + (index + 1);
@@ -104,6 +106,8 @@ function mountEditorSettings(page: HTMLElement, change: (patch: EditingPatch) =>
     levels.forEach((input, i) => {
       if (document.activeElement !== input) input.value = String(Math.round(scale[i] * 100));
     });
+    if (value.headingScale && !hadScale) headings.open = true;
+    hadScale = !!value.headingScale;
     resetHeadings.disabled = value.headingScale === null;
   };
 }
@@ -118,10 +122,10 @@ function mountFilingSettings(page: HTMLElement) {
   endpoint.id = "filing-endpoint";
   endpoint.type = "url";
   endpoint.spellcheck = false;
-  const kind = select("filing-address-kind", [["base", localized("基础地址")], ["endpoint", localized("完整接口地址")]] as const, addressChanged);
+  const kind = select("filing-address-kind", [["base", localized("通用接口地址（如 /v1）")], ["endpoint", localized("完整请求地址")]] as const, addressChanged);
   const model = element("input");
   model.id = "filing-model";
-  model.placeholder = "jev-latest";
+  model.placeholder = "gpt-4o-mini";
   model.maxLength = 128;
   model.spellcheck = false;
   const saveStatus = element("p", "settings-detail muted");
@@ -130,13 +134,27 @@ function mountFilingSettings(page: HTMLElement) {
   save.type = "submit";
   const actions = element("div", "settings-field-controls");
   actions.classList.add("settings-save-actions");
-  actions.append(saveStatus, save);
+  let saved: FilingState | undefined;
+  const draft = () => ({ enabled:allowFiling.checked, endpoint:endpoint.value.trim(), addressKind:kind.value, model:model.value.trim() });
+  const isDirty = () => !!saved && Object.entries(draft()).some(([key,value]) => value !== saved![key as keyof FilingState]);
+  const discard = () => { if (saved) displaySettings(saved); };
+  const test = button(localized("测试连接"), async () => {
+    busy = true;
+    syncControls();
+    try {
+      await invoke("test_filing_connection", draft());
+      bindLabel(saveStatus, "text", localized("连接成功，服务可用"));
+    } catch (error) { saveStatus.textContent = message(String(error)); }
+    finally { busy = false; syncControls(); }
+  });
+  const revert = button(localized("放弃更改"), discard);
+  actions.append(saveStatus, revert, test, save);
   filing.append(
-    element("h2", undefined, localized("Jev 归档")),
-    element("p", "settings-detail", localized("点击「用 Jev 归档」时，Jotiva 会把当前便签的前 6000 个字符和参与分类的目录名称、说明发给下方的服务。确认建议后，文件才会移动。")),
-    field(localized("允许 Jev 归档"), allowFiling, allowFiling.id),
-    field(localized("地址类型"), kind, kind.id),
-    field(localized("服务地址"), endpoint, endpoint.id),
+    element("h2", undefined, localized("AI 智能归档")),
+    element("p", "settings-detail", localized("点击「AI 智能归档」时，Jotiva 会将当前便签的前 6000 字以及下方勾选目录的名称和说明发送给 AI 服务，由你确认建议后才会移动文件。")),
+    field(localized("启用 AI 智能归档"), allowFiling, allowFiling.id),
+    field(localized("接口格式"), kind, kind.id),
+    field(localized("接口地址"), endpoint, endpoint.id),
     field(localized("模型名称"), model, model.id),
     actions,
   );
@@ -153,7 +171,7 @@ function mountFilingSettings(page: HTMLElement) {
   keyActions.append(configure, remove);
   const keyText = element("div", "settings-action-copy");
   keyText.append(element("h2", undefined, localized("API 密钥")),
-    element("p", "settings-detail", () => t("密钥保存在{store}中，仅用于上方填写的服务地址。", { store: desktopPlatform.keyStore })),
+    element("p", "settings-detail", () => t("密钥保存在{store}中，仅用于上方填写的接口地址。", { store: desktopPlatform.keyStore })),
     keyStatus, keyNotice);
   keys.classList.add("settings-action-card");
   keys.append(keyText, keyActions);
@@ -165,7 +183,7 @@ function mountFilingSettings(page: HTMLElement) {
   let revision = 0;
   let timer: number | undefined;
   function syncControls() {
-    for (const control of [allowFiling, kind, endpoint, model, save]) control.disabled = busy || !loaded;
+    for (const control of [allowFiling, kind, endpoint, model, save, test, revert]) control.disabled = busy || !loaded;
     configure.disabled = busy || !loaded || !endpoint.value.trim() || !endpoint.validity.valid;
     bindLabel(configure, "text", () => hasKey ? t("更换密钥…") : t("配置密钥…"));
     remove.hidden = hasKey !== true;
@@ -184,10 +202,10 @@ function mountFilingSettings(page: HTMLElement) {
     clearTimeout(timer);
     hasKey = null;
     keyNotice.textContent = "";
-    endpoint.placeholder = kind.value === "base" ? "https://example.com/v1" : "https://example.com/v1/systemone";
+    endpoint.placeholder = kind.value === "base" ? "https://api.openai.com/v1" : "https://api.openai.com/v1/chat/completions";
     syncControls();
     if (!endpoint.value.trim() || !endpoint.validity.valid) {
-      bindLabel(keyStatus, "text", () => endpoint.value.trim() ? t("请填写完整的服务地址。") : t("填写服务地址后，即可配置密钥。"));
+      bindLabel(keyStatus, "text", () => endpoint.value.trim() ? t("请填写完整的接口地址。") : t("填写接口地址后，即可配置密钥。"));
       return;
     }
     bindLabel(keyStatus, "text", localized("正在检查此服务的密钥…"));
@@ -221,6 +239,7 @@ function mountFilingSettings(page: HTMLElement) {
     }
   }
   function displaySettings(state: FilingState) {
+    saved = state;
     allowFiling.checked = state.enabled;
     endpoint.value = state.endpoint;
     kind.value = state.addressKind;
@@ -246,7 +265,7 @@ function mountFilingSettings(page: HTMLElement) {
   });
 
   syncControls();
-  return async () => {
+  return {isDirty, discard, load:async () => {
     if (busy) return;
     if (loaded) { addressChanged(); return; }
     busy = true;
@@ -259,7 +278,7 @@ function mountFilingSettings(page: HTMLElement) {
       busy = false;
       syncControls();
     }
-  };
+  }};
 }
 
 export async function mount() {
@@ -286,6 +305,10 @@ export async function mount() {
   root.append(navigation, content);
   mountUpdateSettings(panels.get("updates")!);
 
+  const feedback = element("p", "settings-autosave muted");
+  feedback.setAttribute("role", "status");
+  content.prepend(feedback);
+  const autoSaved = () => bindLabel(feedback, "text", localized("已自动保存"));
   let savingAppearance = Promise.resolve<unknown>(undefined);
   function apply(patch: Partial<AppearancePreferences>, editor?: EditingPatch) {
     const request = savingAppearance.catch(() => {}).then(() => {
@@ -294,7 +317,7 @@ export async function mount() {
       return saveAppearance({ baseSize, mode, themePreset, themeFile, accent, language, editing: { ...editing, ...changes }, ...patch });
     });
     savingAppearance = request;
-    return request;
+    return request.then(autoSaved);
   }
 
   const appearance = element("form", "appearance-form settings-group");
@@ -305,9 +328,11 @@ export async function mount() {
   font.max = "18";
   font.step = "0.5";
   font.required = true;
-  const applySize = element("button", "primary", localized("应用"));
-  applySize.type = "submit";
-  const systemSize = button(localized("系统默认"), () => apply({ baseSize: null }));
+  const saveSize = () => font.reportValidity() && apply({ baseSize: font.valueAsNumber });
+  font.addEventListener("change", () => { void Promise.resolve(saveSize()).catch(report); });
+  const minus = button("-", () => { font.stepDown(); return saveSize(); });
+  const plus = button("+", () => { font.stepUp(); return saveSize(); });
+  const systemSize = button(localized("恢复系统默认"), () => apply({ baseSize: null }), undefined, localized("恢复系统默认"));
   const language = select<AppearancePreferences["language"]>("interface-language", [["zh-CN", "简体中文"], ["en", "English"]],
     language => apply({ language }));
   const scheme = select<ThemeMode>("theme-mode", [["system", localized("跟随系统")], ["light", localized("浅色")], ["dark", localized("深色")]], mode => apply({ mode }));
@@ -336,7 +361,7 @@ export async function mount() {
     field(localized("界面语言"), language, language.id),
     field(localized("界面主题"), themes.preset, themes.preset.id),
     field(localized("界面模式"), scheme, scheme.id),
-    field(localized("基础字号"), [font, element("span", "muted", "pt"), applySize, systemSize], font.id),
+    field(localized("基础字号"), [minus, font, plus, element("span", "muted", "pt"), systemSize], font.id),
     field(localized("强调色"), palette),
   );
   appearance.addEventListener("submit", event => {
@@ -344,7 +369,7 @@ export async function mount() {
     void apply({ baseSize: font.valueAsNumber }).catch(report);
   });
 
-  const css = mountGlobalCss();
+  const css = mountGlobalCss(autoSaved);
   panels.get("appearance")!.append(appearance, themes.panel, css.panel);
 
   const refreshEditor = mountEditorSettings(panels.get("editor")!, change => apply({}, change));
@@ -370,7 +395,7 @@ export async function mount() {
   let recording: string | undefined;
   const shortcuts = element("form");
   const controls = new Map<string, {label: string; button: HTMLButtonElement; clear?: HTMLButtonElement}>();
-  const status = element("p", "settings-detail muted", () => current.shortcutError ?? t("点一下要更改的键位，按下新的组合键，再保存。按 Esc 取消录入。"));
+  const status = element("p", "settings-detail muted", () => current.shortcutError ?? "");
   status.setAttribute("role", "status");
 
   function valueOf(id: string) {
@@ -399,39 +424,79 @@ export async function mount() {
       throw error;
     }
   }
+  let committed = preferences;
+  async function persist(next: GlobalBindings) {
+    navigation.inert = true;
+    shortcuts.inert = true;
+    try {
+      await invoke("save_settings", { preferences:next });
+      committed = preferences = next;
+      bindLabel(status, "text", localized("已自动保存"));
+      autoSaved();
+    } catch (error) {
+      preferences = committed;
+      bindLabel(status, "text", message(String(error)));
+      throw error;
+    } finally { navigation.inert = false; shortcuts.inert = false; renderBindings(); filterShortcuts(); }
+  }
+  const conflictActions = element("div", "settings-field-controls");
+  function putKey(next: GlobalBindings, id: string, value: string | null) {
+    if (id.startsWith("global:")) return {...next, [id.slice(7)]:value};
+    const local = {...next.local};
+    if (value === effectiveShortcut(id, {})) delete local[id]; else local[id] = value;
+    return {...next, local};
+  }
   async function setKey(id: string, value: string | null) {
-    if (id.startsWith("global:")) preferences = { ...preferences, [id.slice(7)]: value };
-    else {
-      const local = { ...preferences.local };
-      if (value === effectiveShortcut(id, {})) delete local[id]; else local[id] = value;
-      preferences = { ...preferences, local };
-    }
     await record();
-    bindLabel(status, "text", localized("待保存"));
+    conflictActions.replaceChildren();
+    const other = value && [...controls.keys()].find(key => key !== id && normalized(valueOf(key) ?? "") === normalized(value));
+    if (other) {
+      bindLabel(status, "text", () => t("该快捷键已被「{action}」使用", {action:message(controls.get(other)!.label)}));
+      status.classList.add("image-error");
+      const clear = () => { conflictActions.replaceChildren(); status.textContent = ""; status.classList.remove("image-error"); };
+      const replace = button(localized("替换原快捷键"), async () => {
+        clear();
+        await persist(putKey(putKey(preferences, other, null), id, value));
+      });
+      conflictActions.append(replace, button(localized("取消"), clear));
+      return;
+    }
+    status.classList.remove("image-error");
+    await persist(putKey(preferences, id, value));
   }
   function keyField(id: string, label: string) {
     const control = button("", () => record(recording === id ? undefined : id), "recording-key");
     control.id = id.startsWith("global:") ? "key-" + id.slice(7) : "key-local-" + id;
-    const clear = id === "global:quick" ? undefined : button(localized("清除"), () => setKey(id, null));
+    const clear = button(localized("清除"), () => setKey(id, null));
     if (clear) bindLabel(clear, "aria-label", () => t("清除“{action}”的快捷键", { action: message(label) }));
     controls.set(id, {label, button:control, clear});
-    return field(() => message(label), clear ? [control, clear] : control, control.id);
+    const row = field(() => message(label), clear ? [control, clear] : control, control.id);
+    row.dataset.command = id;
+    return row;
   }
-  const save = element("button", "primary", localized("保存快捷键"));
-  save.type = "submit";
   const reset = button(localized("恢复默认"), async () => {
-    preferences = { ...current.defaults, local: {} };
     await record();
-    bindLabel(status, "text", localized("待保存"));
+    await persist({...current.defaults, notes:preferences.notes, local:{}});
   });
   const shortcutActions = element("div", "settings-group shortcut-actions");
   const buttons = element("div", "settings-field-controls");
-  buttons.append(save, reset);
+  buttons.append(reset);
   const searchKeys = element("input");
   searchKeys.type = "search";
   bindLabel(searchKeys, "placeholder", localized("搜索操作或快捷键"));
   bindLabel(searchKeys, "aria-label", () => searchKeys.placeholder);
-  shortcutActions.append(searchKeys, buttons, status);
+  const filters = element("div", "settings-filters");
+  let filter = "全部";
+  for (const label of ["全部","全局","应用与编辑器","已自定义"] as const) {
+    const chip = button(localized(label), () => {
+      filter = label;
+      for (const item of filters.children) item.setAttribute("aria-pressed", String(item === chip));
+      filterShortcuts();
+    });
+    chip.setAttribute("aria-pressed", String(label === filter));
+    filters.append(chip);
+  }
+  shortcutActions.append(searchKeys, filters, buttons, status, conflictActions);
   shortcuts.append(shortcutActions);
   const globalGroup = element("section", "settings-group");
   globalGroup.append(element("h2", undefined, localized("全局快捷键")));
@@ -449,16 +514,22 @@ export async function mount() {
     return section;
   }
   for (const row of commands) group(row.group).append(keyField(row.id, row.label));
-  for (const row of fixedShortcuts) group(row.group).append(field(() => message(row.label), element("kbd", "settings-key", row.key)));
+  const fixed = element("details", "settings-group");
+  shortcuts.append(fixed);
+  fixed.append(element("summary", undefined, localized("内置导航与系统快捷键（只读）")));
+  for (const row of fixedShortcuts) fixed.append(field(() => message(row.label), element("kbd", "settings-key", row.key)));
   function filterShortcuts() {
     const query = searchKeys.value.trim().toLocaleLowerCase();
-    for (const section of [globalGroup, ...groups.values()]) {
+    for (const section of [globalGroup, ...groups.values(), fixed]) {
       const heading = section.querySelector("h2")?.textContent ?? "";
       const rows = Array.from(section.querySelectorAll<HTMLElement>(".settings-field"));
       for (const row of rows) {
         const label = row.querySelector("label,span")?.textContent ?? "";
         const key = row.querySelector(".recording-key,kbd")?.textContent ?? "";
-        row.hidden = !!query && !(heading + " " + label + " " + key).toLocaleLowerCase().includes(query);
+        const id = row.dataset.command;
+        const global = id?.startsWith("global:") ?? false;
+        const custom = id && (global ? valueOf(id) !== current.defaults[id.slice(7) as GlobalAction] : Object.prototype.hasOwnProperty.call(preferences.local ?? {}, id));
+        row.hidden = (filter === "全局" && !global || filter === "应用与编辑器" && global || filter === "已自定义" && !custom) || !!query && !(heading + " " + label + " " + key).toLocaleLowerCase().includes(query);
       }
       section.hidden = rows.every(row => row.hidden);
     }
@@ -466,20 +537,7 @@ export async function mount() {
   searchKeys.addEventListener("input", filterShortcuts);
   window.addEventListener("jot:language", () => { renderBindings(); filterShortcuts(); });
   renderBindings();
-  shortcuts.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (save.disabled) return;
-    save.disabled = true;
-    try {
-      await record();
-      await invoke("save_settings", { preferences });
-      bindLabel(status, "text", localized("快捷键已保存"));
-    } catch (error) {
-      status.textContent = String(error);
-    } finally {
-      save.disabled = false;
-    }
-  });
+  shortcuts.addEventListener("submit", event => event.preventDefault());
   function acceptNative(chord: string) {
     const id = recording;
     if (!id) return;
@@ -511,21 +569,60 @@ export async function mount() {
   const requestAccess = button(localized("授权辅助功能…"), () => invoke("request_accessibility"));
   authorization.append(
     element("h2", undefined, localized("macOS 辅助功能")),
-    element("p", "settings-detail", localized("授权后，Jotiva 可以关联指定窗口，在切回该窗口时显示对应便签。")),
+    element("p", "settings-detail", localized("授权后，你可以把便签贴靠在任意软件旁，切回该软件时便签会自动出现。")),
     permission, requestAccess, help,
   );
   if (desktopPlatform.usesAccessibilityPermission) panels.get("windows")!.append(authorization);
-  else panels.get("windows")!.append(element("p","settings-detail",() => desktopPlatform.hostWindows ? t("可以在窗口列表中选择要关联的应用窗口。") : t("当前桌面支持独立速记。")));
+  else panels.get("windows")!.append(element("p","settings-detail",() => desktopPlatform.hostWindows ? t("可以在窗口列表中选择要关联的应用窗口。") : t("当前桌面支持全局便签。")));
 
   let stopCheckingPermission: (() => void) | undefined;
   function showPermission(trusted: boolean) {
-    bindLabel(permission, "text", () => trusted ? t("已授权") : t("当前运行的 Jotiva 尚未获得授权"));
-    requestAccess.hidden = help.hidden = trusted;
+    bindLabel(permission, "text", () => trusted ? t("✓ 已开启辅助功能权限（支持将便签贴靠到其他软件）") : t("当前运行的 Jotiva 尚未获得授权"));
+    for (const item of authorization.children) if (item instanceof HTMLElement && item !== permission) item.hidden = trusted;
+    permission.classList.toggle("permission-enabled", trusted);
   }
   showPermission(current.trusted);
+  const notePage = panels.get("windows")!;
+  const noteDefaults: NotePreferences = {capture:"global", dockEdge:"right", dockHoverExpand:true, close:"dismiss"};
+  const notePrefs = () => preferences.notes ?? noteDefaults;
+  const noteFields = element("section", "settings-group");
+  async function saveNote(patch: Partial<NotePreferences>) {
+    noteFields.inert = true;
+    try { await persist({...preferences, notes:{...notePrefs(), ...patch}}); }
+    finally { noteFields.inert = false; refreshNotes(); }
+  }
+  const capture = select("note-capture", [["global", localized("创建全局便签（推荐，切换软件不消失）")], ["attach_current", localized("自动贴靠到当前正在使用的软件")]] as const, capture => saveNote({capture}));
+  const edge = select("dock-edge", [["right",localized("屏幕右侧")],["left",localized("屏幕左侧")]] as const, dockEdge => saveNote({dockEdge}));
+  const hover = element("input");
+  hover.type = "checkbox"; hover.id = "dock-hover";
+  hover.addEventListener("change", () => { void saveNote({dockHoverExpand:hover.checked}).catch(report); });
+  const closing = select("note-close", [["dismiss",localized("收起到收件箱（默认）")],["collapse",localized("折叠为小卡片留在桌面")]] as const, close => saveNote({close}));
+  function refreshNotes() {
+    const prefs = notePrefs();
+    capture.value = prefs.capture; edge.value = prefs.dockEdge; hover.checked = prefs.dockHoverExpand; closing.value = prefs.close;
+  }
+  refreshNotes();
+  noteFields.append(field(localized("按快捷键新建便签时"),capture,capture.id), field(localized("靠边收起的位置"),edge,edge.id),
+    field(localized("鼠标移到屏幕边缘时自动展开便签抽屉"),hover,hover.id), field(localized("关闭便签窗口时"),closing,closing.id));
+  notePage.append(noteFields);
 
   const loadImages = mountImageSettings(panels.get("images")!);
-  function show(id: Section) {
+  let activeSection: Section | undefined;
+  let confirming = false;
+  async function show(id: Section) {
+    if (confirming || activeSection === id) return;
+    const previous = activeSection === "images" ? loadImages : activeSection === "filing" ? loadFiling : undefined;
+    if (previous?.isDirty()) {
+      confirming = true;
+      try {
+        if (await fileDialog(t("有未保存的更改"), t("放弃更改并切换"), {
+          detail:t("切换页面会丢失当前未保存的设置，是否放弃更改？"), cancelLabel:t("留在当前页"),
+        }) === undefined) return;
+        previous.discard();
+      } finally { confirming = false; }
+    }
+    activeSection = id;
+    feedback.textContent = "";
     if (!panels.has(id)) return;
     if (recording) void record().catch(report);
     for (const [key, pane] of panels) {
@@ -536,8 +633,8 @@ export async function mount() {
     }
     content.scrollTop = 0;
     if (id === "appearance") void themes.load().catch(report);
-    if (id === "images") void loadImages().catch(report);
-    if (id === "filing") void loadFiling();
+    if (id === "images") void loadImages.load().catch(report);
+    if (id === "filing") void loadFiling.load();
     stopCheckingPermission?.();
     stopCheckingPermission = undefined;
     if (id === "windows" && desktopPlatform.usesAccessibilityPermission) {
@@ -546,7 +643,7 @@ export async function mount() {
   }
   await Promise.all([
     getCurrentWindow().listen<Section>(events.settingsSection, ({ payload }) => show(payload)),
-    getCurrentWindow().listen(events.imageSettingsChanged, () => { void loadImages().catch(report); }),
+    getCurrentWindow().listen(events.imageSettingsChanged, () => { void loadImages.load().catch(report); }),
   ]);
   const initial = (window as Window & { __jotSettingsSection?: Section }).__jotSettingsSection;
   show(initial ?? "appearance");

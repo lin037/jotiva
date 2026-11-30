@@ -245,6 +245,7 @@ impl Entry {
 }
 
 pub struct Notes {
+    inbox: PathBuf,
     restore_cache: Option<PathBuf>,
     folder: PathBuf,
     sources_file: PathBuf,
@@ -283,8 +284,15 @@ impl Notes {
             return Err(io::Error::other("便签存储目录已被替换"));
         }
         let folder = fs::canonicalize(folder)?;
-        fs::create_dir_all(folder.join("其他"))?;
-        check_directory(&folder.join("其他"))?;
+        // Existing note locations and links retain their physical paths.
+        let legacy = folder.join("其他");
+        let inbox = match fs::symlink_metadata(&legacy) {
+            Ok(_) => legacy,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => folder.join("收件箱"),
+            Err(error) => return Err(error),
+        };
+        fs::create_dir_all(&inbox)?;
+        check_directory(&inbox)?;
         let sources_file = folder.join("sources.json");
         let saved_sources: BTreeMap<NoteId, String> = match fs::read(&sources_file) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
@@ -299,6 +307,7 @@ impl Notes {
             Err(error) => return Err(error),
         };
         let mut notes = Self {
+            inbox,
             restore_cache,
             folder,
             sources_file,
@@ -622,7 +631,7 @@ impl Notes {
         let origin = key
             .strip_prefix("window/")
             .and_then(|s| s.parse::<u64>().ok())
-            .ok_or("找不到该来源窗口")?;
+            .ok_or("找不到该应用窗口")?;
         self.source_hosts
             .iter()
             .find_map(|(&host, &value)| (value == origin).then_some(host))
@@ -682,9 +691,9 @@ impl Notes {
         let origin: NoteId = key
             .strip_prefix("window/")
             .and_then(|s| s.parse().ok())
-            .ok_or("找不到来源窗口")?;
+            .ok_or("找不到应用窗口")?;
         if !self.saved_sources.contains_key(&origin) && !self.by_origin.contains_key(&origin) {
-            return Err("找不到来源窗口".into());
+            return Err("找不到应用窗口".into());
         }
         let directory = self.folder.join("closing-sources");
         fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
@@ -755,8 +764,9 @@ impl Notes {
     fn replace_association(&mut self, note: Note, host: Option<HostId>) -> Result<(), String> {
         let id = note.id;
         if note.version != 0 {
-            write_json(&self.folder.join(format!("{id}.json")), &note)
-                .map_err(|error| format!("无法保存窗口关联：{error}"))?;
+            write_json(&self.folder.join(format!("{id}.json")), &note).map_err(|error| {
+                crate::i18n::t("无法保存便签与窗口：{error}").replace("{error}", &error.to_string())
+            })?;
         }
         if let Some(previous) = self.host(id) {
             let keys = self
@@ -844,6 +854,14 @@ impl Notes {
         self.records.get(&id).map(|entry| entry.card.clone())
     }
 
+    pub fn inbox_cards(&self) -> impl Iterator<Item = &Card> {
+        self.recent.iter().rev().filter_map(|(_, id)| {
+            let entry = &self.records[id];
+            (entry.note.version != 0 && entry.matches(Some(&Scope::Folder { id: None })))
+                .then_some(&entry.card)
+        })
+    }
+
     pub fn latest(&self, host: HostId) -> Option<NoteId> {
         self.on_host(host).next()
     }
@@ -870,10 +888,6 @@ impl Notes {
             .collect();
         ids.sort_unstable_by_key(|&(_, id)| id);
         ids
-    }
-
-    pub fn saved_for_host(&self, host: HostId) -> usize {
-        self.saved_on_host(host).take(9).count()
     }
 
     pub fn return_to_main(&mut self, host: HostId) -> bool {
@@ -1059,7 +1073,7 @@ impl Notes {
     }
 
     pub fn inbox_directory(&self) -> PathBuf {
-        self.folder.join("其他")
+        self.inbox.clone()
     }
 
     // The note snapshot is durable before publishing its Markdown. A hard link identifies
@@ -1600,7 +1614,7 @@ mod tests {
         let renamed = notes.card(first).unwrap().archive_path.unwrap();
         assert_eq!(renamed.file_name().unwrap(), "会议日程.md");
         assert_eq!(fs::read_to_string(second_path).unwrap(), "");
-        assert_eq!(notes.saved_for_host(42), 2);
+        assert_eq!(notes.saved_on_host(42).count(), 2);
         let reloaded = Notes::load(directory.clone()).unwrap();
         assert_eq!(reloaded.card(first).unwrap().archive_path.unwrap(), renamed);
         assert_eq!(reloaded.card(second).unwrap().version, 1);
@@ -1778,6 +1792,7 @@ mod tests {
     fn many_bindings_keep_a_direct_host_index_and_search_page() {
         let folder = PathBuf::new();
         let mut notes = Notes {
+            inbox: PathBuf::new(),
             restore_cache: None,
             folder,
             sources_file: PathBuf::new(),
@@ -1956,6 +1971,7 @@ mod tests {
     #[test]
     fn discarded_empty_draft_releases_its_host_entry() {
         let mut notes = Notes {
+            inbox: PathBuf::new(),
             restore_cache: None,
             folder: PathBuf::new(),
             sources_file: PathBuf::new(),

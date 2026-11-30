@@ -2,7 +2,12 @@ use crate::settings::filing::KeyAction;
 use serde_json::Value;
 use std::ffi::{CStr, CString, c_char, c_void};
 unsafe extern "C" {
-    fn jot_filing_credential(service: *const c_char, endpoint: *const c_char, action: i32) -> i32;
+    fn jot_filing_credential(
+        service: *const c_char,
+        endpoint: *const c_char,
+        action: i32,
+        labels: *const *const c_char,
+    ) -> i32;
     fn jot_read_endpoint_key(
         service: *const c_char,
         endpoint: *const c_char,
@@ -34,16 +39,35 @@ fn native_response(
 }
 
 pub fn credential(service: &str, url: &str, action: KeyAction) -> Result<bool, String> {
+    let labels = [
+        if service.ends_with(".images") {
+            "保存图片上传密钥"
+        } else {
+            "保存 AI API 密钥"
+        },
+        "此密钥将用于以下地址，并保存在 macOS 钥匙串中。",
+        "API 密钥",
+        "存入钥匙串",
+        "取消",
+    ]
+    .map(|text| CString::new(crate::i18n::t(text)).unwrap());
+    let pointers = labels.each_ref().map(|label| label.as_ptr());
     let service = CString::new(service).unwrap();
     let address = CString::new(url).unwrap();
-    let has_key =
-        match unsafe { jot_filing_credential(service.as_ptr(), address.as_ptr(), action as i32) } {
-            0 => false,
-            1 => true,
-            -2 => return Err("已取消配置密钥".into()),
-            -3 => return Err("密钥须由可打印的 ASCII 字符组成，不能包含空格和换行".into()),
-            _ => return Err("无法访问 macOS 钥匙串，请检查 Jotiva 的访问权限".into()),
-        };
+    let has_key = match unsafe {
+        jot_filing_credential(
+            service.as_ptr(),
+            address.as_ptr(),
+            action as i32,
+            pointers.as_ptr(),
+        )
+    } {
+        0 => false,
+        1 => true,
+        -2 => return Err("已取消配置密钥".into()),
+        -3 => return Err("密钥只能包含英文字符、数字和常见符号，不能有空格或换行".into()),
+        _ => return Err("无法访问 macOS 钥匙串，请检查 Jotiva 的访问权限".into()),
+    };
     Ok(has_key)
 }
 pub fn post(service: &str, url: &str, payload: &Value) -> (i64, Vec<u8>) {

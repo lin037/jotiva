@@ -66,9 +66,13 @@ pub fn remove(service: &str, url: &str) -> Result<(), String> {
     Ok(())
 }
 pub fn prompt(service: &str, url: &str) -> Result<(), String> {
-    let name = credential_name(service);
+    let name = if service.ends_with(".images") {
+        "Images"
+    } else {
+        "AI"
+    };
     let caption = wide(&format!("Jotiva · {name}"));
-    let message = wide(&format!("输入用于 {url} 的 API 密钥"));
+    let message = wide(&crate::i18n::t("输入用于 {url} 的 API 密钥").replace("{url}", url));
     let info = CREDUI_INFOW {
         cbSize: mem::size_of::<CREDUI_INFOW>() as u32,
         pszCaptionText: caption.as_ptr(),

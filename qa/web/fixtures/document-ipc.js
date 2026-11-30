@@ -72,6 +72,7 @@ window.__TAURI_INTERNALS__ = {
       case "list_notes": return {items:[],more:false};
       case "search_document_files": return [];
       case "search_notes": return {current:[],attached:[],documents:[],more:false};
+      case "take_workspace_requests": return [];
       case "take_dropped_tabs": return (window.droppedTabs ?? []).splice(0);
       case "read_tab_titles": return args.ids.map(id => ({id,title:window.tabNames?.[id] ?? "文档 "+id}));
       case "initial_note": return 1;

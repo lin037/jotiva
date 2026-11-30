@@ -397,12 +397,12 @@ def check_quick_resume(page):
     page.evaluate("""() => {
       window.originalInput = document.querySelector('.cm-content');
       window.originalTitlebar = document.querySelector('.quick-titlebar');
-      window.originalPin = document.querySelector('[data-pin]');
+      window.originalPin = document.querySelector('.quick-status-pill');
     }""")
     insert(page, "-quick", "end")
     show("summary", **folded)
     assert page.evaluate("""originalTitlebar === document.querySelector('.quick-folded-bar')
-      && originalPin === originalTitlebar.querySelector('[data-pin]')
+      && originalPin === originalTitlebar.querySelector('.quick-status-pill')
       && originalInput.isConnected && !originalInput.checkVisibility()"""), "folding should only hide the editor body"
     assert records[2]["markdown"] == "base text-quick"
     visible(peer, "base text-quick")
@@ -487,7 +487,7 @@ def check_quick_resume(page):
     page.wait_for_function("epoch => presentedFrames.at(-1)?.epoch === epoch", arg=epoch+1)
     assert page.evaluate("epoch => !presentedFrames.some(frame => frame.epoch === epoch)", epoch)
     epoch += 1
-    for mode, selector, destination in (("summary", ".quick-summary-title", 1), ("search", ".quick-query input", 2)):
+    for mode, selector, destination in (("summary", ".quick-summary-title", 1), ("search", ".spotlight input", 2)):
         if mode == "search":
             show("search", tiled=False, host=None)
         source = page.locator(selector)
@@ -547,7 +547,7 @@ def check_document_sync(context, url):
     saved(main, "other version")
     insert(document, "my version", "all")
     command(document, "save")
-    document.get_by_role("button", name="另存编辑并重载").click()
+    document.get_by_role("button", name="另存副本并重新加载").click()
     visible(document, "other version")
     assert records[3]["markdown"] == "my version"
     # Start a separate typing gesture after the released editor's 500 ms undo grouping interval.
@@ -582,12 +582,12 @@ def check_filing_triggers(page):
     saved(page, body)
     page.keyboard.press("Meta+s")
     command(page, "save")
-    action = page.get_by_role("button", name="用 Jev 归档", exact=True)
+    action = page.get_by_role("button", name="AI 智能归档", exact=True)
     expect(action).to_be_enabled()
     assert page.evaluate("filingRequests.length") == 0
     page.evaluate("window.filingReply = {kind:'setup'}")
     action.click()
-    expect(page.get_by_role("button", name="打开 Jev 归档设置")).to_be_visible()
+    expect(page.get_by_role("button", name="打开 AI 归档设置")).to_be_visible()
     page.evaluate("window.filingError = '模拟网络失败'")
     command(page, "file")
     status = page.locator(".workspace-stats [role=status]")
@@ -599,11 +599,11 @@ def check_filing_triggers(page):
     assert page.evaluate("filingDecisions") == []
     page.evaluate("window.filingReply = {kind:'suggestion',folder:'研发'}")
     action.click()
-    prompt = page.get_by_role("dialog", name="Jev 建议归入「研发」")
+    prompt = page.get_by_role("dialog", name="AI 建议归入「研发」")
     expect(prompt).to_be_visible()
     assert page.evaluate("filingDecisions") == []
     prompt.get_by_role("button", name="取消").click()
-    expect(status).to_have_text("便签保留在「其他」")
+    expect(status).to_have_text("便签已保留在「收件箱」")
     action.click()
     prompt.get_by_role("button", name="移到「研发」").click()
     expect(status).to_have_text("已归档至「研发」")

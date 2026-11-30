@@ -77,6 +77,13 @@
   }
   .workspace.sidebar-hidden, .workspace:has(.workspace-outline[hidden]) { --pane-count: 1; }
   .workspace.sidebar-hidden { grid-template-columns: minmax(0, 1fr) auto; }
+  .workspace:has(.reference-panel:not([hidden])) { grid-template-columns:var(--sidebar-size) minmax(0,1fr) auto auto; }
+  .workspace.sidebar-hidden:has(.reference-panel:not([hidden])) { grid-template-columns:minmax(0,1fr) auto auto; }
+  .reference-panel { position:relative; display:flex; flex-direction:column; gap:8px; min-height:0; width:min(var(--workspace-preferred-references,320px),40vw); padding:12px; border-inline-start:1px solid var(--jot-color-line); background:var(--jot-color-sidebar); }
+  .reference-panel > .workspace-divider { inset-inline-start:calc(var(--jot-pane-divider-hit) / -2); }
+  .reference-cards { overflow:auto; min-height:0; }
+  .reference-card { padding:10px; margin-block-end:8px; border:1px solid var(--jot-color-line); border-radius:8px; background:var(--jot-color-bg); }
+  .reference-card p { overflow:hidden; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; }
   .library-sidebar {
     position: relative;
     z-index: 0;

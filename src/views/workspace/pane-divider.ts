@@ -6,8 +6,9 @@ import { element, report } from "../../ui/dom";
 const minimumWidth = 144;
 const maximumWidth = 440;
 
-export function workspaceDividers(workspace: HTMLElement, sidebar: HTMLElement, outline: HTMLElement, remeasure: () => void) {
+export function workspaceDividers(workspace: HTMLElement, sidebar: HTMLElement, outline: HTMLElement, references: HTMLElement, remeasure: () => void) {
   const layout = { ...currentAppearance().workspace };
+  addDivider("references", references, localized("素材便签"));
   addDivider("sidebar", sidebar, localized("调整侧栏宽度"));
   addDivider("outline", outline, localized("调整大纲宽度"));
 
@@ -44,7 +45,7 @@ export function workspaceDividers(workspace: HTMLElement, sidebar: HTMLElement, 
       return Math.max(minimumWidth, Math.min(maximumWidth, Math.round(width)));
     }
 
-    paint(layout[side]);
+    paint(layout[side] ?? null);
     new ResizeObserver(() => {
       if (!pane.hidden) divider.setAttribute("aria-valuenow", String(pane.offsetWidth));
     }).observe(pane);
@@ -70,13 +71,13 @@ export function workspaceDividers(workspace: HTMLElement, sidebar: HTMLElement, 
       paint(bound(start + direction * (event.clientX - drag.start)));
       const width = pane.offsetWidth;
       finish();
-      if (width === start) paint(layout[side]);
+      if (width === start) paint(layout[side] ?? null);
       else save(bound(width));
     });
     divider.addEventListener("lostpointercapture", () => {
       if (!drag) return;
       finish();
-      paint(layout[side]);
+      paint(layout[side] ?? null);
       remeasure();
     });
 
@@ -102,7 +103,7 @@ export function workspaceDividers(workspace: HTMLElement, sidebar: HTMLElement, 
       const start = pane.offsetWidth;
       const step = event.key === "ArrowRight" ? 16 : -16;
       paint(bound(start + step * direction));
-      if (pane.offsetWidth === start) paint(layout[side]);
+      if (pane.offsetWidth === start) paint(layout[side] ?? null);
       else save(bound(pane.offsetWidth));
     });
   }

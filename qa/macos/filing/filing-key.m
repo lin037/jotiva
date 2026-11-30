@@ -55,9 +55,9 @@ int main(void) {
         const char *service = "test.jot.example";
         const char *original = "https://one.invalid/classify";
         const char *other = "https://two.invalid/classify";
-        assert(jot_filing_credential(service, original, 0) == 0);
+        assert(jot_filing_credential(service, original, 0, NULL) == 0);
         assert(jot_filing_key(service, original, "bad\r\nvalue") == -3);
-        assert(jot_filing_credential(service, original, 0) == 0);
+        assert(jot_filing_credential(service, original, 0, NULL) == 0);
         assert(jot_filing_key(service, original, "fixture-only") == 1);
         assert(jot_filing_key(service, original, NULL) == 1);
         assert(jot_filing_key("different.app", original, NULL) == 0);
@@ -72,11 +72,11 @@ int main(void) {
         assert(jot_filing_key(service, original, NULL) == 1);
         assert(jot_filing_key(service, other, NULL) == 1);
         locked = YES;
-        assert(jot_filing_credential(service, original, 0) == -1);
+        assert(jot_filing_credential(service, original, 0, NULL) == -1);
         locked = NO;
         assert(jot_filing_post(service, "http://two.invalid/classify", "{}", &reply) == -4 && !reply);
-        assert(jot_filing_credential(service, original, 2) == 0);
-        assert(jot_filing_credential(service, other, 0) == 1);
+        assert(jot_filing_credential(service, original, 2, NULL) == 0);
+        assert(jot_filing_credential(service, other, 0, NULL) == 1);
 
         // Earlier builds kept one endpoint-bound record under the account "Jev".
         NSMutableDictionary *legacy = [keyQuery(service, nil) mutableCopy];
@@ -84,7 +84,7 @@ int main(void) {
         legacy[(__bridge id)kSecValueData] = [NSJSONSerialization dataWithJSONObject:record options:0 error:NULL];
         items[identity(legacy)] = legacy;
         assert(jot_filing_key(service, original, NULL) == 1);
-        assert(jot_filing_credential(service, other, 2) == 0);
+        assert(jot_filing_credential(service, other, 2, NULL) == 0);
         assert(jot_filing_key(service, other, NULL) == 0);
         assert(jot_filing_key(service, original, NULL) == 1);
         assert(jot_filing_key(service, original, "new-fixture") == 1);
@@ -92,7 +92,7 @@ int main(void) {
         NSString *resolved = nil;
         assert(lookupKey(service, @(original), NO, &resolved) == errSecSuccess);
         assert([resolved isEqual:@"new-fixture"]);
-        assert(jot_filing_credential(service, original, 2) == 0);
+        assert(jot_filing_credential(service, original, 2, NULL) == 0);
         assert(jot_filing_key(service, original, NULL) == 0);
         assert(!items.count);
 

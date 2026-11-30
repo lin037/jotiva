@@ -20,6 +20,7 @@ unsafe extern "C" {
     fn jot_register_source(choice: u64) -> Target;
     fn jot_drag_started();
     fn jot_drag_ended();
+    fn jot_recent_choice(pid: i32, excluded: u64) -> *mut c_char;
     fn jot_focused_choice() -> i64;
     fn jot_source_at_drop() -> i64;
     fn jot_pointer_position() -> Point;
@@ -71,6 +72,16 @@ impl HostBackend for Native {
                 jot_drag_ended();
             }
         }
+    }
+
+    fn recent_choice(_: u64, target: Target, excluded: Option<u64>) -> Option<SourceChoice> {
+        let raw = unsafe { jot_recent_choice(target.pid, excluded.unwrap_or(0)) };
+        if raw.is_null() {
+            return None;
+        }
+        let choice = serde_json::from_slice(unsafe { CStr::from_ptr(raw) }.to_bytes()).ok();
+        unsafe { free(raw.cast()) };
+        choice
     }
 
     fn focused_choice() -> Result<Option<u64>, String> {

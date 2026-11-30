@@ -1,4 +1,4 @@
-import { t, bindLabel, language, localized } from "../i18n";
+import { t, bindLabel, language, localized, message } from "../i18n";
 import { primaryPressed } from "../desktop/platform";
 import type { MarkdownEditor, MarkdownEditorOptions } from "@jot-md/editor";
 import { normalizeInsertedText } from "@jot-md/editor/adapter";
@@ -85,7 +85,7 @@ export class NoteEditor {
   #removed = false;
   #unlisten?: UnlistenFn;
   #keys = new AbortController();
-  #fileButton = button(localized("用 Jev 归档"), () => this.file(), "workspace-move");
+  #fileButton = button(localized("AI 智能归档"), () => this.file(), "workspace-move");
   #filing?: AbortController;
   #openedFiling?: { version: number; ticket: number };
   #stopAppearance?: () => void;
@@ -256,7 +256,7 @@ export class NoteEditor {
         session.showRecovery(t("原文件当前不可用，显示上次保存的内容"));
       } else if (localStorage.getItem("jot:recovered-note") === String(id)) {
         localStorage.removeItem("jot:recovered-note");
-        bindLabel(status, "text", localized("原路径不可用，正在编辑「其他」中的副本"));
+        bindLabel(status, "text", localized("原文件位置暂时无法访问，正在编辑「收件箱」中的副本"));
       } else {
         bindLabel(status, "text", () => note.version ? t("已保存") : t("新便签"));
       }
@@ -402,13 +402,13 @@ export class NoteEditor {
 
   private showRecovery(message = t("保存失败")) {
     this.status.textContent = message;
-    const recover = button(localized("另存编辑并重载"), () => {
+    const recover = button(localized("另存副本并重新加载"), () => {
       recover.disabled = true;
       const task = this.#tail.catch(() => {}).then(() => this.keepEdits());
       this.#tail = task;
       return task.finally(() => { recover.disabled = false; });
     });
-    bindLabel(recover, "title", localized("把当前编辑保存在「其他」，然后重新读取文档"));
+    bindLabel(recover, "title", localized("把当前修改另存到「收件箱」，然后重新读取原文档"));
     this.status.append(recover);
   }
 
@@ -456,7 +456,7 @@ export class NoteEditor {
       this.editor.setValue(this.markdown);
       await this.editor.input.settled();
       window.clearTimeout(this.#timer);
-      bindLabel(this.status, "text", localized("编辑副本已保存在「其他」"));
+      bindLabel(this.status, "text", localized("修改副本已保存到「收件箱」"));
     } finally {
       this.editor.setReadOnly(false);
       this.editor.focus();
@@ -474,7 +474,7 @@ export class NoteEditor {
     const request = new AbortController();
     this.#filing = request;
     this.#fileButton.disabled = true;
-    bindLabel(this.status, "text", localized("正在查询归档目录…"));
+    bindLabel(this.status, "text", localized("AI 正在分析归档目录…"));
     let ticket: number | undefined;
     const cancel = () => {
       if (ticket !== undefined) void invoke("cancel_filing", { id: this.id, version, ticket }).catch(report);
@@ -489,30 +489,41 @@ export class NoteEditor {
       const reply = await invoke<Reply | null>("file_note", { id: this.id, version, manual: true, started });
       if (request.signal.aborted || !reply) return;
       if (reply.kind === "setup") {
-        this.status.replaceChildren(button(localized("打开 Jev 归档设置"), () => invoke("show_settings", { section: "filing" })));
+        this.status.replaceChildren(button(localized("打开 AI 归档设置"), () => invoke("show_settings", { section: "filing" })));
       } else if (reply.kind === "message") {
-        this.status.textContent = reply.message;
+        bindLabel(this.status, "text", () => message(reply.message));
       } else {
         ticket = reply.ticket;
-        bindLabel(this.status, "text", localized("等待确认归档目录"));
-        const confirmed = await fileDialog(t("Jev 建议归入「{folder}」", { folder: reply.folder }), t("移到「{folder}」", { folder: reply.folder }), { signal: request.signal });
+        bindLabel(this.status, "text", localized("请确认归档目录"));
+        const confirmed = await fileDialog(t("AI 建议归入「{folder}」", { folder: reply.folder }), t("移到「{folder}」", { folder: reply.folder }), { signal: request.signal });
         if (request.signal.aborted) return;
         if (confirmed === undefined) {
           cancel();
-          bindLabel(this.status, "text", localized("便签保留在「其他」"));
+          bindLabel(this.status, "text", localized("便签已保留在「收件箱」"));
           return;
         }
         const message = await invoke<string>("confirm_filing", { id: this.id, version, ticket });
         if (!request.signal.aborted) this.status.textContent = message;
       }
     } catch (error) {
-      if (!request.signal.aborted) this.status.textContent = String(error);
+      if (!request.signal.aborted) bindLabel(this.status, "text", () => message(error instanceof Error ? error.message : String(error)));
     } finally {
       if (this.#filing === request) {
         this.#filing = undefined;
         this.#fileButton.disabled = false;
       }
     }
+  }
+
+  insertReference(text:string, point?:{x:number;y:number}) {
+    if (!this.editor.canEdit || this.#removed || this.#closing) return;
+    const view = this.editor.input.view;
+    const drop = point && view.posAtCoords(point);
+    const {from,to} = view.state.selection.main;
+    const start = drop ?? from;
+    const insert = normalizeInsertedText(text);
+    view.dispatch({changes:{from:start,to:drop ?? to,insert},selection:{anchor:start + insert.length}, userEvent:"input.paste"});
+    this.focus();
   }
 
   cursor(): Cursor {

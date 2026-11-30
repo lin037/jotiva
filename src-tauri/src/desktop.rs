@@ -1,5 +1,4 @@
 use crate::platform::{HostBackend, Native};
-pub mod gather;
 pub mod layouts;
 mod note_windows;
 use std::{
@@ -10,12 +9,12 @@ use std::{
 
 use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalPosition, Manager, WebviewWindow};
 
 use crate::{
     events::{self, QuickView, View},
     host::{self, Target},
-    library::notes::{HostId, NoteId, Notes, Scope},
+    library::notes::{HostId, NoteId, Notes},
     settings::{
         Settings,
         shortcuts::{self, Action},
@@ -31,6 +30,7 @@ enum Mode {
     Summary(NoteId),
     Edit(NoteId),
     Search(bool),
+    Dock(bool),
 }
 
 #[derive(Clone, Copy)]
@@ -68,11 +68,13 @@ pub struct Desktop {
     mode: Mode,
     painted: Option<Mode>,
     before_search: Mode,
+    before_dock: Mode,
     search_from: Option<Target>,
     pending_locate: Option<PendingLocate>,
     target: Option<Target>,
     // The shared panel can stay pinned to a different host.
     active_host: Option<Target>,
+    recent_choice: Option<(u64, Target)>,
     standalone: Option<NoteId>,
     free_layout: Attachment,
     pinned: Option<NoteId>,
@@ -84,7 +86,6 @@ pub struct Desktop {
     docked: bool,
     dock_note: Option<NoteId>,
     attachments: HashMap<HostId, Attachment>,
-    gathered: gather::Gathered,
     note_windows: HashMap<NoteId, note_windows::NoteWindow>,
     // Layout to update on the next presentation after a native title-bar drag.
     dragged_layout: Option<LayoutOwner>,
@@ -95,6 +96,7 @@ pub struct Desktop {
     bookmark: Option<events::QuickBookmark>,
     main_note: Option<NoteId>,
     document_order: Vec<NoteId>,
+    workspace_requests: Vec<WorkspaceRequest>,
     editing: HashMap<String, NoteId>,
     closing_for_quit: Option<HashSet<String>>,
 }
@@ -114,10 +116,12 @@ impl Default for Desktop {
             mode: Mode::Hidden,
             painted: None,
             before_search: Mode::Hidden,
+            before_dock: Mode::Hidden,
             search_from: None,
             pending_locate: None,
             target: None,
             active_host: None,
+            recent_choice: None,
             standalone: None,
             free_layout: Attachment::default(),
             pinned: None,
@@ -128,7 +132,6 @@ impl Default for Desktop {
             docked: false,
             dock_note: None,
             attachments: HashMap::new(),
-            gathered: Default::default(),
             note_windows: HashMap::new(),
             dragged_layout: None,
             epoch: 0,
@@ -137,6 +140,7 @@ impl Default for Desktop {
             bookmark: None,
             main_note: None,
             document_order: Vec::new(),
+            workspace_requests: Vec::new(),
             editing: HashMap::new(),
             closing_for_quit: None,
         }
@@ -152,17 +156,14 @@ impl Desktop {
     }
 
     fn keeps_visible(&self) -> bool {
-        self.current_note()
-            .is_some_and(|id| self.gathered.contains_key(&id))
+        matches!(self.mode, Mode::Dock(_))
             || self.accessibility_panels.contains(&None)
             || self.standalone.is_some()
             || (self.pinned.is_some() && self.pinned == self.current_note())
     }
 
     fn floats_above(&self) -> bool {
-        self.current_note()
-            .is_some_and(|id| self.gathered.contains_key(&id))
-            || matches!(self.mode, Mode::Search(_))
+        matches!(self.mode, Mode::Search(_) | Mode::Dock(_))
             || self.target.is_some()
             || self.pinned.is_some()
     }
@@ -348,14 +349,6 @@ pub fn quick_view(app: &AppHandle, label: &str) -> QuickView {
             notes.card(id).map_or(View::Hidden, |note| View::Summary {
                 note,
                 pinned: desktop.pinned == Some(id),
-                docked: desktop.docked,
-                rail: desktop
-                    .target
-                    .filter(|_| desktop.docked)
-                    .map(|target| events::Rail {
-                        host: target.id,
-                        page: notes.list("", 0, Some(&Scope::Host { id: target.id })),
-                    }),
             })
         }
         Mode::Edit(id) => View::Edit {
@@ -366,8 +359,7 @@ pub fn quick_view(app: &AppHandle, label: &str) -> QuickView {
                 .filter(|bookmark| bookmark.id == id)
                 .map(|bookmark| bookmark.state.clone()),
             pinned: desktop.pinned == Some(id),
-            standalone: desktop.standalone == Some(id)
-                || desktop.target.is_none() && !desktop.gathered.contains_key(&id),
+            standalone: desktop.standalone == Some(id) || desktop.target.is_none(),
             source: app
                 .state::<RwLock<Notes>>()
                 .read()
@@ -375,6 +367,16 @@ pub fn quick_view(app: &AppHandle, label: &str) -> QuickView {
                 .card(id)
                 .filter(|card| card.attached)
                 .map(|card| card.source),
+        },
+        Mode::Dock(expanded) => View::Dock {
+            expanded,
+            hover: app
+                .state::<Mutex<Settings>>()
+                .lock()
+                .unwrap()
+                .preferences
+                .notes
+                .dock_hover_expand,
         },
         Mode::Search(tiled) => View::Search {
             tiled,
@@ -519,37 +521,23 @@ pub fn quick_presented(window: &WebviewWindow, epoch: u64) -> Result<(), String>
 fn present(app: &AppHandle, window: &WebviewWindow, focus: bool) -> Result<(), String> {
     let state = app.state::<Mutex<Desktop>>();
     let desktop = state.lock().unwrap();
-    let gathered = desktop
-        .current_note()
-        .and_then(|id| desktop.gathered.get(&id));
-    let (mode, target, docked) = (
-        desktop.mode,
-        desktop.target,
-        desktop.docked && gathered.is_none(),
-    );
+    let (mode, target, docked) = (desktop.mode, desktop.target, desktop.docked);
     let layout = if desktop.standalone.is_some() {
         Some(&desktop.free_layout)
     } else {
         target.and_then(|t| desktop.attachments.get(&t.id))
     };
-    let offset = gathered
-        .map(|p| p.position)
-        .or_else(|| layout.and_then(|v| v.position));
-    let dimensions = gathered
-        .map(|p| p.size)
-        .or_else(|| layout.map(|v| v.size))
-        .unwrap_or_default();
+    let offset = layout.and_then(|v| v.position);
+    let dimensions = layout.map(|v| v.size).unwrap_or_default();
     drop(desktop);
     let size = match mode {
-        Mode::Summary(_) if docked => {
-            let count = target.map_or(0, |target| {
-                app.state::<RwLock<Notes>>()
-                    .read()
-                    .unwrap()
-                    .saved_for_host(target.id)
-            });
-            QuickSize::Dock(count)
-        }
+        Mode::Dock(false) => QuickSize::DockHandle,
+        Mode::Dock(true) => QuickSize::DockDrawer(
+            active_notes(app.clone())
+                .into_iter()
+                .filter(|n| !n.note.attached || n.current)
+                .count(),
+        ),
         Mode::Summary(_) => QuickSize::Summary,
         Mode::Edit(_) => QuickSize::Edit,
         Mode::Search(false) => QuickSize::Search,
@@ -669,7 +657,6 @@ pub fn own_window_focused(app: &AppHandle, label: &str) {
 
 fn on_host_change(app: &AppHandle, closed: u64, space_changed: bool) -> Result<(), String> {
     if closed != 0 {
-        gather::restore(app)?;
         if !quitting(app) {
             report(layouts::save(app, Some(closed)));
         }
@@ -751,6 +738,14 @@ fn on_host_change(app: &AppHandle, closed: u64, space_changed: bool) -> Result<(
         }
     }
     let target = Native::focused(false);
+    if !target.own_app && !state.lock().unwrap().dragging_note {
+        let choice = if crate::platform::MACOS {
+            Some(0)
+        } else {
+            Native::focused_choice().ok().flatten()
+        };
+        state.lock().unwrap().recent_choice = choice.map(|choice| (choice, target));
+    }
     let mut moved_screen = false;
     if target.id != 0 {
         let mut desktop = state.lock().unwrap();
@@ -772,7 +767,6 @@ fn on_host_change(app: &AppHandle, closed: u64, space_changed: bool) -> Result<(
         }
     }
     if !target.own_app {
-        gather::restore(app)?;
         let dragging = state.lock().unwrap().dragging_note;
         if !dragging {
             note_windows::follow(
@@ -783,7 +777,21 @@ fn on_host_change(app: &AppHandle, closed: u64, space_changed: bool) -> Result<(
         }
     }
     {
-        let desktop = state.lock().unwrap();
+        let mut desktop = state.lock().unwrap();
+        if matches!(desktop.mode, Mode::Dock(_)) {
+            if !target.own_app {
+                let next = (target.id != 0).then_some(target);
+                let changed = desktop.target.map(|t| t.id) != next.map(|t| t.id);
+                desktop.target = next;
+                desktop.origin = target.pid;
+                if changed || moved_screen || space_changed {
+                    let mode = desktop.mode;
+                    drop(desktop);
+                    transition(app, mode, false, true)?;
+                }
+            }
+            return Ok(());
+        }
         let current_host_closed =
             closed != 0 && desktop.target.is_some_and(|target| target.id == closed);
         if !current_host_closed && (desktop.keeps_visible() || desktop.dragging_note) {
@@ -831,25 +839,184 @@ fn on_host_change(app: &AppHandle, closed: u64, space_changed: bool) -> Result<(
     transition(app, mode, false, moved_screen)
 }
 
+#[tauri::command]
+pub fn recent_attachment(app: AppHandle, id: NoteId) -> Option<host::SourceChoice> {
+    let (choice, target) = app
+        .state::<Mutex<Desktop>>()
+        .lock()
+        .unwrap()
+        .recent_choice?;
+    let excluded = app.state::<RwLock<Notes>>().read().unwrap().host(id);
+    Native::recent_choice(choice, target, excluded)
+}
+
+#[derive(Serialize)]
+pub struct ActiveNote {
+    note: crate::library::notes::Card,
+    current: bool,
+    pinned: bool,
+}
+
+#[derive(Serialize)]
+pub struct WorkspaceRequest {
+    action: String,
+    id: Option<NoteId>,
+}
+
+pub fn request_workspace(
+    app: &AppHandle,
+    action: String,
+    id: Option<NoteId>,
+) -> Result<(), String> {
+    open_main(app, None)?;
+    app.state::<Mutex<Desktop>>()
+        .lock()
+        .unwrap()
+        .workspace_requests
+        .push(WorkspaceRequest { action, id });
+    app.emit_to(windows::MAIN, "desktop:workspace-requests", ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_request(
+    app: AppHandle,
+    action: String,
+    id: Option<NoteId>,
+) -> Result<(), String> {
+    windows::on_main_thread(move || request_workspace(&app, action, id)).await
+}
+
+#[tauri::command]
+pub fn take_workspace_requests(window: WebviewWindow) -> Vec<WorkspaceRequest> {
+    if window.label() != windows::MAIN {
+        return Vec::new();
+    }
+    std::mem::take(
+        &mut window
+            .state::<Mutex<Desktop>>()
+            .lock()
+            .unwrap()
+            .workspace_requests,
+    )
+}
+
+#[tauri::command]
+pub fn overview_notes(app: AppHandle) -> Vec<ActiveNote> {
+    let mut items = active_notes(app.clone());
+    let mut seen: HashSet<_> = items.iter().map(|item| item.note.id).collect();
+    let state = app.state::<RwLock<Notes>>();
+    let notes = state.read().unwrap();
+    items.extend(
+        notes
+            .inbox_cards()
+            .filter(|note| seen.insert(note.id))
+            .map(|note| ActiveNote {
+                note: note.clone(),
+                current: false,
+                pinned: false,
+            }),
+    );
+    items
+}
+
+#[tauri::command]
+pub async fn overview_pin(app: AppHandle, id: NoteId, pinned: bool) -> Result<(), String> {
+    windows::on_main_thread(move || {
+        let owner = app.state::<RwLock<Notes>>().read().unwrap().host(id);
+        note_windows::open(&app, id, owner, None)?;
+        let window = app
+            .get_webview_window(&windows::note_label(id))
+            .ok_or("便签已关闭")?;
+        set_pinned(&window, id, pinned)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn active_notes(app: AppHandle) -> Vec<ActiveNote> {
+    let state = app.state::<Mutex<Desktop>>();
+    let desktop = state.lock().unwrap();
+    let library = app.state::<RwLock<Notes>>();
+    let library = library.read().unwrap();
+    let mut ids: Vec<_> = library
+        .attached_notes()
+        .into_iter()
+        .map(|(_, id)| id)
+        .collect();
+    ids.extend(desktop.note_windows.keys().copied());
+    ids.extend(desktop.standalone);
+    ids.sort_unstable_by(|a, b| b.cmp(a));
+    ids.dedup();
+    ids.into_iter()
+        .filter_map(|id| {
+            Some(ActiveNote {
+                note: library.card(id)?,
+                current: library.host(id).is_some_and(|host| {
+                    desktop
+                        .active_host
+                        .or(desktop.target)
+                        .is_some_and(|t| t.id == host)
+                }),
+                pinned: desktop.pinned == Some(id)
+                    || desktop.note_windows.get(&id).is_some_and(|w| w.pinned),
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn dock_drawer(window: WebviewWindow, expanded: bool, epoch: u64) -> Result<(), String> {
+    windows::on_main_thread(move || {
+        let app = window.app_handle();
+        let state = app.state::<Mutex<Desktop>>();
+        let desktop = state.lock().unwrap();
+        if window.label() != windows::QUICK
+            || desktop.epoch != epoch
+            || !matches!(desktop.mode, Mode::Dock(_))
+            || !expanded && desktop.dock_note.is_some()
+        {
+            return Ok(());
+        }
+        drop(desktop);
+        transition(app, Mode::Dock(expanded), false, false)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn new_global_note(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn(async move {
+        let destination = NewQuick {
+            host: None,
+            parent: None,
+            source: "Jotiva".into(),
+            pinned: false,
+        };
+        report(create_at(app, windows::QUICK.into(), destination).await);
+    });
+    Ok(())
+}
+
 pub fn perform(app: &AppHandle, action: Action) -> Result<(), String> {
     if quitting(app) {
         return Ok(());
     }
     match action {
-        Action::Quick => start_quick(app),
-        Action::Standalone => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                let destination = NewQuick {
-                    host: None,
-                    parent: None,
-                    source: "Jotiva".into(),
-                    pinned: true,
-                };
-                report(create_at(app, windows::QUICK.into(), destination).await);
-            });
-            Ok(())
+        Action::Standalone => start_quick(app),
+        Action::Quick
+            if app
+                .state::<Mutex<Settings>>()
+                .lock()
+                .unwrap()
+                .preferences
+                .notes
+                .capture
+                == crate::settings::Capture::AttachCurrent =>
+        {
+            start_quick(app)
         }
+        Action::Quick => new_global_note(app.clone()),
         Action::FocusNote => {
             let target = Native::focused(false);
             let state = app.state::<Mutex<Desktop>>();
@@ -873,22 +1040,28 @@ pub fn perform(app: &AppHandle, action: Action) -> Result<(), String> {
         Action::Dock => {
             let state = app.state::<Mutex<Desktop>>();
             let mut desktop = state.lock().unwrap();
-            if desktop.standalone.is_some() || desktop.target.is_none() {
-                return Ok(());
-            }
+            let mode = if desktop.docked {
+                desktop.docked = false;
+                match desktop.before_dock {
+                    Mode::Summary(id) | Mode::Edit(id)
+                        if desktop.standalone != Some(id) && desktop.pinned != Some(id) =>
+                    {
+                        desktop.target.map_or(Mode::Hidden, |t| {
+                            desktop.restored_mode(desktop.summary(app), t.id)
+                        })
+                    }
+                    other => other,
+                }
+            } else {
+                desktop.before_dock = desktop.mode;
+                desktop.docked = true;
+                Mode::Dock(false)
+            };
             desktop.dock_note = None;
-            desktop.docked = !desktop.docked;
             let active = desktop.active_host;
             drop(desktop);
             note_windows::follow(app, active, true)?;
-            let desktop = state.lock().unwrap();
-            let mode = desktop
-                .target
-                .map(|t| desktop.restored_mode(desktop.summary(app), t.id));
-            drop(desktop);
-            if let Some(mode) = mode {
-                transition(app, mode, false, true)?;
-            }
+            transition(app, mode, false, true)?;
             Ok(())
         }
     }
@@ -928,6 +1101,14 @@ pub fn show_find(app: &AppHandle, tiled: bool) -> Result<(), String> {
     }
     drop(desktop);
     transition(app, Mode::Search(tiled), true, false)
+}
+
+pub fn refresh_dock(app: &AppHandle) -> Result<(), String> {
+    let mode = app.state::<Mutex<Desktop>>().lock().unwrap().mode;
+    if matches!(mode, Mode::Dock(_)) {
+        transition(app, mode, false, true)?;
+    }
+    Ok(())
 }
 
 pub fn appearance_changed(app: &AppHandle) -> Result<(), String> {
@@ -1034,7 +1215,7 @@ async fn create_at(app: AppHandle, label: String, destination: NewQuick) -> Resu
         let mut notes = state.write().unwrap();
         let source = if let Some(parent) = parent {
             if host.is_some() && notes.host(parent) != host {
-                return Err("原便签的挂载窗口已改变，请重新新建".into());
+                return Err("原便签的贴靠窗口已改变，请重新新建".into());
             }
             if host.is_some() {
                 notes.card(parent).ok_or("原便签已关闭")?.source
@@ -1053,17 +1234,22 @@ async fn create_at(app: AppHandle, label: String, destination: NewQuick) -> Resu
         note_saved(&handle, id);
         let _ = handle.emit("desktop:files-changed", ());
         let _ = handle.emit(events::NOTES_CHANGED, ());
-        if pinned {
+        if parent.is_none() && host.is_none() {
             let state = handle.state::<Mutex<Desktop>>();
             let mut desktop = state.lock().unwrap();
             if desktop.closing_for_quit.is_some() {
                 return Ok(());
             }
             let mut window = note_windows::NoteWindow::new(None, host::pointer(), true);
-            window.pinned = true;
+            window.pinned = pinned;
             desktop.note_windows.insert(id, window);
+            if desktop.docked {
+                desktop.dock_note = Some(id);
+            }
             drop(desktop);
-            return note_windows::update(&handle, id, true, true);
+            note_windows::update(&handle, id, true, true)?;
+            let _ = handle.emit(events::NOTES_CHANGED, ());
+            return Ok(());
         }
         let (current, has_parent) = {
             let state = handle.state::<Mutex<Desktop>>();
@@ -1199,6 +1385,19 @@ pub fn close_quick(window: &WebviewWindow, epoch: u64) -> Result<(), String> {
     let (target, origin) = (desktop.target, desktop.origin);
     let independent = desktop.standalone.is_some();
     drop(desktop);
+    if !quitting
+        && note.is_some()
+        && app
+            .state::<Mutex<Settings>>()
+            .lock()
+            .unwrap()
+            .preferences
+            .notes
+            .close
+            == crate::settings::Close::Collapse
+    {
+        return dismiss(app);
+    }
     if let Some(id) = note
         && !quitting
         && !independent
@@ -1263,14 +1462,6 @@ pub extern "C" fn quick_resized(id: NoteId, x: f64, y: f64, width: f64, height: 
     let app = APP.get().expect("native observers started");
     let state = app.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
-    if desktop.gathered.contains_key(&id)
-        || id == 0
-            && desktop
-                .current_note()
-                .is_some_and(|id| desktop.gathered.contains_key(&id))
-    {
-        return;
-    }
     if id != 0 {
         let from_dock = desktop.dock_note == Some(id);
         if let Some(note) = desktop.note_windows.get_mut(&id)
@@ -1397,13 +1588,10 @@ pub fn locate_from(window: &WebviewWindow, id: NoteId) -> Result<(), String> {
     } else if window.label() == windows::QUICK {
         let state = window.state::<Mutex<Desktop>>();
         let desktop = state.lock().unwrap();
-        if desktop.docked && matches!(desktop.mode, Mode::Summary(_)) {
-            let target = desktop.target.ok_or("宿主窗口已关闭")?;
-            if window.state::<RwLock<Notes>>().read().unwrap().host(id) != Some(target.id) {
-                return Err("便签已不在当前窗口".into());
-            }
+        if matches!(desktop.mode, Mode::Dock(_)) {
             drop(desktop);
-            return note_windows::toggle_from_dock(window.app_handle(), id, target);
+            let owner = window.state::<RwLock<Notes>>().read().unwrap().host(id);
+            return note_windows::select_docked(window.app_handle(), id, owner);
         }
         if desktop.mode == Mode::Summary(id) && !desktop.docked {
             drop(desktop);
@@ -1449,7 +1637,7 @@ pub fn locate(app: &AppHandle, id: NoteId) -> Result<(), String> {
         drop(desktop);
         let Some(target) = Native::raise(owner) else {
             let target = Native::editor_target_after_denied_raise(owner)
-                .ok_or("无法激活挂载窗口，请重试")?;
+                .ok_or("无法激活贴靠窗口，请重试")?;
             {
                 let mut desktop = state.lock().unwrap();
                 desktop.pending_locate = None;
@@ -1478,7 +1666,7 @@ pub fn locate(app: &AppHandle, id: NoteId) -> Result<(), String> {
 pub fn attach_on_activation(window: &WebviewWindow, id: NoteId) -> Result<(), String> {
     let app = window.app_handle();
     if !Native::permission(false) {
-        return Err("辅助功能权限已关闭，请重新开始挂载。".into());
+        return Err("辅助功能权限已关闭，请重新开始贴靠。".into());
     }
     if !app
         .state::<RwLock<Notes>>()
@@ -1553,6 +1741,12 @@ fn association_removed(app: &AppHandle, ids: &[NoteId]) -> Result<(), String> {
     if matches!(desktop.before_search, Mode::Edit(id) | Mode::Summary(id) if ids.contains(&id)) {
         desktop.before_search = Mode::Hidden;
     }
+    if matches!(desktop.before_dock, Mode::Edit(id) | Mode::Summary(id) if ids.contains(&id)) {
+        desktop.before_dock = Mode::Hidden;
+    }
+    if desktop.standalone.is_some_and(|id| ids.contains(&id)) {
+        desktop.standalone = None;
+    }
     let affected = matches!(desktop.mode, Mode::Edit(id) | Mode::Summary(id) if ids.contains(&id));
     let next = desktop.summary(app);
     drop(desktop);
@@ -1603,7 +1797,7 @@ pub fn attachment_context(window: &WebviewWindow, id: NoteId) -> Result<Option<b
     {
         return Ok(Some(note.expanded || desktop.dock_note == Some(id)));
     }
-    Err("请从当前文档修改窗口关联".into())
+    Err("请从当前文档修改便签与窗口".into())
 }
 
 pub fn attach_note(
@@ -1729,7 +1923,7 @@ fn resolve_target(
             Ok(Some((host, String::new())))
         }
         (None, None) => Ok(None),
-        (Some(_), Some(_)) => Err("一次只能选择一个来源窗口".into()),
+        (Some(_), Some(_)) => Err("一次只能选择一个应用窗口".into()),
     }
 }
 
@@ -1767,8 +1961,8 @@ pub fn create_from_text(
         remember_host(app, host);
         let state = app.state::<Mutex<Desktop>>();
         let desktop = state.lock().unwrap();
-        if desktop.docked && desktop.target.is_some_and(|t| t.id == host) {
-            let mode = desktop.summary(app);
+        if matches!(desktop.mode, Mode::Dock(_)) {
+            let mode = desktop.mode;
             drop(desktop);
             report(transition(app, mode, false, true));
         }
@@ -1843,11 +2037,16 @@ pub fn detach(app: &AppHandle, id: NoteId) -> Result<(), String> {
 
 pub fn detach_note(app: &AppHandle, id: NoteId) -> Result<(), String> {
     detach(app, id)?;
+    float_note(app, id, true)
+}
+
+pub fn remove_reference(app: &AppHandle, id: NoteId) -> Result<(), String> {
+    detach(app, id)?;
     association_removed(app, &[id])
 }
 
 pub fn recall_note(app: &AppHandle, id: NoteId) -> Result<(), String> {
-    detach_note(app, id)?;
+    remove_reference(app, id)?;
     open_main(app, Some(id))
 }
 
@@ -1975,7 +2174,6 @@ pub fn request_quit(app: &AppHandle) -> Result<(), String> {
     if quitting(app) {
         return Ok(());
     }
-    gather::restore(app)?;
     layouts::save(app, None)?;
     let windows = app.webview_windows();
     let state = app.state::<Mutex<Desktop>>();

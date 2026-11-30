@@ -33,7 +33,7 @@ def verify_quick_appearance(browser, url):
         return locator.evaluate("(node, prop) => getComputedStyle(node).getPropertyValue(prop)", prop)
 
     title = quick.locator(".quick-note .quick-title")
-    attach = quick.get_by_role("button", name="拖动挂载或点选窗口")
+    attach = quick.locator(".quick-status-pill")
     for size in (13, 18):
         for page in (main, quick):
             page.evaluate("testScale", size)
@@ -46,8 +46,9 @@ def verify_quick_appearance(browser, url):
     attach.hover()
     tip = quick.get_by_role("tooltip")
     expect(tip).to_be_visible()
-    compare("挂载提示", tip.inner_text(), "挂载到窗口")
+    compare("贴靠提示", tip.inner_text(), "已贴靠到「会议」（点击切换或取消贴靠）")
     tip_surface = css(tip, "background-color")
+    quick.evaluate("window.pickStatus='选择其他软件窗口…'")
     attach.click()
     quick.wait_for_function("window.pickerNote === 1")
     expect(quick.get_by_role("dialog")).to_have_count(0)
@@ -94,12 +95,12 @@ def verify_folded_actions(browser, url):
       const originalInvoke = __TAURI_INTERNALS__.invoke;
       let view = {epoch:1, kind:'edit', id:1, pinned:true, source:'会议'};
       __TAURI_INTERNALS__.invoke = async (cmd, args) => {
-        if (cmd === 'context_menu') { window.focusOptions=args.labels; return null; }
+        if (cmd === 'context_menu') { window.focusOptions=args.labels; return window.pickStatus ? args.labels.findIndex(v=>v?.includes(window.pickStatus)) : null; }
         if (cmd === 'quick_view') return view;
         if (cmd === 'dismiss_quick' || cmd === 'locate') {
           view = cmd === 'dismiss_quick'
             ? {epoch:view.epoch+1, kind:'summary', pinned:true, docked:false, rail:null,
-               note:{...card, title:'会议.md', attached:true}}
+               note:{...card, title:'会议.md', attached:true,source:'会议'}}
             : {epoch:view.epoch+1, kind:'edit', id:args.id, pinned:true, source:'会议'};
           if (cmd === 'locate') window.located = args.id;
           testEvent('desktop:quick-view', view);
@@ -110,9 +111,9 @@ def verify_folded_actions(browser, url):
     """)
     page.goto(url + "?view=quick")
     expect(page.locator(".cm-content")).to_be_visible()
-    controls = page.locator(".quick-note .quick-titlebar .icon-button:visible")
+    controls = page.locator(".quick-note .quick-titlebar > button:not(.quick-title):visible")
     assert controls.evaluate_all("nodes => nodes.map(node => node.getAttribute('aria-label'))") == [
-        "折叠便签", "拖动挂载或点选窗口", "置顶便签", "便签操作",
+        "已贴靠到「会议」（点击切换或取消贴靠）", "折叠便签", "便签操作",
     ]
     page.evaluate("""() => {
       window.metricProbes = 0;
@@ -125,48 +126,47 @@ def verify_folded_actions(browser, url):
     }""")
     assert page.evaluate("window.metricProbes") == 0, "tab preference remeasured editor typography"
     before = controls.evaluate_all("buttons => { window.titleButtons = buttons; return buttons.map(b => b.getBoundingClientRect().toJSON()) }")
-    controls.first.click()
+    controls.nth(1).click()
     folded = page.locator(".quick-folded")
     expect(folded).to_be_visible()
     page.set_viewport_size({"width":384, "height":76})
     labels = controls.evaluate_all("buttons => buttons.map(b => b.getAttribute('aria-label'))")
-    assert labels == ["展开便签", "拖动挂载或点选窗口", "置顶便签", "便签操作"], labels
+    assert labels == ["已贴靠到「会议」（点击切换或取消贴靠）", "展开便签", "便签操作"], labels
     assert controls.evaluate_all("buttons => buttons.every((b, i) => b === titleButtons[i])")
     assert controls.evaluate_all("buttons => buttons.map(b => b.getBoundingClientRect().toJSON())") == before
     title = folded.locator(".quick-summary-title")
     title.click()
     expect(title).to_be_focused()
     expect(folded.get_by_role("textbox")).to_have_count(0)
-    pin = folded.get_by_role("button", name="置顶便签")
-    expect(pin).to_have_attribute("aria-pressed", "true")
+    pin = folded.locator(".quick-status-pill")
+    expect(pin).to_contain_text("•")
+    page.evaluate("window.pickStatus='切换应用时保持显示'")
     pin.click()
-    expect(pin).to_have_attribute("aria-pressed", "false")
+    expect(pin).not_to_contain_text("•")
     assert page.evaluate("window.savedPin") == {"id": 1, "pinned": False}
     page.get_by_role("button", name="便签操作").click()
     assert page.evaluate("window.focusOptions?.includes('在主窗口编辑')"), "folded More did not open a native menu"
-    page.get_by_role("button", name="拖动挂载或点选窗口").click()
+    page.evaluate("window.pickStatus='选择其他软件窗口…'")
+    pin.click()
     page.wait_for_function("window.pickerNote === 1")
     expect(folded).to_be_visible()
     expect(page.locator(".cm-content")).to_be_hidden()
     assert page.evaluate("window.located === undefined")
-    controls.first.press("Enter")
+    folded.locator(".quick-summary-preview").click()
     expect(page.locator(".cm-content")).to_be_visible()
     assert controls.evaluate_all("buttons => buttons.every((b, i) => b === titleButtons[i])")
     page.evaluate("window.located = null")
-    page.evaluate("""testEvent('desktop:quick-view', {epoch:20, kind:'summary', docked:true,
-      pinned:false, rail:{host:4, more:false, items:[{id:1,title:'A'},{id:2,title:'B'}]},
-      note:{id:1,title:'A',excerpt:'',attached:true}})""")
-    page.get_by_role("button", name="还原便签布局").click()
+    page.evaluate("""testEvent('desktop:quick-view',{epoch:20,kind:'dock',expanded:false,hover:true})""")
+    page.locator(".dock-handle").hover()
+    page.wait_for_function("window.drawerRequest?.expanded === true")
+    page.evaluate("""testEvent('desktop:quick-view',{epoch:21,kind:'dock',expanded:true,hover:true})""")
+    drawer = page.locator(".dock-drawer")
+    expect(drawer.get_by_role("heading", name="当前应用的便签")).to_be_visible()
+    expect(drawer.get_by_role("heading", name="全局便签")).to_be_visible()
+    drawer.get_by_placeholder("搜索便签…").fill("不存在")
+    expect(drawer.locator(".note-rail-row")).to_have_count(0)
+    drawer.get_by_role("button", name="展开全部便签").click()
     assert page.evaluate("window.lastShortcut") == "dock"
-    assert page.evaluate("window.located") is None
-    for count in (1, 2):
-        page.evaluate("""count => testEvent('desktop:quick-view', {epoch:20+count,kind:'summary',docked:true,
-          pinned:false,rail:{host:4,more:false,items:[{id:1,title:'A'},{id:2,title:'B'}].slice(0,count)},
-          note:{id:1,title:'A',excerpt:'',attached:true}})""", count)
-        rows = page.locator(".note-rail-row")
-        expect(rows).to_have_count(count)
-        rows.last.press("Enter")
-        assert page.evaluate("window.located") == count
     for platform in ("macos", "windows", "linux"):
         sample = context.new_page()
         sample.add_init_script(UI_IPC + f"\nwindow.__jotPlatform.os = '{platform}';")

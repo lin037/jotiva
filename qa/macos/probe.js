@@ -194,7 +194,7 @@ async function verifyConflictCopy() {
   const [root] = await run("workspace_roots");
   await waitFor(async () => (await run("workspace_children", { path: root })).some(child => child.name === "changed.md"));
   document.execCommand("insertText", false, "keep-this-local-edit ");
-  const recover = await waitFor(() => [...document.querySelectorAll('button')].find(node => node.textContent === "另存编辑并重载"));
+  const recover = await waitFor(() => [...document.querySelectorAll('button')].find(node => node.textContent === "另存副本并重新加载"));
   recover.click();
   await waitFor(() => focusedEditor()?.textContent.includes("preserve-this-disk-version"), "conflict restored disk version");
   const copies = await run("list_notes", { query: "keep-this-local-edit", offset: 0, scope: {kind: "folder", id: null} });
@@ -210,7 +210,7 @@ async function verifyMissingFileRecovery() {
   const [root] = await run("workspace_roots");
   await waitFor(async () => !(await run("workspace_children", { path: root })).some(child => child.name === "removed.md"));
   document.execCommand("insertText", false, "local-before-disconnect ");
-  const recover = await waitFor(() => [...document.querySelectorAll("button")].find(node => node.textContent === "另存编辑并重载"));
+  const recover = await waitFor(() => [...document.querySelectorAll("button")].find(node => node.textContent === "另存副本并重新加载"));
   recover.click();
   recover.click();
   await waitFor(() => focusedEditor() && document.querySelector(".workspace-footer")?.textContent.includes("原路径不可用"));
@@ -273,7 +273,7 @@ function drag(source, target, text) {
 }
 
 async function verifyDrops(id, targetTitle) {
-  const add = await waitFor(() => document.querySelector('button[aria-label="添加来源窗口"]'));
+  const add = await waitFor(() => document.querySelector('button[aria-label="添加要贴靠的应用"]'));
   add.click();
   const dialog = await waitFor(() => document.querySelector('#window-picker-heading')?.closest('dialog[open]'));
   const search = dialog.querySelector('[role="combobox"]');
@@ -294,7 +294,7 @@ async function verifyDrops(id, targetTitle) {
   await waitFor(() => focusedEditor()?.textContent.includes("preserve-this-disk-version"));
   document.querySelector('button[aria-controls="document-windows"]').click();
   (await waitFor(() => [...document.querySelectorAll('#document-windows:popover-open button')]
-    .find(button => button.textContent === "作为独立便签打开"))).click();
+    .find(button => button.textContent === "以全局浮窗打开"))).click();
   await waitFor(async () => (await run("list_notes", { query: "#probe:disk-recalled", offset: 0 })).items.length);
   await waitFor(async () => !(await run("read_card", { id: file.id })).attached);
   if ((await run("read_note", { id: file.id })).file !== row.dataset.file) throw Error("Recall changed the path of the original file");
@@ -357,7 +357,7 @@ async function verifyReattach(id) {
   await run("attach_note", { id: remote, choice: otherApp.choice });
   await run("clear_source_choices");
   document.querySelector('button[aria-controls="document-windows"]').click();
-  const button = await waitFor(() => document.querySelector('#document-windows:popover-open button[aria-label="更换宿主窗口"]'));
+  const button = await waitFor(() => document.querySelector('#document-windows:popover-open button[aria-label="更换贴靠的应用"]'));
   button.click();
   await waitFor(async () => (await run("read_note", { id })).source.endsWith("Fixture " + target), "attachment picker submitted");
   const attached = await run("read_note", { id });
@@ -438,7 +438,7 @@ async function verifyStorage() {
     await run("show_main", {id:missing});
     await waitFor(() => focusedEditor()?.textContent.includes("offline snapshot"));
     const recover = await waitFor(() => [...document.querySelectorAll("button")]
-      .find(button => button.textContent === "另存编辑并重载"));
+      .find(button => button.textContent === "另存副本并重新加载"));
     recover.click();
     const restored = await waitFor(async () => (await run("list_notes", {
       query:"offline snapshot", offset:0, scope:{kind:"folder", id:null}
@@ -671,7 +671,7 @@ if (label === "quick") {
       const note = await run("read_note", { id: state.id });
       if (note.file?.endsWith("/meeting.md")) {
         document.querySelector('button[aria-label="便签操作"]').click();
-        const recall = await waitFor(() => document.querySelector('button[aria-label="解除挂载并收回"]'));
+        const recall = await waitFor(() => document.querySelector('button[aria-label="取消贴靠并收起"]'));
         recall.click();
         await record("disk-recalled", { id: note.id, source: note.source });
         return;
@@ -703,12 +703,11 @@ if (label === "quick") {
           return;
         }
         if (!(await run("list_notes", { query: "#probe:layout-ready", offset: 0 })).items.length) {
-          const pin = document.querySelector('button[aria-label="置顶便签"]');
-          pin.click();
-          await waitFor(async () => (await run("quick_view")).pinned && pin.getAttribute("aria-pressed") === "true");
-          pin.click();
-          await waitFor(async () => !(await run("quick_view")).pinned && pin.getAttribute("aria-pressed") === "false");
-          const handle = document.querySelector('button[draggable=true][aria-label="拖动挂载或点选窗口"]');
+          const handle = document.querySelector(".quick-status-pill[draggable=true]");
+          for (const pinned of [true, false]) {
+            await run("pin_quick", {id:state.id, pinned});
+            await waitFor(async () => (await run("quick_view")).pinned === pinned && handle.dataset.pinned === String(pinned));
+          }
           const rect = handle.getBoundingClientRect();
           const pos = await run("plugin:window|inner_position", { label });
           const scale = await run("plugin:window|scale_factor", { label });
@@ -830,13 +829,13 @@ if (label === "quick") {
     });
 
     press(focusedEditor(), "k", "KeyK", true);
-    const remoteQuery = await waitFor(() => document.querySelector(".quick-query input"));
+    const remoteQuery = await waitFor(() => document.querySelector(".spotlight input"));
     remoteQuery.value = "other-host-search-target";
     remoteQuery.dispatchEvent(new Event("input", { bubbles:true }));
     const remote = await waitFor(() => {
-      const row = document.querySelector('[role="group"][aria-label="其他窗口便签"] [aria-selected="true"]');
+      const row = document.querySelector('[role="group"][aria-label="其他应用的便签"] [aria-selected="true"]');
       return row?.textContent.includes(remoteQuery.value) && row;
-    }, "the other application's note is selected in 其他窗口便签");
+    }, "the other application's note is selected in 其他应用的便签");
     const remoteId = Number(remote.dataset.note);
     const remoteCard = await run("read_card", { id: remoteId });
     if (remoteId === state.id || remoteCard.source === original.source ||
@@ -850,14 +849,14 @@ if (label === "quick") {
       .catch(async error => { throw Error(error + ": wanted " + remoteId + ", view " + JSON.stringify(await run("quick_view"))); });
     await record("cross-host-opened", { id: remoteId });
     // Physical Cmd+K, sent after checking WindowServer, starts the return journey.
-    const back = await waitFor(() => document.querySelector(".quick-query input"));
+    const back = await waitFor(() => document.querySelector(".spotlight input"));
     back.value = "after-reopen-marker";
     back.dispatchEvent(new Event("input", { bubbles:true }));
     press(back, "Enter", "Enter");
     await waitFor(async () => (await run("quick_view")).id === state.id && document.hasFocus() &&
       focusedEditor()?.textContent.includes("after-reopen-marker"), "returned to original host through search");
     press(focusedEditor(), "k", "KeyK", true);
-    await waitFor(() => document.activeElement?.matches(".quick-query input"));
+    await waitFor(() => document.activeElement?.matches(".spotlight input"));
     await record("close-search", { id: state.id });
     await waitFor(async () => (await run("quick_view")).id === state.id && document.hasFocus() &&
       focusedEditor()?.textContent.includes("after-reopen-marker"), "closing search restored the original editor");
@@ -927,7 +926,7 @@ if (label.startsWith("quick-")) {
     }
     document.execCommand("insertText", false, "second note on the same window");
     press(input, "k", "KeyK", true);
-    const search = await waitFor(() => document.querySelector(".quick-query input"));
+    const search = await waitFor(() => document.querySelector(".spotlight input"));
     search.value = "after-reopen-marker";
     search.dispatchEvent(new Event("input", {bubbles:true}));
     press(search, "Enter", "Enter");

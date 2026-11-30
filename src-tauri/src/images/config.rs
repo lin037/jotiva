@@ -145,14 +145,14 @@ impl Config {
                     .iter()
                     .any(|r| r.mode == Destination::Fixed && r.directory.as_os_str().is_empty())
             {
-                return Err("请为固定目录选择图片保存位置".into());
+                return Err("请先选择用于统一存放图片的文件夹".into());
             }
         } else if self.directory != previous.directory {
             self.directory = existing_directory(&self.directory)?;
         }
         if self.endpoint.is_empty() {
             if uses(Destination::Http) {
-                return Err("请为 HTTP 上传填写服务地址".into());
+                return Err("请先填写图床上传接口地址".into());
             }
         } else {
             self.endpoint = http_endpoint(&self.endpoint)?.into();
@@ -166,7 +166,7 @@ impl Config {
                 return Err("上传字段名仅支持字母、数字、下划线、点和连字符".into());
             }
             if !self.response_pointer.is_empty() && !self.response_pointer.starts_with('/') {
-                return Err("请填写 JSON Pointer，例如 /data/url".into());
+                return Err("请填写返回 JSON 中图片链接的路径，例如 /data/url".into());
             }
         }
         Ok(())

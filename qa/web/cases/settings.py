@@ -39,7 +39,7 @@ def verify_language(browser, url):
     workspace.locator('[aria-controls="workspace-terminal"]').hover()
     expect(workspace.locator(".jot-tooltip:popover-open")).to_have_text("Terminal")
     settings.get_by_role("button", name="Images", exact=True).click()
-    expect(settings.get_by_role("group", name="Default storage method").get_by_role("radio", name="Beside the document")).to_be_checked()
+    expect(settings.get_by_role("group", name="Default storage method").get_by_role("radio", name="Next to document")).to_be_checked()
     expect(settings.get_by_role("heading", name="Folder-specific rules")).to_be_visible()
     settings.get_by_role("button", name="Shortcuts", exact=True).click()
     expect(settings.get_by_label("Search actions or shortcuts")).to_be_visible()
@@ -104,7 +104,7 @@ def verify_shortcut_settings(browser, url):
     settings.get_by_role("button", name="快捷键", exact=True).click()
     find = settings.get_by_role("searchbox", name="搜索操作或快捷键")
     record = settings.locator("#key-local-sidebar")
-    save = settings.get_by_role("button", name="保存快捷键", exact=True)
+    expect(settings.get_by_role("button", name="保存快捷键", exact=True)).to_have_count(0)
     find.fill("侧栏")
     expect(record).to_be_visible()
     expect(settings.locator("#key-local-openFile")).to_be_hidden()
@@ -114,13 +114,17 @@ def verify_shortcut_settings(browser, url):
     record.click()
     # AppKit recorded a menu equivalent before it could reach the WebView.
     settings.evaluate("testEvent('desktop:shortcut-recorded', 'Super+Shift+KeyY')")
-    expect(record).to_have_text("⇧⌘Y")
+    conflict = settings.get_by_role("button", name="替换原快捷键")
+    expect(conflict).to_be_visible()
+    expect(settings.get_by_text("该快捷键已被「显示或隐藏素材便签栏」使用")).to_be_visible()
     settings.evaluate("window.rejectKey=true")
-    save.click()
+    conflict.click()
     expect(settings.locator(".shortcut-actions [role=status]")).to_contain_text("该组合已被其他应用登记")
     expect(side).to_have_attribute("aria-keyshortcuts", "Shift+Meta+L")
     settings.evaluate("window.rejectKey=false")
-    save.click()
+    record.click()
+    settings.evaluate("testEvent('desktop:shortcut-recorded', 'Super+Shift+KeyY')")
+    conflict.click()
     expect(side).to_have_attribute("aria-keyshortcuts", "Shift+Meta+Y")
     find.fill("全局")
     find.fill("")
@@ -128,19 +132,16 @@ def verify_shortcut_settings(browser, url):
     quick.click()
     settings.keyboard.press("Control+Shift+u")
     expect(quick).to_have_text("⌃⇧U")
-    save.click()
     settings.reload()
     settings.get_by_role("button", name="快捷键", exact=True).click()
     expect(record).to_have_text("⇧⌘Y")
     expect(quick).to_have_text("⌃⇧U")
     settings.get_by_role("button", name="清除“显示或隐藏侧栏”的快捷键").click()
-    save.click()
     expect(side).not_to_have_attribute("aria-keyshortcuts", "Shift+Meta+Y")
     workspace.reload()
     expect(side).to_be_visible()
     assert not side.get_attribute("aria-keyshortcuts")
     settings.get_by_role("button", name="恢复默认", exact=True).click()
-    save.click()
     expect(side).to_have_attribute("aria-keyshortcuts", "Shift+Meta+L")
     expect(quick).to_have_text("⌃⇧空格")
     context.close()
@@ -157,6 +158,7 @@ def verify_filing_settings(browser, url):
       let state = {enabled:false, endpoint:'', addressKind:'base', model:'jev-latest'};
       window.__TAURI_INTERNALS__.invoke = async (command, args) => {
         if (command === 'read_filing') return {...state};
+        if (command === 'test_filing_connection') { window.probeFields=args; if (window.probeFailure) throw '连接失败：API 密钥无效（401）'; return; }
         if (command === 'save_filing') {
           if (Object.keys(args).sort().join() !== 'addressKind,enabled,endpoint,model') throw Error('unexpected save fields');
           window.filingSaves.push(args);
@@ -182,7 +184,7 @@ def verify_filing_settings(browser, url):
       };
     """)
     page.goto(url + "?view=settings")
-    page.get_by_role("button", name="文档归档", exact=True).click()
+    page.get_by_role("button", name="AI 智能归档", exact=True).click()
     mode = page.locator("#filing-address-kind")
     address = page.locator("#filing-endpoint")
     model = page.locator("#filing-model")
@@ -196,7 +198,7 @@ def verify_filing_settings(browser, url):
     expect(mode).to_have_value("base")
     expect(model).to_have_value("jev-latest")
     expect(configure).to_be_disabled()
-    expect(key_status).to_contain_text("填写服务地址")
+    expect(key_status).to_contain_text("填写接口地址")
     expect(page.locator('input[type=password]')).to_have_count(0)
 
     base = "https://gateway.example.invalid/team"
@@ -256,5 +258,21 @@ def verify_filing_settings(browser, url):
     page.evaluate("window.finishCheck()")
     expect(key_status).to_have_text("此服务尚未配置密钥。")
     expect(page.locator('input[type=password]')).to_have_count(0)
+    form.get_by_role("button", name="测试连接").click()
+    expect(form.get_by_role("status")).to_have_text("连接成功，服务可用")
+    assert page.evaluate("window.probeFields.endpoint") == custom
+    page.evaluate("window.probeFailure=true")
+    form.get_by_role("button", name="测试连接").click()
+    expect(form.get_by_role("status")).to_have_text("连接失败：API 密钥无效（401）")
+    page.get_by_role("button",name="编辑选项",exact=True).click()
+    confirm = page.get_by_role("dialog",name="有未保存的更改")
+    expect(confirm.get_by_role("button",name="留在当前页")).to_be_focused()
+    confirm.get_by_role("button",name="留在当前页").click()
+    expect(address).to_have_value(custom)
+    page.get_by_role("button",name="编辑选项",exact=True).click()
+    confirm.get_by_role("button",name="放弃更改并切换").click()
+    page.get_by_role("button",name="AI 智能归档",exact=True).click()
+    expect(address).to_have_value(base)
+    assert page.evaluate("filingSaves") == [settings]
     page.close()
     print("Filing settings passed: independent settings and native key actions, per-address presence, cancellation and stale checks.")

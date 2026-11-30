@@ -54,6 +54,7 @@ fn old_or_unusable_preferences_never_enable_a_service() {
 #[test]
 fn base_addresses_keep_the_gateway_prefix_and_full_endpoints_remain_exact() {
     for (address, suffix) in [
+        ("https://api.openai.com/v1", "/v1/chat/completions"),
         ("https://gateway.invalid", "/v1/systemone"),
         ("https://gateway.invalid/", "/v1/systemone"),
         (
@@ -101,6 +102,18 @@ fn choice_contract_contains_only_note_and_descriptions() {
     let body = request(&"测".repeat(7000), &folders, DEFAULT_MODEL).unwrap();
     assert_eq!(body["state"].as_str().unwrap().chars().count(), 6000);
     assert_eq!(body["model"], "jev-latest");
+    assert_eq!(
+        wire_payload("https://gateway.invalid/v1/systemone", &body),
+        body
+    );
+    let chat = wire_payload("https://gateway.invalid/v1/chat/completions", &body);
+    assert_eq!(chat["messages"][1]["content"], body["state"]);
+    assert!(chat.get("questions").is_none());
+    let reply = json!({"choices":[{"message":{"content":"folder_7"}}]});
+    assert_eq!(
+        destination(reply.to_string().as_bytes(), &folders).unwrap(),
+        Some(7)
+    );
     let item = &body["questions"]["destination"];
     assert_eq!(item["type"], "choice");
     assert_eq!(item["criteria"]["folder_7"], "研发：项目设计与代码评审");

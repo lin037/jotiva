@@ -79,6 +79,8 @@ impl Default for Editing {
 pub struct WorkspaceLayout {
     pub sidebar: Option<u16>,
     pub outline: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub references: Option<u16>,
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -234,7 +236,7 @@ impl Appearance {
     }
 
     pub fn save_workspace(&mut self, workspace: WorkspaceLayout) -> Result<(), String> {
-        if [workspace.sidebar, workspace.outline]
+        if [workspace.sidebar, workspace.outline, workspace.references]
             .into_iter()
             .flatten()
             .any(|width| !(144..=440).contains(&width))
@@ -291,6 +293,34 @@ impl Appearance {
                 Ok((None, view))
             }
         }
+    }
+
+    pub fn delete_theme(&mut self, file: &str) -> Result<Option<AppearanceView>, String> {
+        let directory = self.theme_directory();
+        if !themes::files(&directory)
+            .map_err(|e| e.to_string())?
+            .iter()
+            .any(|name| name == file)
+        {
+            return Err("找不到已安装的主题".into());
+        }
+        let active = self.saved.preferences.theme_file.as_deref() == Some(file);
+        let previous = self.saved.preferences.clone();
+        let view = if active {
+            let mut defaults = previous.clone();
+            defaults.theme_file = None;
+            defaults.theme_preset = ThemePreset::Default;
+            Some(self.save(defaults)?)
+        } else {
+            None
+        };
+        if let Err(error) = fs::remove_file(directory.join(file)) {
+            if active {
+                self.save(previous)?;
+            }
+            return Err(error.to_string());
+        }
+        Ok(view)
     }
 
     pub fn rename_theme(
@@ -478,6 +508,33 @@ mod tests {
     }
 
     #[test]
+    fn deleting_the_selected_theme_restores_the_default_after_restart() {
+        let directory = theme_test_directory();
+        let config = directory.join("appearance.json");
+        let mut appearance = Appearance::load(config.clone()).unwrap();
+        appearance
+            .install_theme(
+                Stylesheet {
+                    name: "Paper.css".into(),
+                    css: "main { color: green; }".into(),
+                },
+                None,
+                None,
+            )
+            .unwrap();
+        let mut preferences = appearance.saved.preferences.clone();
+        preferences.theme_file = Some("Paper.css".into());
+        appearance.save(preferences).unwrap();
+        assert!(appearance.delete_theme("../appearance.json").is_err());
+        assert!(appearance.delete_theme("Paper.css").unwrap().is_some());
+        assert!(!appearance.theme_directory().join("Paper.css").exists());
+        let saved = Appearance::load(config).unwrap().saved.preferences;
+        assert!(saved.theme_file.is_none());
+        assert!(matches!(saved.theme_preset, ThemePreset::Default));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn renaming_a_theme_moves_the_file_and_preserves_its_selection() {
         let data = theme_test_directory();
         let config = data.join("appearance.json");
@@ -559,6 +616,7 @@ mod tests {
             .save_workspace(WorkspaceLayout {
                 sidebar: Some(253),
                 outline: Some(202),
+                references: None,
             })
             .unwrap();
         preferences.editing.ruled_paper = true;

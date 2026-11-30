@@ -11,3 +11,20 @@
   .note-row > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note-pagination { display: flex; justify-content: space-between; gap: var(--jot-space-2); }
 }
+
+@layer jot-ui {
+  .spotlight { padding:12px; height:100%; }
+  .spotlight-dialog { width:min(540px,90vw); height:min(460px,80vh); padding:0; }
+  .center-filters,.center-footer,.settings-filters,.card-tools { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .center-filters button,.settings-filters button { border-radius:20px; }
+  .center-filters [aria-pressed=true],.settings-filters [aria-pressed=true] { background:var(--jot-color-active); }
+  .center-footer { flex:none; justify-content:space-between; color:var(--jot-color-muted); font-size:var(--jot-type-small); border-top:1px solid var(--jot-color-line); padding:8px; }
+  .command-mode .center-filters,.command-mode .note-browser { display:none; }
+  .command-results { overflow:auto; flex:1; }
+  .command-results [aria-selected=true] { background:var(--jot-color-active); }
+  .overview-panel { display:flex; flex-direction:column; height:100%; padding:14px; }
+  .overview-card { position:relative; }
+  .card-tools { opacity:0; }
+  :is(.reference-card,.overview-card):is(:hover,:focus-within) .card-tools { opacity:1; }
+  .overview-card .card-tools { position:absolute; bottom:4px; right:4px; background:var(--jot-color-bg); }
+}

@@ -142,7 +142,7 @@ def exercise(work, application, data, quick_key, smoke):
         assert new_file.read_text() == "目录 A📌" and archived.read_text() == "归档 B📎"
         assert Path(created["existing"]).samefile(imported_note) and imported_note.read_text() == "已有的资料保持在原路径"
         inbox, migrated = Path(created["inbox"]), Path(created["migrated"])
-        assert inbox.parent.samefile(notes / "其他") and migrated.parent.samefile(inbox.parent)
+        assert inbox.parent.samefile(notes / "收件箱") and migrated.parent.samefile(inbox.parent)
         assert inbox.read_text() == "草稿 C📃" and migrated.read_text() == previous_text
         destination = wait("receive-files")
         dragged = [work / name for name in ("外部拖入 A.md", "外部拖入 B.markdown")]

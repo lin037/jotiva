@@ -98,7 +98,7 @@ async function checkDock() {
     const detail = JSON.parse((await run("read_note", {id:marker.id})).markdown.split("\n")[1]);
     const firstWindow = "quick-" + first, secondWindow = "quick-" + detail.second;
     await wait(async () => await visible(firstWindow) && await visible(secondWindow) &&
-      (await run("quick_view")).docked !== true, "restored group");
+      (await run("quick_view")).kind !== "dock", "restored group");
     if (JSON.stringify(await snapshot(firstWindow)) !== JSON.stringify(detail.folded)) throw Error("layout lost on restore");
     if ((await snapshot(secondWindow)).size.height !== detail.folded.size.height) throw Error("second note retained preview height");
     await record("dock-restored", detail);
@@ -126,8 +126,8 @@ async function checkDock() {
     const marker = await wait(async () => (await run("list_notes", {query:"#probe:dock-restored", offset:0})).items[0], "dock restored");
     const detail = JSON.parse((await run("read_note", {id:marker.id})).markdown.split("\n")[1]);
     if (label === "quick-" + detail.id) {
-      const attach = await wait(() => document.querySelector('.quick-folded button[aria-label="拖动挂载或点选窗口"]'), "folded on first host");
-      attach.click();
+      await wait(() => document.querySelector(".quick-folded .quick-status-pill"), "folded on first host");
+      await run("show_attachment_picker", {id:detail.id});
     }
     return;
   }
@@ -155,7 +155,7 @@ async function checkDock() {
   const folded = await snapshot(label);
   if (document.querySelector(".quick-summary-excerpt").textContent !== "dock-first") throw Error("single line preview missing");
   for (const attempt of [1, 2]) {
-    control("拖动挂载或点选窗口").click();
+    await run("show_attachment_picker", {id});
     const picker = "attach-" + id + "-quick";
     await wait(() => visible(picker), "picker opened " + attempt);
     const frame = await snapshot(picker);
@@ -168,22 +168,24 @@ async function checkDock() {
       JSON.stringify(actual) !== JSON.stringify(folded)) throw Error("picker changed folded window: "+JSON.stringify({actual,folded}));
   }
   const rail = () => document.querySelector(".note-rail");
-  const restore = () => control("还原便签布局").click();
+  const restore = () => control("展开全部便签").click();
   await run("shortcut", {action:"dock"});
-  await wait(() => rail()?.children.length === 1, "one-note rail");
-  rail().firstChild.click();
+  const handle = await wait(() => document.querySelector(".dock-handle"), "edge handle");
+  handle.click();
+  await wait(() => rail()?.querySelectorAll("[data-note]").length === 1, "one-note drawer");
+  rail().querySelector("[data-note]").click();
   const firstWindow = "quick-" + id;
   await wait(() => visible(firstWindow), "single note opened");
   if (!rail() || !await visible(label)) throw Error("single selection removed rail");
   const firstFrame = await snapshot(firstWindow), railFrame = await snapshot(label);
   if (firstFrame.at.x < railFrame.at.x + railFrame.size.width && firstFrame.at.x + firstFrame.size.width > railFrame.at.x &&
       firstFrame.at.y < railFrame.at.y + railFrame.size.height && firstFrame.at.y + firstFrame.size.height > railFrame.at.y) throw Error("editor obscures rail");
-  rail().firstChild.click();
+  rail().querySelector("[data-note]").click();
   await wait(async () => !await visible(firstWindow), "second click retracts the single note", 4000);
-  if (!await visible(label) || rail()?.children.length !== 1) throw Error("retracting the note removed its dock row");
+  if (!await visible(label) || rail()?.querySelectorAll("[data-note]").length !== 1) throw Error("retracting the note removed its dock row");
   const otherHost = (await run("source_choices")).find(row => row.title === "Fixture A");
   const second = await run("create_from_text", {text:"dock-second", choice:otherHost.choice});
-  await wait(() => rail()?.children.length === 2, "two-note rail");
+  await wait(() => rail()?.querySelectorAll("[data-note]").length === 2, "two-note rail");
   rail().querySelector('[data-note="' + id + '"]').click();
   await wait(() => visible(firstWindow), "first open from two");
   rail().querySelector('[data-note="' + second + '"]').click();
@@ -192,34 +194,13 @@ async function checkDock() {
   if (!await visible(label)) throw Error("second selection removed rail");
   rail().querySelector('[data-note="' + second + '"]').click();
   await wait(async () => !await visible(secondWindow) && !await visible(firstWindow), "second click retracts only the selected note", 4000);
-  if (!await visible(label) || rail()?.children.length !== 2) throw Error("retracting the note restored the group");
+  if (!await visible(label) || rail()?.querySelectorAll("[data-note]").length !== 2) throw Error("retracting the note restored the group");
   await record("restore-dock", {id, second, folded, rail:railFrame, selected:firstFrame});
   restore();
 }
 
 async function checkGather() {
-  if (label !== "main") {
-    if (label === "quick") {
-      await wait(() => document.querySelector("#app").dataset.mode === "summary" &&
-        document.querySelector(".quick-summary-excerpt")?.checkVisibility() &&
-        !editor()?.checkVisibility(), "shared note visibly folded");
-      await record("folded-before-gather", {});
-    }
-    await wait(async () => (await run("list_notes", {query:"#probe:gather-open-key", offset:0})).items.length, "gather shortcut requested");
-    const text = await wait(() => {
-      const content = editor();
-      if (!content || !content.checkVisibility() || document.querySelector("#app").dataset.mode !== "edit") return;
-      for (const line of content.querySelectorAll(".cm-line")) {
-        if (!line.textContent.startsWith("Decision from Fixture ")) continue;
-        const range = document.createRange();
-        range.selectNodeContents(line);
-        const rect = range.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0 && line.contains(document.elementFromPoint(rect.left + 2, rect.top + rect.height / 2))) return line.textContent;
-      }
-    }, "readable body paragraph in gathered editor");
-    await record("readable-" + text, {});
-    return;
-  }
+  if (label !== "main") return;
   await record("main-ready", {});
   const notes = [];
   for (const title of ["Fixture A", "Fixture B"]) {
@@ -227,66 +208,24 @@ async function checkGather() {
     const id = await run("create_from_text", {text:"## Gather " + title + "\n\nDecision from " + title, choice:host.choice});
     notes.push({id, title});
   }
-  const primary = notes[1];
-  const visible = async label => (await run("plugin:window|get_all_windows")).includes(label) && await run("plugin:window|is_visible", {label});
-  await run("locate", {id:primary.id});
-  await wait(async () => (await run("quick_view")).id === primary.id && await visible("quick"), "existing shared editor");
-  await run("dismiss_quick");
-  await wait(async () => (await run("list_notes", {query:"#probe:folded-before-gather", offset:0})).items.length, "folded body hidden before gathering");
   const id = await run("new_note");
   await run("show_main", {id});
   const input = await wait(editor, "main editor");
   input.focus();
-  const monitor = await run("plugin:window|current_monitor", {label:"main"});
-  await run("plugin:window|set_size", {value:{Logical:{width:640, height:600}}});
-  await run("plugin:window|set_position", {value:{Physical:{
-    x:monitor.workArea.position.x + 16, y:monitor.workArea.position.y + 16
-  }}});
-  await wait(() => document.hasFocus() && input.contains(document.activeElement), "main has focus");
   await record("gather-open-key", {});
-  const labelFor = note => note === primary ? "quick" : "quick-" + note.id;
-  for (const note of notes) {
-    await wait(() => visible(labelFor(note)), "regular native note " + note.title);
-    await wait(async () => (await run("list_notes", {query:"#probe:readable-Decision from " + note.title, offset:0})).items.length, "body visible: " + note.title);
-  }
-  const boxes = await Promise.all(["main", ...notes.map(labelFor)].map(async label => ({
-    ...await run("plugin:window|outer_position", {label}), ...await run("plugin:window|outer_size", {label})
-  })));
-  const [mainBox, firstBox, secondBox] = boxes;
-  const rightRoom = monitor.workArea.position.x + monitor.workArea.size.width - mainBox.x - mainBox.width;
-  const roomForBoth = rightRoom >= Math.max(firstBox.width, secondBox.width) + 16 * monitor.scaleFactor &&
-      monitor.workArea.size.height >= firstBox.height + secondBox.height + 24 * monitor.scaleFactor;
-  if (roomForBoth) {
-    for (let i = 0; i < boxes.length; i++) for (const b of boxes.slice(i + 1)) {
-      const a = boxes[i];
-      if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height)
-        throw Error("Readable windows overlap: " + JSON.stringify(boxes));
-    }
-  }
-  if ((await run("quick_view")).id !== primary.id) throw Error("Shared editor was replaced");
-  const pos = label => run("plugin:window|outer_position", {label});
-  const main = await pos("main");
-  const previous = await pos("quick");
-  await run("plugin:window|set_position", {value:{Physical:{x:main.x+120, y:main.y+60}}});
-  await wait(async () => JSON.stringify(await pos("quick")) !== JSON.stringify(previous), "note followed main window");
-  if (!document.hasFocus() || !input.contains(document.activeElement)) throw Error("Gather stole focus");
-  if (!document.execCommand("insertText", false, "still editing")) throw Error("Typing failed");
-  await wait(async () => (await run("read_note", {id})).markdown.includes("still editing"), "main edit persisted");
+  const pane = await wait(() => document.querySelector(".reference-panel:not([hidden])"), "reference panel opened by shortcut");
+  const cards = await wait(() => {
+    const rows = [...pane.querySelectorAll(".reference-card")];
+    return notes.every(note => rows.some(row => Number(row.dataset.note) === note.id)) && rows;
+  }, "both attached notes present");
+  cards.find(row => Number(row.dataset.note) === notes[0].id).querySelector(".card-tools button").click();
+  await wait(async () => (await run("read_note", {id})).markdown.includes("Decision from Fixture A"), "reference inserted and saved");
   await record("gather-close-key", {});
+  await wait(() => pane.hidden, "reference panel closed by shortcut");
   for (const note of notes) {
-    await wait(async () => !await visible(labelFor(note)), "note returned to host");
-    const card = await run("read_card", {id:note.id});
-    if (!card.attached || !card.source.includes(note.title)) throw Error("Lost host " + note.title);
+    if (!(await run("read_card", {id:note.id})).attached) throw Error("Lost attachment " + note.title);
   }
-  await wait(async () => !(await run("plugin:window|get_all_windows")).includes(labelFor(notes[0])), "temporary WebView released after saving");
-  for (const note of notes) {
-    await record("return-" + note.title, {});
-    await wait(async () => {
-      const view = await run("quick_view");
-      return (note === primary ? view.kind === "summary" && view.note.id === note.id : view.id === note.id || view.note?.id === note.id) && await visible("quick");
-    }, "note shown at its original host " + note.title);
-  }
-  await record("gather-verified", {readableBodies:notes.length, checkedNativeOverlap:roomForBoth});
+  await record("gather-verified", {attached:notes.length});
 }
 
 async function check() {
@@ -353,7 +292,7 @@ async function check() {
     if (note.markdown !== "") throw Error("New document must start empty");
     await type("second-note", id);
     if (keepMain) {
-      await wait(() => document.querySelector(".quick-query input"), "driver opened note search");
+      await wait(() => document.querySelector(".spotlight input"), "driver opened note search");
       await run("dismiss_quick");
       await wait(() => editor() && document.querySelector("#app").dataset.mode === "edit", "returned to second note");
       document.querySelector('button[aria-label="便签操作"]').click();

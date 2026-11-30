@@ -155,3 +155,9 @@
   .settings-heading-samples .settings-field-controls { flex-wrap: nowrap; }
   .settings-heading-samples .settings-field input { width: 4.4rem; font-variant-numeric: tabular-nums; }
 }
+
+@layer jot-ui {
+  .settings-autosave { position:sticky; top:0; z-index:1; height:0; overflow:visible; pointer-events:none; text-align:end; margin:0; font-size:var(--jot-type-small); }
+  .settings-page summary { cursor:pointer; }
+  .permission-enabled { color:var(--jot-color-success, #29784c); }
+}

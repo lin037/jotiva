@@ -27,7 +27,7 @@ export function folderEditor(onSaved: (folder: Folder) => void) {
   const classify = element("input");
   classify.type = "checkbox";
   const option = element("label", "sheet-check");
-  option.append(classify, element("span", undefined, localized("参与 Jev 分类")));
+  option.append(classify, element("span", undefined, localized("允许 AI 自动归入此目录")));
   const notice = element("p", "form-message");
   notice.setAttribute("role", "status");
   const save = element("button", "primary", localized("保存文件夹"));
@@ -129,7 +129,7 @@ export function moveDocument(
     id = note;
     current = location;
     [choices, inbox] = await Promise.all([folders.list(), folders.inbox()]);
-    const other = element("option", undefined, localized("其他"));
+    const other = element("option", undefined, localized("收件箱"));
     other.value = "";
     select.replaceChildren(other, ...choices.map(folder => {
       const option = element("option", undefined, folder.name);

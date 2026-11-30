@@ -200,9 +200,16 @@ fn is_directory_link(_: &fs::DirEntry) -> bool {
 }
 
 #[tauri::command]
-pub async fn search_document_files(app: AppHandle, query: String) -> Result<Vec<PathBuf>, String> {
+pub async fn search_document_files(
+    app: AppHandle,
+    query: String,
+    workspace_only: Option<bool>,
+) -> Result<Vec<PathBuf>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let roots = workspace_roots(app.clone());
+        if workspace_only == Some(true) {
+            return document_paths(roots, Vec::new(), &query);
+        }
         let mut archives: Vec<_> = app
             .state::<Mutex<folders::Folders>>()
             .lock()

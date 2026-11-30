@@ -33,7 +33,11 @@ export async function manageFolderImages(path: string, origin: HTMLElement, draf
   const save = element("button", "primary", localized("应用"));
   save.type = "submit";
   actions.append(back, cancel, reload, save);
-  form.append(title, imageFolderLabel(path), context, body, error, actions);
+  const inbox = folders.inbox();
+  let inboxPath: string | undefined;
+  const folderName = (value: string) => value === inboxPath ? t("收件箱") : imageFolderName(value);
+  const folderLabel = imageFolderLabel(path, () => folderName(path));
+  form.append(title, folderLabel, context, body, error, actions);
   if (draft) actions.before(saveHint);
   dialog.append(form);
   document.body.append(dialog);
@@ -115,7 +119,7 @@ export async function manageFolderImages(path: string, origin: HTMLElement, draf
         element("p", "image-help muted", localized("套用后可调整参数和保存。之后两条规则各自独立。")));
       for (const rule of sources) {
         const pick = button("", () => configure({ ...rule, path }, ruleSources, true), "image-folder-choice");
-        pick.append(imageFolderLabel(rule.path), element("small", "image-help muted", imageModeName[rule.mode]));
+        pick.append(imageFolderLabel(rule.path, () => folderName(rule.path)), element("small", "image-help muted", imageModeName[rule.mode]));
         useRule.append(pick);
       }
       choices.append(useRule);
@@ -140,7 +144,7 @@ export async function manageFolderImages(path: string, origin: HTMLElement, draf
     uploadPanel.open = !config.endpoint;
     uploadPanel.append(
       disclosureSummary(localized("上传服务设置")),
-      element("p", "image-help muted", localized("此上传服务也用于其他选择 HTTP 上传的文档。")),
+      element("p", "image-help muted", localized("此上传服务也用于其他选择 上传到图床 / 服务器的文档。")),
       uploadFields.node,
     );
     upload = rule ? uploadFields.read : undefined;
@@ -163,7 +167,7 @@ export async function manageFolderImages(path: string, origin: HTMLElement, draf
       fields.append(fixed);
     } else if (!rule) {
       fields.append(element("p", "image-help muted", () => inherited
-        ? t("将使用上级目录 {name} 的规则。", { name: imageFolderName(inherited.path) })
+        ? t("将使用上级目录 {name} 的规则。", { name: folderName(inherited.path) })
         : t("将使用全局默认方式。")));
     }
 
@@ -183,7 +187,9 @@ export async function manageFolderImages(path: string, origin: HTMLElement, draf
     stale = false;
     show([element("p", "image-help muted", localized("正在读取图片设置…"))]);
     try {
-      const value = draft ? draft.read(path) : await imageSettings.read(path);
+      const [value, directory] = await Promise.all([draft ? draft.read(path) : imageSettings.read(path), inbox]);
+      inboxPath = directory;
+      bindLabel(folderLabel.firstElementChild!, "text", () => folderName(path));
       if (!dialog.open) return;
       if (!value.folder) throw new Error(t("无法读取文件夹的图片设置。"));
       snapshot = value;
@@ -193,7 +199,7 @@ export async function manageFolderImages(path: string, origin: HTMLElement, draf
         const mode = imageModeName[rule?.mode ?? value.config.defaultMode]();
         if (!rule) return t("当前方式：{mode}（全局默认）", { mode });
         if (rule.path === path) return t("当前方式：{mode}（此文件夹的规则）", { mode });
-        return t("当前方式：{mode}（继承自 {name}）", { mode, name: imageFolderName(rule.path) });
+        return t("当前方式：{mode}（继承自 {name}）", { mode, name: folderName(rule.path) });
       });
       if (draft) customize(value.config.rules.length ? ruleSources : undefined);
       else modes();

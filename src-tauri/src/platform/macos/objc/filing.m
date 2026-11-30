@@ -100,7 +100,7 @@ static int jot_filing_key(const char *service, const char *endpoint, const char 
 }
 
 // Only presence, cancellation or success crosses the settings IPC boundary.
-int jot_filing_credential(const char *service, const char *endpoint, int action) {
+int jot_filing_credential(const char *service, const char *endpoint, int action, const char *const *labels) {
     @autoreleasepool {
         if (action == 0) return jot_filing_key(service, endpoint, NULL);
         if (action == 2) return jot_filing_key(service, endpoint, "");
@@ -108,14 +108,14 @@ int jot_filing_credential(const char *service, const char *endpoint, int action)
         __block NSString *secret = nil;
         void (^prompt)(void) = ^{
             NSAlert *alert = [NSAlert new];
-            alert.messageText = [credentialName(service) isEqualToString:@"Images"] ? @"保存图片上传密钥" : @"保存 Jev API 密钥";
-            alert.informativeText = [NSString stringWithFormat:@"此密钥将用于以下地址，并保存在 macOS 钥匙串中。\n\n%@", [NSString stringWithUTF8String:endpoint]];
+            alert.messageText = [NSString stringWithUTF8String:labels[0]];
+            alert.informativeText = [NSString stringWithFormat:@"%@\n\n%@", [NSString stringWithUTF8String:labels[1]], [NSString stringWithUTF8String:endpoint]];
             NSSecureTextField *field = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 340, 24)];
-            field.placeholderString = @"API 密钥";
-            [field setAccessibilityLabel:@"API 密钥"];
+            field.placeholderString = [NSString stringWithUTF8String:labels[2]];
+            [field setAccessibilityLabel:field.placeholderString];
             alert.accessoryView = field;
-            [alert addButtonWithTitle:@"存入钥匙串"];
-            [alert addButtonWithTitle:@"取消"].keyEquivalent = @"\e";
+            [alert addButtonWithTitle:[NSString stringWithUTF8String:labels[3]]];
+            [alert addButtonWithTitle:[NSString stringWithUTF8String:labels[4]]].keyEquivalent = @"\e";
             alert.window.initialFirstResponder = field;
             if ([alert runModal] == NSAlertFirstButtonReturn) secret = field.stringValue;
             field.stringValue = @"";

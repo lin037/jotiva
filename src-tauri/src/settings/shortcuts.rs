@@ -68,18 +68,18 @@ pub fn validate_local(preferences: &Preferences) -> Result<(), String> {
         }
     }
     for (label, key) in [
-        ("全局速记", Some(&preferences.quick)),
-        ("独立速记", preferences.standalone.as_ref()),
-        ("聚焦窗口便签", preferences.focus_note.as_ref()),
-        ("全局查找", preferences.search.as_ref()),
-        ("全局靠右", preferences.dock.as_ref()),
+        ("新建全局便签", preferences.quick.as_ref()),
+        ("为当前应用新建贴靠便签", preferences.standalone.as_ref()),
+        ("切到当前应用的便签", preferences.focus_note.as_ref()),
+        ("查找便签和文档", preferences.search.as_ref()),
+        ("靠边收起 / 展开", preferences.dock.as_ref()),
     ] {
         if let Some(raw) = key {
             let parsed = raw.parse::<Shortcut>().map_err(|error| error.to_string())?;
             if reserved(parsed) {
                 return Err(format!("“{label}”的组合已用于系统或键盘导航，请换一组"));
             }
-            used.insert(parsed.id(), ("global", label));
+            used.insert(parsed.id(), label);
         }
     }
     for command in commands() {
@@ -110,18 +110,7 @@ pub fn validate_local(preferences: &Preferences) -> Result<(), String> {
                 ));
             }
         }
-        if let Some((other_id, other)) =
-            used.insert(key.id(), (command.id.as_str(), command.label.as_str()))
-        {
-            // When a note is attached, Return to Host takes priority over exiting
-            // an editor block. In other windows the original editor key still works.
-            if other_id == "returnHost"
-                && command.id == "editor.exit-block"
-                && key.mods == primary_modifier()
-                && key.key == Code::Enter
-            {
-                continue;
-            }
+        if let Some(other) = used.insert(key.id(), command.label.as_str()) {
             return Err(format!("“{}”与“{other}”使用了相同的快捷键", command.label));
         }
     }
@@ -133,13 +122,6 @@ fn primary_name() -> &'static str {
         "Super"
     } else {
         "Control"
-    }
-}
-fn primary_modifier() -> Modifiers {
-    if crate::platform::MACOS {
-        Modifiers::SUPER
-    } else {
-        Modifiers::CONTROL
     }
 }
 fn reserved(key: Shortcut) -> bool {
@@ -177,10 +159,22 @@ use crate::platform::shortcuts::{register, unregister};
 impl Bindings {
     // A newly introduced default must not claim a key the user already assigned.
     pub fn preserve_tab_overrides(&self, preferences: &mut Preferences) {
-        for command in commands()
-            .iter()
-            .filter(|c| matches!(c.id.as_str(), "nextTab" | "previousTab"))
-        {
+        for command in commands().iter().filter(|c| {
+            c.key.is_some()
+                && matches!(
+                    c.id.as_str(),
+                    "nextTab"
+                        | "previousTab"
+                        | "returnHost"
+                        | "format.link"
+                        | "search.next"
+                        | "search.previous"
+                        | "search.replace"
+                        | "selection.next-occurrence"
+                        | "command.palette"
+                )
+                || c.id.starts_with("format.heading-")
+        }) {
             if preferences.local.contains_key(&command.id) {
                 continue;
             }
@@ -200,7 +194,7 @@ impl Bindings {
     pub fn parse(preferences: &Preferences) -> Result<Self, String> {
         let mut bindings = Vec::new();
         for (action, value) in [
-            (Action::Quick, Some(preferences.quick.as_str())),
+            (Action::Quick, preferences.quick.as_deref()),
             (Action::Search, preferences.search.as_deref()),
             (Action::Standalone, preferences.standalone.as_deref()),
             (Action::FocusNote, preferences.focus_note.as_deref()),
@@ -341,7 +335,7 @@ mod tests {
             .unwrap();
         let loaded = crate::settings::Settings::load(path.clone()).unwrap();
         std::fs::remove_file(path).unwrap();
-        assert_eq!(loaded.preferences.quick, "Command+O");
+        assert_eq!(loaded.preferences.standalone.as_deref(), Some("Command+O"));
         assert!(loaded.preferences.local.is_empty());
         assert!(validate_local(&loaded.preferences).is_err());
     }
@@ -410,27 +404,69 @@ mod tests {
     #[test]
     fn standalone_upgrade_respects_existing_keys() {
         let file = std::env::temp_dir().join(format!("jot-global-{}.json", uuid::Uuid::new_v4()));
-        for (old, expected) in [
+        for (old, global, attached) in [
             (
                 r#"{"quick":"Control+Shift+Space"}"#,
+                Some("Control+Shift+Space"),
                 Some("Alt+Shift+Space"),
             ),
-            (r#"{"quick":"Control+Shift+Space","standalone":null}"#, None),
+            (
+                r#"{"quick":"Control+Shift+Space","standalone":null}"#,
+                None,
+                Some("Control+Shift+Space"),
+            ),
             (
                 r#"{"quick":"Control+Shift+Space","standalone":"Control+KeyJ"}"#,
                 Some("Control+KeyJ"),
+                Some("Control+Shift+Space"),
             ),
-            (r#"{"quick":"Shift+Alt+Space"}"#, None),
+            (
+                r#"{"quick":"Shift+Alt+Space"}"#,
+                None,
+                Some("Shift+Alt+Space"),
+            ),
             (
                 r#"{"quick":"Ctrl+KeyJ","local":{"save":"Shift+Alt+Space"}}"#,
                 None,
+                Some("Ctrl+KeyJ"),
             ),
         ] {
             std::fs::write(&file, old).unwrap();
             let loaded = crate::settings::Settings::load(file.clone()).unwrap();
-            assert_eq!(loaded.preferences.standalone.as_deref(), expected, "{old}");
+            assert_eq!(loaded.preferences.quick.as_deref(), global, "{old}");
+            assert_eq!(loaded.preferences.standalone.as_deref(), attached, "{old}");
             validate_local(&loaded.preferences).unwrap();
         }
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn new_global_defaults_respect_saved_assignments_and_explicitly_cleared_keys() {
+        let file = std::env::temp_dir().join(format!("jot-keys-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(
+            &file,
+            r#"{"quick":"Ctrl+Shift+J","local":{"settings":"Ctrl+Shift+K"}}"#,
+        )
+        .unwrap();
+        let loaded = crate::settings::Settings::load(file.clone()).unwrap();
+        assert!(loaded.preferences.search.is_none());
+        assert!(loaded.preferences.focus_note.is_none());
+        assert_eq!(
+            loaded.preferences.dock.as_deref(),
+            Some("Control+Shift+KeyD")
+        );
+        let saved = Preferences {
+            dock: None,
+            ..loaded.preferences
+        };
+        std::fs::write(&file, serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert!(
+            crate::settings::Settings::load(file.clone())
+                .unwrap()
+                .preferences
+                .dock
+                .is_none()
+        );
         std::fs::remove_file(file).unwrap();
     }
 
@@ -451,6 +487,6 @@ mod tests {
             assert!(Bindings::parse(&preferences).is_err(), "accepted {key}");
         }
         preferences.search = Some("Ctrl+Shift+F8".into());
-        assert_eq!(Bindings::parse(&preferences).unwrap().0.len(), 3);
+        assert_eq!(Bindings::parse(&preferences).unwrap().0.len(), 5);
     }
 }

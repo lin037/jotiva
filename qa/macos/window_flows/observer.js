@@ -27,7 +27,7 @@ function report() {
     mode: document.querySelector("[data-jot-editor-mode]")?.dataset.jotEditorMode,
     view: document.querySelector("#app")?.dataset.mode,
     text: input?.innerText,
-    pin: document.querySelector("[data-pin]")?.ariaPressed,
+    pin: document.querySelector(".quick-status-pill")?.dataset.pinned,
     search: active?.type === "search",
     tree: tree && (active.closest(".archive-tree") ? "archive" : "workspace"),
     childrenReady: !!document.querySelector(".workspace-files [data-file]"),

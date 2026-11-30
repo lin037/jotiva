@@ -65,7 +65,9 @@ fn subdirectory(root: &Path, parts: &Path) -> io::Result<PathBuf> {
             _ => {}
         }
         if !fs::symlink_metadata(&path)?.is_dir() || !path.canonicalize()?.starts_with(root) {
-            return Err(io::Error::other("图片目录包含符号链接"));
+            return Err(io::Error::other(
+                "所选文件夹包含快捷方式或符号链接，暂不支持",
+            ));
         }
     }
     Ok(path)

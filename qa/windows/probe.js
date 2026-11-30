@@ -23,7 +23,6 @@ function insert(value) {
 export async function workspace(ctx) {
   const {id, run, waitFor, title} = ctx;
   if (document.documentElement.lang !== "en") throw Error("Expected the saved English interface");
-  const search = document.querySelector(".workspace-search input");
   const maximized = await run("plugin:window|is_maximized");
   await input(ctx, "title bar system menu", {systemCommand: maximized ? 0xf120 : 0xf030});
   document.querySelector(".titlebar-logo").dispatchEvent(new MouseEvent("contextmenu", {bubbles:true, cancelable:true}));
@@ -36,10 +35,10 @@ export async function workspace(ctx) {
   }
   editor().focus();
   await input(ctx, "workspace search", {keys:["ControlKey","K"]});
-  await waitFor(() => search === document.activeElement, "Ctrl+K opens workspace search");
+  const search = await waitFor(() => document.activeElement?.matches(".spotlight input") && document.activeElement, "Ctrl+K opens workspace search");
   search.value = "QA-find-";
   search.dispatchEvent(new Event("input", {bubbles:true}));
-  const results = document.querySelector("#jot-search-results");
+  const results = search.closest(".spotlight").querySelector(".results");
   // Ctrl+K also loads the unfiltered list. Wait for the typed query's own first batch.
   await waitFor(() => {
     const titles = [...results.querySelectorAll("[role=option] strong")];
@@ -49,7 +48,8 @@ export async function workspace(ctx) {
     results.scrollTop = results.scrollHeight;
     await waitFor(() => results.querySelectorAll("[role=option]").length >= count, "search batch " + count);
   }
-  search.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true}));
+  await input(ctx, "Close search", {keys:["Escape"]});
+  await waitFor(() => !document.querySelector(".spotlight-dialog[open]"), "search closed");
   const dir = document.querySelector("[data-directory]");
   dir.focus();
   dir.dispatchEvent(new KeyboardEvent("keydown", {ctrlKey:true, key:"n", code:"KeyN", bubbles:true, cancelable:true}));
@@ -117,10 +117,12 @@ export async function mounted(ctx) {
     return rect.left < bounds.left || rect.right > bounds.right + 1 || document.elementFromPoint(
       rect.left + rect.width / 2, rect.top + rect.height / 2)?.closest("button") !== button;
   })) throw Error("Mounted caption controls overlap or extend outside the header");
-  const pin = header.querySelector("[data-pin]");
-  if (pin.getAttribute("aria-pressed") !== "true") pin.click();
-  await waitFor(async () => (await run("quick_view")).pinned &&
-    document.querySelector(".quick-note [data-pin]")?.getAttribute("aria-pressed") === "true", "mounted pin");
+  const status = header.querySelector(".quick-status-pill");
+  if (status.dataset.pinned !== "true") {
+    status.click();
+    await input(ctx, "Select pin menu item", {keys:["Down", "Enter"]});
+  }
+  await waitFor(async () => (await run("quick_view")).pinned && status.dataset.pinned === "true", "mounted pin");
   const origin = await run("plugin:window|outer_position");
   await input(ctx, "drag mounted caption", center(title));
   await waitFor(async () => {

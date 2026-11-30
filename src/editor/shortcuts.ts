@@ -26,7 +26,7 @@ export function bindEditorShortcuts(editor: MarkdownEditor) {
     const slots = new Set(editor.commands.shortcutSettings.map(slot => slot.id));
     const changes: LocalBindings = {};
     // Desktop menus, the shortcut recorder and the editor share the same accelerators.
-    if (desktopPlatform.editor === "windows") {
+    {
       for (const command of commands) {
         if (command.editor && slots.has(command.id)) {
           changes[command.id] = command.key ? editorChord(command.key) : null;

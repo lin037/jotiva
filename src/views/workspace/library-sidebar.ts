@@ -99,7 +99,7 @@ export async function librarySidebar(
       return;
     }
     if (afterNaming(archive, drawFolders)) return;
-    const groups = [{ id: null, name: t("其他"), description: "", path: inbox }, ...items];
+    const groups = [{ id: null, name: t("收件箱"), description: "", path: inbox }, ...items];
     const ids = new Set(groups.map(folder => folder.id));
     for (const id of expandedFolders) if (!ids.has(id)) expandedFolders.delete(id);
     for (const id of lists.keys()) {
@@ -110,7 +110,7 @@ export async function librarySidebar(
       const branch = element("section");
       branch.dataset.archiveGroup = String(folder.id ?? "");
       const line = element("div", "library-line");
-      const row = treeRow(folder.id === null ? localized("其他") : folder.name, expanded, () => {
+      const row = treeRow(folder.id === null ? localized("收件箱") : folder.name, expanded, () => {
         if (expanded) expandedFolders.delete(folder.id);
         else expandedFolders.add(folder.id);
         drawFolders();
@@ -188,7 +188,7 @@ export async function librarySidebar(
     void popupMenu(event, [
       { label: t("打开"), run: async () => open(await resolveId()) },
       { label: t("在新窗口打开"), run: async () => invoke("open_document_window", { id: await resolveId() }) },
-      ...(desktopPlatform.hostWindows ? [{ label: t("挂载到窗口…"), run: async () => attachOnSwitch(await resolveId()) }] : []), null,
+      ...(desktopPlatform.hostWindows ? [{ label: t("贴靠到应用…"), run: async () => attachOnSwitch(await resolveId()) }] : []), null,
       { label: t("重命名…"), run: () => renameFile(row) },
       ...(row.dataset.archivePath ? [{ label: t("移到归档目录…"), run: async () => moveArchive(await resolveId(), group?.id ?? null) }] : []),
       actions.duplicate, terminal, null,

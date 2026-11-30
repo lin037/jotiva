@@ -4,7 +4,7 @@ import argparse
 from cases.images import check_image_settings_and_picker
 from cases.quick_note import verify_folded_actions, verify_quick_appearance
 from cases.settings import verify_filing_settings, verify_language, verify_shortcut_settings
-from cases.workspace import verify_desktop_titlebar, verify_tree_focus, verify_workspace, verify_terminal_layout
+from cases.workspace import verify_desktop_titlebar, verify_tree_focus, verify_workspace, verify_terminal_layout, verify_reference_panel
 from fixtures import UI_IPC
 from harness import webkit_session
 
@@ -44,6 +44,7 @@ if __name__ == "__main__":
                 verify_quick_appearance(browser, url)
                 verify_folded_actions(browser, url)
                 verify_language(browser, url)
+                verify_reference_panel(browser, url)
                 verify_workspace(browser, url)
                 verify_terminal_layout(browser, url)
     print("WebKit checks passed.")

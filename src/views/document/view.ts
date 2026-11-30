@@ -1,6 +1,7 @@
 import { t, bindLabel, localized } from "../../i18n";
 import { environment } from "../../desktop/environment";
 import { createInline, nameCreatedDocument } from "../../ui/file-name";
+import { openCenter } from "../../ui/note-center";
 import { secondaryTitlebar } from "../../ui/titlebar";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -91,7 +92,9 @@ export async function mount(id: NoteId) {
   await listen<number | null>(events.notesChanged, ({ payload }) => {
     if (payload == null || payload === id) void refresh().catch(report);
   });
+  const palette = () => openCenter({command:id => editor?.command(id), file:() => editor?.file(), terminal:() => invoke("workspace_request",{action:"terminal"})},true);
   bindWindowShortcuts({
+    "command.palette":palette,
     main: () => invoke("show_main"), pin: () => pin.click(), tile: () => editor?.command("tile"),
     newDocument: create, save: () => editor?.save(), search: () => find(false),
     overview: () => find(true), settings: () => invoke("show_settings"), quit: () => invoke("quit"),
@@ -99,7 +102,7 @@ export async function mount(id: NoteId) {
   await getCurrentWindow().listen<string>(events.editorAction, ({ payload }) => {
     const actions: Record<string, () => unknown> = {
       pin: () => pin.click(), new: create, save: () => editor?.save(), file: () => editor?.file(),
-      find: () => find(false), overview: () => find(true),
+      "command.palette":palette, find: () => find(false), overview: () => find(true),
     };
     void Promise.resolve().then(() => actions[payload] ? actions[payload]() : editor?.command(payload)).catch(report);
   });

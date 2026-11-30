@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { currentAppearance, setStylesheet, type Appearance, type AppearancePreferences, type Stylesheet, type ThemePreset } from "../../appearance/preferences";
 import { bindLabel, localized, t, type Label } from "../../i18n";
-import { button, element } from "../../ui/dom";
+import { button, element, report } from "../../ui/dom";
 import { fileDialog } from "../../ui/file-dialog";
 import { select } from "./controls";
 
@@ -130,8 +130,13 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
           }
         });
         bindLabel(rename, "aria-label", () => t("重命名主题「{name}」", { name }));
+        const remove = button(localized("删除"), async () => {
+          if (await fileDialog(t("确定删除主题「{name}」？", { name }), t("删除")) === undefined) return;
+          await invoke("delete_theme", { file });
+          await load();
+        });
         const row = element("div", "settings-field settings-theme-file");
-        row.append(element("span", undefined, name), rename);
+        row.append(element("span", undefined, name), rename, remove);
         return row;
       }));
       if (options.length) preset.append(installed);
@@ -143,16 +148,16 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
   return { preset, panel, refresh, load };
 }
 
-export function mountGlobalCss() {
-  const panel = element("section", "settings-group settings-global-css");
-  const heading = element("h2", undefined, localized("全局样式微调"));
+export function mountGlobalCss(autoSaved:() => void) {
+  const panel = element("details", "settings-group settings-global-css");
+  const heading = element("summary", undefined, localized("自定义 CSS（高级）"));
   heading.id = "global-css-label";
   const input = element("textarea");
   input.rows = 7;
   input.spellcheck = false;
   input.autocapitalize = "off";
   input.setAttribute("aria-labelledby", heading.id);
-  const detail = element("p", "settings-detail muted", localized("应用于所有主题。清空并保存可移除微调。"));
+  const detail = element("p", "settings-detail muted", localized("对所有主题生效。清空并保存即可恢复默认样式。"));
   detail.id = "global-css-detail";
   input.setAttribute("aria-describedby", detail.id);
   let saved = "";
@@ -175,39 +180,42 @@ export function mountGlobalCss() {
         throw new Error(t("无法格式化 CSS，请检查语法。"));
       }
       checkSize(formatted);
-      if (input.value === css) input.value = formatted;
+      if (input.value === css) { input.value = formatted; commit(); }
     } finally {
       busy = false;
       sync();
     }
   });
-  const save = button(localized("保存"), async () => {
-    const css = input.value;
-    checkSize(css);
-    busy = true;
-    sync();
-    try {
-      const stylesheet = css.trim() ? { name: "global.css", css } : null;
+  let timer = 0;
+  let tail = Promise.resolve();
+  function commit() {
+    clearTimeout(timer);
+    tail = tail.catch(() => {}).then(async () => {
+      const css = input.value;
+      if (css === saved) return;
+      checkSize(css);
+      if (css.trim()) {
+        const { parse } = await import("postcss");
+        try { parse(css); } catch { return; }
+        if (css !== input.value) return;
+      }
+      const stylesheet = css.trim() ? { name:"global.css",css } : null;
       await setStylesheet(stylesheet);
       saved = stylesheet?.css ?? "";
-      if (input.value === css && css !== saved) input.value = saved;
-    } finally {
-      busy = false;
-      sync();
-    }
-  }, "primary");
-  const actions = element("div", "settings-css-actions");
-  actions.append(format, save);
-  panel.append(heading, detail, input, actions);
-  input.addEventListener("input", sync);
-
-  function sync() {
-    format.disabled = busy || !input.value.trim();
-    save.disabled = busy || input.value === saved;
+      if (input.value === css) input.value = saved;
+      autoSaved();
+    });
+    void tail.catch(report);
   }
+  function schedule() { clearTimeout(timer); timer = window.setTimeout(commit,300); sync(); }
+  panel.append(heading, detail, input, format);
+  input.addEventListener("input", schedule);
+  input.addEventListener("change", commit);
+  function sync() { format.disabled = busy || !input.value.trim(); }
   function refresh(stylesheet: Stylesheet | null) {
     const css = stylesheet?.css.replace(/\r\n?/g, "\n") ?? "";
     if (input.value === saved && input.value !== css) input.value = css;
+    if (css !== saved) panel.open = !!css;
     saved = css;
     sync();
   }

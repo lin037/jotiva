@@ -20,7 +20,7 @@ int jot_qa_menu(void *pointer, const char *request) {
     if ([action isEqualToString:@"independent-note"]) {
         for (int down = 1; down >= 0; --down) {
             CGEventRef event = CGEventCreateKeyboardEvent(NULL, kVK_Space, down);
-            CGEventSetFlags(event, kCGEventFlagMaskAlternate | kCGEventFlagMaskShift);
+            CGEventSetFlags(event, kCGEventFlagMaskControl | kCGEventFlagMaskShift);
             CGEventPost(kCGSessionEventTap, event);
             CFRelease(event);
         }

@@ -14,20 +14,21 @@ export type SearchHit = Card | {
 export const hitKey = (hit: SearchHit) => hit.id ?? hit.file;
 
 /** One query owns its file snapshot, including late replies after the user changes the query. */
-export function documentSearch(query: string, host: number | null) {
+export function documentSearch(query: string, host: number | null, workspaceOnly = false) {
   const batchSize = 12;
   let files: Promise<string[]> | undefined;
   let firstFilePage = Infinity;
   let firstFileCount = 0;
   return async (page: number): Promise<SearchPage<SearchHit>> => {
     let result: SearchPage<SearchHit> = { current: [], attached: [], documents: [], more: false };
-    if (page <= firstFilePage) {
+    if (workspaceOnly) { firstFilePage = 0; firstFileCount = batchSize; }
+    if (!workspaceOnly && page <= firstFilePage) {
       result = await notes.search(query, host, page);
       if (result.more) return result;
       firstFilePage = page;
       firstFileCount = Math.max(0, batchSize - result.current.length - result.attached.length - result.documents.length);
     }
-    files ??= notes.searchFiles(query).catch(error => { files = undefined; throw error; });
+    files ??= notes.searchFiles(query,workspaceOnly).catch(error => { files = undefined; throw error; });
     const paths = await files;
     const first = page === firstFilePage;
     const start = first ? 0 : firstFileCount + (page - firstFilePage - 1) * batchSize;

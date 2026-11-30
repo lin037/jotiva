@@ -305,7 +305,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
       const card = !row.dataset.file && row.dataset.note ? await notes.card(Number(row.dataset.note)) : undefined;
       const path = row.dataset.file || card?.file || card?.archivePath;
       if (!path || !s.live || s !== active) return;
-      if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/u.test(path)) throw Error(t("路径包含终端控制字符"));
+      if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/u.test(path)) throw Error(t("文件夹路径包含特殊字符，无法在终端中打开"));
       s.client.focus();
       s.client.paste(desktopPlatform.quoteShellPath(displayPath(path)));
     })().catch(report);

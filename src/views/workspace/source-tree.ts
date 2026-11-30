@@ -24,7 +24,7 @@ export function sourceTree(open: (id: NoteId) => unknown, add: () => void) {
   panel.setAttribute("role", "region");
   bindLabel(panel, "aria-label", localized("窗口便签"));
   const header = element("header", "library-section-heading");
-  header.append(element("h2", undefined, localized("窗口便签")), iconButton("add", localized("添加来源窗口"), localized("添加来源"), add));
+  header.append(element("h2", undefined, localized("窗口便签")), iconButton("add", localized("添加要贴靠的应用"), localized("添加应用"), add));
   const body = element("div", "source-sections");
   panel.append(header, body);
   const apps = new Map<string, boolean>();
@@ -51,14 +51,14 @@ export function sourceTree(open: (id: NoteId) => unknown, add: () => void) {
       const id = Number(row.dataset.note);
       void popupMenu(event, [
         { label: t("在主窗口编辑"), run: () => open(id) },
-        ...(live ? [{ label: t("定位到便签"), run: () => invoke("locate", { id }) }] : []),
-        { label: t("切换应用挂载…"), run: () => attachOnSwitch(id) },
-        null, { label: t("解除此便签挂载"), run: () => invoke("detach_note", { id }) },
+        ...(live ? [{ label: t("显示这张便签"), run: () => invoke("locate", { id }) }] : []),
+        { label: t("切换到目标软件以贴靠…"), run: () => attachOnSwitch(id) },
+        null, { label: t("取消贴靠（转为全局便签）"), run: () => invoke("detach_note", { id }) },
       ]);
     } else {
       void popupMenu(event, [
-        ...(live ? [{ label: t("定位到来源窗口"), run: () => invoke("locate_source", { key }) }] : []),
-        { label: live ? t("关闭窗口挂载") : t("移除窗口关联"), run: () => invoke("close_source", { key }) },
+        ...(live ? [{ label: t("显示关联的应用窗口"), run: () => invoke("locate_source", { key }) }] : []),
+        { label: live ? t("取消该应用的全部贴靠") : t("移除该应用记录"), run: () => invoke("close_source", { key }) },
       ]);
     }
   });
@@ -94,7 +94,7 @@ export function sourceTree(open: (id: NoteId) => unknown, add: () => void) {
       const lane = element("section", "source-lane");
       lane.dataset.sourceState = live ? "live" : "missing";
       const laneKey = String(live);
-      const laneName = () => live ? t("已挂载") : t("待重新挂载");
+      const laneName = () => live ? t("正在使用") : t("未打开的应用");
       const label = element("h3", "source-lane-label");
       label.id = "source-heading-" + lane.dataset.sourceState;
       const tree = element("div", "source-lane-tree");
@@ -117,7 +117,7 @@ export function sourceTree(open: (id: NoteId) => unknown, add: () => void) {
         app: group.app, windows: group.windows.filter(item => item.attached === live),
       })).filter(group => group.windows.length);
       if (!groups.length) {
-        tree.append(element("p", "library-empty muted", () => live ? t("拖入文档或文本以选择窗口") : t("暂无离线窗口")));
+        tree.append(element("p", "library-empty muted", () => live ? t("把文档或文字拖到这里，贴靠到指定软件") : t("暂无未打开的应用")));
       }
       for (const group of groups.slice(0, limits.get(laneKey) ?? pageSize)) {
         const groupKey = JSON.stringify([live, group.app]);

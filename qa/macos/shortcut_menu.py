@@ -12,6 +12,8 @@ def exercise(work, standalone=False):
     data = work / "data"
     data.mkdir()
     keys = {"quick": "Control+Shift+F18", "search": None, "dock": None}
+    if standalone:
+        keys = {"quick": "Control+Shift+Space", "standalone": "Alt+Shift+Space", "notes": {}}
     if not standalone:
         keys["standalone"] = None
     (data / "settings.json").write_text(json.dumps(keys))
@@ -21,7 +23,7 @@ def exercise(work, standalone=False):
     with launch(binary) as app:
         if standalone:
             stage(data, app, "independent")
-            print("Option+Shift+Space opened a visible, pinned note without a host.")
+            print("Control+Shift+Space opened a visible, unpinned global note.")
             return
         stage(data, app, "remapped")
     assert json.loads((data / "settings.json").read_text())["local"] == {"settings": "Super+KeyJ"}

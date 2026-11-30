@@ -9,7 +9,7 @@
 - (void)choose:(NSMenuItem *)sender { self.index = sender.tag; }
 @end
 
-NSInteger jot_popup_menu(void *pointer, const char *const *labels, size_t count, double x, double y) {
+NSInteger jot_popup_menu(void *pointer, const char *const *labels, size_t count, NSInteger checkedIndex, double x, double y) {
     NSWindow *window = (__bridge NSWindow *)pointer;
     NSView *view = window.contentView;
     JotMenuSelection *selection = [JotMenuSelection new];
@@ -23,6 +23,7 @@ NSInteger jot_popup_menu(void *pointer, const char *const *labels, size_t count,
         NSMenuItem *item = [menu addItemWithTitle:[NSString stringWithUTF8String:labels[i]]
                                            action:@selector(choose:) keyEquivalent:@""];
         item.tag = i;
+        if ((NSInteger)i == checkedIndex) item.state = NSControlStateValueOn;
         item.target = selection;
     }
     NSPoint point = NSMakePoint(x, view.isFlipped ? y : NSHeight(view.bounds) - y);

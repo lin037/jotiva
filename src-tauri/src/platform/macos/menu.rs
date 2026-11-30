@@ -5,6 +5,7 @@ unsafe extern "C" {
         window: *mut c_void,
         labels: *const *const c_char,
         count: usize,
+        checked_index: isize,
         x: f64,
         y: f64,
     ) -> isize;
@@ -15,6 +16,7 @@ unsafe extern "C" {
 pub fn context_menu(
     window: tauri::WebviewWindow,
     labels: Vec<Option<String>>,
+    checked_index: Option<isize>,
     x: f64,
     y: f64,
 ) -> Result<Option<usize>, String> {
@@ -32,6 +34,7 @@ pub fn context_menu(
             window.ns_window().map_err(|e| e.to_string())?,
             labels.as_ptr(),
             labels.len(),
+            checked_index.unwrap_or(-1),
             x,
             y,
         )

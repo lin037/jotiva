@@ -206,7 +206,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     ] : [
       { label: t("打开"), run: async () => openNote(await openLibraryFile(path)) },
       { label: t("在新窗口打开"), run: async () => invoke("open_document_window", { id: await openLibraryFile(path) }) },
-      ...(desktopPlatform.hostWindows ? [{ label: t("挂载到窗口…"), run: async () => attachOnSwitch(await openLibraryFile(path)) }] : []),
+      ...(desktopPlatform.hostWindows ? [{ label: t("贴靠到应用…"), run: async () => attachOnSwitch(await openLibraryFile(path)) }] : []),
     ];
     popupMenu(event, [
       ...menu, { label: t("在此处新建终端"), run: () => newTerminal({kind:"workspace", path}) }, null,

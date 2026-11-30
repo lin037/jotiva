@@ -134,21 +134,8 @@
   .quick-view .note-grid .note-row.selected { background: var(--jot-color-active); }
   .note-grid .note-row > span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .note-grid .note-row > small { margin-top: auto; }
-  .note-grid .note-key {
-    display: none;
-    position: absolute;
-    inset: var(--jot-space-2) var(--jot-space-2) auto auto;
-    padding: var(--jot-space-1);
-    color: var(--jot-color-text);
-    background: var(--jot-color-hover);
-    border-radius: var(--jot-radius-small);
-    font: var(--jot-type-small)/1.2 var(--jot-font-ui);
-  }
-  .note-list[data-show-keys] .note-key { display: block; }
-  .note-list[data-show-keys] .note-row:has(.note-key) > strong { padding-inline-end: var(--jot-space-7); }
   .note-grid > p { grid-column: 1 / -1; }
   .note-rail { flex: 1; display: flex; flex-direction: column; gap: var(--jot-space-1); overflow: auto; min-height: 0; padding: var(--jot-space-2); }
-  .rail-pagination { padding: var(--jot-space-2); border-top: var(--jot-line-width) solid var(--jot-color-line); }
   .note-rail-row {
     flex: none;
     padding: var(--jot-space-2) var(--jot-space-3);
@@ -160,3 +147,17 @@
   }
 }
 body:has(.quick-view:not([data-mode="edit"])) > .jot-direct-scrollbar { visibility: hidden; }
+
+@layer jot-ui {
+  .quick-note .quick-title { flex:0 1 auto; max-width:calc(100% - 150px); }
+  .quick-status-pill { margin-inline-start:auto; display: inline-flex; align-items: center; gap: 4px; border-radius: 20px; color: var(--jot-color-muted); }
+  .quick-status-pill span { max-width: 84px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .quick-status-pill.active { color: var(--jot-color-accent); background: var(--jot-color-active); }
+  .quick-summary-preview { cursor: pointer; }
+  .dock-handle { width:100%; height:100dvh; min-width:0; padding:0; border-radius:8px; background:color-mix(in srgb,var(--jot-color-accent) 45%,transparent); box-shadow:inset 0 0 5px var(--jot-color-active); }
+  .dock-drawer { height:100dvh; display:flex; flex-direction:column; }
+  .dock-tools { display:flex; align-items:center; gap:4px; padding:6px; }
+  .dock-tools input { flex:1; min-width:0; }
+  .dock-drawer .note-rail-row > * { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .quick-summary-preview:hover { background: var(--jot-color-hover); }
+}

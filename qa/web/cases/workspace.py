@@ -112,7 +112,7 @@ def verify_workspace(browser, url):
     expect(page.locator(".error")).to_be_hidden()
 
     page.locator(".workspace-search input").focus()
-    expect(page.get_by_role("group", name="已挂载便签")).to_contain_text("会议窗口")
+    expect(page.get_by_role("group", name="已贴靠的便签")).to_contain_text("会议窗口")
     expect(page.get_by_role("group", name="文档", exact=True)).to_contain_text("项目记录")
     page.locator(".workspace-search input").press("Enter")
     page.wait_for_function("window.located === 7")
@@ -149,7 +149,7 @@ def verify_workspace(browser, url):
     toggle = page.get_by_role("button", name="文档窗口操作")
     toggle.click()
     menu = page.locator("#document-windows:popover-open")
-    first = menu.get_by_role("button", name="挂载到窗口")
+    first = menu.get_by_role("button", name="贴靠到应用")
     first.hover()
     page.wait_for_timeout(500)
     expect(tip).to_have_count(0)
@@ -160,7 +160,7 @@ def verify_workspace(browser, url):
     page.keyboard.press("Enter")
     expect(first).to_be_focused()
     page.keyboard.press("ArrowDown")
-    expect(menu.get_by_role("button", name="作为独立便签打开")).to_be_focused()
+    expect(menu.get_by_role("button", name="以全局浮窗打开")).to_be_focused()
     page.keyboard.press("Escape")
     expect(toggle).to_be_focused()
 
@@ -282,7 +282,7 @@ def verify_workspace(browser, url):
     assert tip.evaluate("n => parseFloat(getComputedStyle(n).fontSize)") > 16
     page.locator(".workspace").dispatch_event("scroll")
     expect(tip).to_have_count(0)
-    page.get_by_role("button", name="添加来源窗口").click()
+    page.get_by_role("button", name="添加要贴靠的应用").click()
     cancel = page.get_by_role("dialog").get_by_role("button", name="取消")
     hover(cancel, "取消")
     assert tip.evaluate("n => !!n.closest('dialog[open]')")
@@ -334,7 +334,7 @@ def verify_workspace(browser, url):
         assert status["x"] + status["width"] <= width
     menu.focus()
     menu.press("ArrowUp")
-    recall = page.get_by_role("button", name="解除挂载并收回")
+    recall = page.get_by_role("button", name="取消贴靠并收起")
     expect(recall).to_be_focused()
     bounds = recall.bounding_box()
     assert 0 <= bounds["y"] and bounds["y"] + bounds["height"] <= 145
@@ -343,13 +343,15 @@ def verify_workspace(browser, url):
     page.evaluate("testScale(13)")
     hover(menu, "更多")
     assert menu.inner_text() == "" and menu.locator("svg").count() == 1
-    pin = page.get_by_role("button", name="置顶便签")
+    page.evaluate("window.pickStatus = '切换应用时保持显示'")
+    pin = page.locator(".quick-status-pill")
     pin.click()
-    expect(pin).to_have_attribute("aria-pressed", "true")
+    expect(pin).to_contain_text("•")
     assert page.evaluate("savedPin.id === 1 && savedPin.pinned")
     pin.click()
-    expect(pin).to_have_attribute("aria-pressed", "false")
-    handle = page.get_by_role("button", name="拖动挂载或点选窗口")
+    expect(pin).not_to_contain_text("•")
+    page.evaluate("window.pickStatus=null")
+    handle = pin
     assert handle.evaluate("""node => {
       const dataTransfer = new DataTransfer();
       node.dispatchEvent(new DragEvent('dragstart', {dataTransfer, bubbles:true}));
@@ -358,7 +360,7 @@ def verify_workspace(browser, url):
     }""")
     page.wait_for_function("window.attachedFromQuick?.id === 1 && attachedFromQuick.choice === 17 && window.dragTracking === false")
     menu.click()
-    for name in ("新建便签", "编辑工具栏", "查找便签", "在主窗口编辑", "解除挂载并收回"):
+    for name in ("新建便签", "编辑工具栏", "查找便签", "在主窗口编辑", "取消贴靠并收起"):
         page.get_by_role("button", name=name).hover()
         page.wait_for_timeout(460)
         expect(tip).to_have_count(0)
@@ -379,9 +381,9 @@ def verify_workspace(browser, url):
     expect(page.locator(".error")).to_be_hidden()
 
     page.evaluate("window.testEvent('desktop:quick-view',{epoch:6,kind:'search',tiled:false,host:11})")
-    query = page.get_by_role("combobox", name="搜索便签和文档")
+    query = page.get_by_role("combobox", name="搜索便签、文档，或输入 > 执行命令…")
     expect(page.get_by_role("group", name="当前窗口")).to_contain_text("本窗口议程")
-    expect(page.get_by_role("group", name="其他窗口便签")).to_contain_text("会议窗口")
+    expect(page.get_by_role("group", name="其他应用的便签")).to_contain_text("会议窗口")
     expect(page.get_by_role("group", name="文档", exact=True)).to_contain_text("项目记录")
     query.press("PageDown")
     expect(page.get_by_role("option", name="下一页")).to_be_visible()
@@ -395,8 +397,8 @@ def verify_workspace(browser, url):
     expect(page.get_by_role("option")).to_have_count(12)
     for _ in range(12):
         query.press("ArrowDown")
-    expect(query).to_have_attribute("aria-activedescendant", "jot-search-option-112")
-    results = page.locator("#jot-search-results")
+    expect(query).to_have_attribute("aria-activedescendant", "jot-spotlight-option-112")
+    results = page.locator("#jot-spotlight-results")
     results.evaluate("list => list.scrollTop = list.scrollHeight")
     expect(page.get_by_role("option")).to_have_count(26)
     assert page.evaluate("searchBatches") == [0, 1, 2]
@@ -404,20 +406,17 @@ def verify_workspace(browser, url):
     query.press("Enter")
     page.wait_for_function("window.located === 111")
     # Type and submit within the same turn, before the normal debounce can replace the old row.
-    page.locator('.quick-query input').evaluate("""input => {
+    query.evaluate("""input => {
       input.value = '待办';
       input.dispatchEvent(new Event('input', {bubbles:true}));
       input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', code:'Enter', bubbles:true}));
     }""")
     page.wait_for_function("window.located === 8")
     page.evaluate("window.testEvent('desktop:quick-view',{epoch:7,kind:'search',tiled:true,host:11})")
-    expect(query).to_have_value("待办")
-    expect(page.locator(".note-grid .note-row")).to_have_count(1)
-    query.fill("")
-    expect(page.locator(".note-grid .note-row").nth(2)).to_be_visible()
-    query.press("ArrowDown")
-    expect(query).to_have_attribute("aria-activedescendant", "jot-search-option-7")
-    query.press("Meta+3")
+    overview = page.locator(".overview-panel")
+    expect(overview.get_by_role("heading",name="便签总览")).to_be_visible()
+    expect(overview.get_by_role("heading",name="已贴靠到应用")).to_be_visible()
+    overview.press("Meta+1")
     page.wait_for_function("window.located === 1")
 
     page.set_viewport_size({"width": 320, "height": 76})
@@ -469,20 +468,20 @@ def verify_workspace(browser, url):
     expect(path).to_be_hidden()
     page.evaluate("testScale(18)")
     page.evaluate("window.failCardRead = true; testEvent('desktop:notes-changed', 1)")
-    recover = footer.get_by_role("button", name="另存编辑并重载")
+    recover = footer.get_by_role("button", name="另存副本并重新加载")
     expect(recover).to_be_visible()
-    expect(footer.get_by_role("button", name="用 Jev 归档", include_hidden=True)).to_be_hidden()
+    expect(footer.get_by_role("button", name="AI 智能归档", include_hidden=True)).to_be_hidden()
     box = recover.bounding_box()
     assert box["x"] >= 0 and box["x"] + box["width"] <= 248
     expect(footer.locator(".workspace-count")).to_be_hidden()
     page.set_viewport_size({"width": 1000, "height": 620})
     page.goto(url + "?view=settings")
-    hover(page.get_by_role("button", name="系统默认"), "默认")
+    hover(page.get_by_role("button", name="恢复系统默认"), "恢复系统默认")
     page.evaluate("window.permissionMissing=true")
-    page.get_by_role("button", name="窗口关联", exact=True).click()
+    page.get_by_role("button", name="便签与窗口", exact=True).click()
     expect(page.get_by_text("当前运行的 Jotiva 尚未获得授权")).to_be_visible()
     page.evaluate("window.permissionMissing=false")
-    expect(page.get_by_text("已授权", exact=True)).to_be_visible()
+    expect(page.get_by_text("✓ 已开启辅助功能权限（支持将便签贴靠到其他软件）", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="授权辅助功能…")).to_be_hidden()
     page.get_by_role("button", name="快捷键", exact=True).click()
     record = page.locator("#key-quick")
@@ -490,7 +489,7 @@ def verify_workspace(browser, url):
     record.click()
     hover(record, "取消")
     record.click()
-    hover(page.get_by_role("button", name="保存快捷键"), "保存")
+    expect(page.get_by_role("button", name="保存快捷键")).to_have_count(0)
     expect(page.locator(".error")).to_be_hidden()
     assert not errors, errors
 
@@ -525,4 +524,63 @@ def verify_terminal_layout(browser, url):
     expect(tabs.last).to_have_attribute("aria-selected", "true")
     panel.locator(".terminal-actions button").last.click()
     expect(panel).to_be_hidden()
+    page.close()
+
+
+def verify_reference_panel(browser, url):
+    page = browser.new_page(viewport={"width": 1100, "height": 680})
+    page.add_init_script(UI_IPC + """
+      const originalInvoke = window.__TAURI_INTERNALS__.invoke;
+      window.activeNotes = [
+        {note:{...card,id:2,title:'全局材料',excerpt:'预览'},current:false,pinned:false},
+        {note:{...card,id:3,title:'会议材料',excerpt:'摘要',attached:true,source:'Safari · Session'},current:true,pinned:false}
+      ];
+      window.__TAURI_INTERNALS__.invoke = async (cmd,args) => {
+        if (cmd === 'read_note' && args.id === 3) return {...note,id:3,markdown:'引用材料完整正文'};
+        if (cmd === 'save_note') { Object.assign(note,{markdown:args.markdown,version:note.version+1}); return note.version; }
+        if (cmd === 'float_note') { window.floated = args; return; }
+        if (cmd === 'remove_reference') { window.activeNotes = window.activeNotes.filter(item => item.note.id !== args.id); return; }
+        if (cmd === 'save_workspace') { window.savedWorkspace = args.layout; return; }
+        if (cmd === 'new_global_note') { window.newGlobal = true; return; }
+        return originalInvoke(cmd,args);
+      };
+    """)
+    page.goto(url)
+    editor = page.locator(".cm-content")
+    editor.focus()
+    page.keyboard.press("Meta+Shift+y")
+    pane = page.locator(".reference-panel")
+    expect(pane).to_be_visible()
+    assert round(pane.bounding_box()["width"]) == 320
+    pane.get_by_role("separator").press("ArrowLeft")
+    page.wait_for_function("window.savedWorkspace?.references === 336")
+    cards = pane.locator(".reference-card")
+    expect(cards).to_have_count(2)
+    select = pane.get_by_role("combobox")
+    select.select_option("global")
+    expect(cards).to_have_count(1)
+    expect(cards).to_contain_text("全局材料")
+    select.select_option("app:Safari")
+    expect(cards).to_have_count(1)
+    cards.hover()
+    cards.get_by_role("button", name="插入正文").click()
+    expect(editor).to_contain_text("引用材料完整正文")
+    cards.get_by_role("button", name="浮窗打开").click()
+    page.wait_for_function("window.floated?.id === 3")
+    cards.get_by_role("button", name="归档").click()
+    expect(pane.get_by_text("会议材料")).to_have_count(0)
+    expect(editor).to_contain_text("引用材料完整正文")
+    page.get_by_role("button", name="素材便签", exact=True).click()
+    expect(pane).to_be_hidden()
+
+    editor.focus()
+    page.keyboard.press("Meta+Shift+p")
+    center = page.locator(".spotlight-dialog[open]")
+    query = center.get_by_role("combobox")
+    expect(query).to_have_value(">")
+    query.fill(">新建全局便签")
+    expect(center.get_by_role("option")).to_have_count(1)
+    query.press("Enter")
+    page.wait_for_function("window.newGlobal")
+    expect(center).to_have_count(0)
     page.close()

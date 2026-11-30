@@ -40,6 +40,9 @@ export interface Note {
   file?: string;
 }
 
+export type ActiveNote = { note:Card; current:boolean; pinned:boolean };
+export const activeNotes = () => invoke<ActiveNote[]>("active_notes");
+
 export interface NotePage {
   items: Card[];
   more: boolean;
@@ -61,7 +64,8 @@ export interface EditorCursor {
 
 export type QuickView = { epoch: number } & (
   | { kind: "hidden" }
-  | { kind: "summary"; note: Card; pinned: boolean; docked: boolean; rail: (NotePage & { host: number }) | null }
+  | { kind: "dock"; expanded:boolean; hover:boolean }
+  | { kind: "summary"; note: Card; pinned: boolean }
   | { kind: "edit"; id: NoteId; pinned: boolean; standalone: boolean; source: string | null; cursor: EditorCursor | null }
   | { kind: "search"; tiled: boolean; host: number | null }
 );
@@ -143,7 +147,7 @@ export const sources = {
 
 export const notes = {
   search: (query: string, host: number | null, page: number) => invoke<SearchPage>("search_notes", { query, host, page }),
-  searchFiles: (query: string) => invoke<string[]>("search_document_files", { query }),
+  searchFiles: (query: string, workspaceOnly = false) => invoke<string[]>("search_document_files", { query, workspaceOnly }),
   list: (query: string, offset: number, scope: Scope | null = null) => invoke<NotePage>("list_notes", { query, offset, scope }),
   read: (id: NoteId) => invoke<Note>("read_note", { id }),
   card: (id: NoteId) => invoke<Card>("read_card", { id }),

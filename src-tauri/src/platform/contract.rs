@@ -16,6 +16,14 @@ pub(crate) trait HostBackend {
     fn activate(pid: i32);
     fn unwatch(host: u64);
     fn watch_drag(_started: bool) {}
+    fn recent_choice(choice: u64, target: Target, excluded: Option<u64>) -> Option<SourceChoice> {
+        if target.id != 0 && excluded == Some(target.id) {
+            return None;
+        }
+        let title = target.source();
+        let app = title.split(" · ").next()?.to_owned();
+        (!app.is_empty()).then_some(SourceChoice { choice, app, title })
+    }
     fn focused_choice() -> Result<Option<u64>, String>;
     fn source_at_drop() -> Result<DropTarget, String>;
     async fn sources(owner: &str) -> Result<Option<Vec<SourceChoice>>, String>;

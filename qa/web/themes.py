@@ -65,12 +65,15 @@ window.addEventListener('storage', event => {
 
 
 def save_global_css(page, css):
-    page.get_by_role("textbox", name="全局样式微调").fill(css)
-    page.locator(".settings-global-css").get_by_role("button", name="保存", exact=True).click()
+    panel = page.locator(".settings-global-css")
+    if not panel.evaluate("node => node.open"):
+        panel.locator("summary").click()
+    page.get_by_role("textbox", name="自定义 CSS（高级）").fill(css)
+    page.get_by_role("textbox", name="自定义 CSS（高级）").blur()
 
 
 def check_dialog_backdrop(page, expected):
-    page.get_by_role("button", name="添加来源窗口").click()
+    page.get_by_role("button", name="添加要贴靠的应用").click()
     dialog = page.locator(".window-picker[open]")
     expect(dialog).to_be_visible()
     assert dialog.evaluate("el => getComputedStyle(el, '::backdrop').backgroundColor") == expected
@@ -260,7 +263,7 @@ gantt
     expect(workspace.locator(".jot-mermaid .flowchart-link")).to_have_css("stroke", "rgb(79, 74, 64)")
     expect(workspace.locator(".jot-mermaid .grid .tick").first).to_have_css("stroke", "rgb(98, 96, 86)")
     settings.locator("#base-size").fill("18")
-    settings.get_by_role("button", name="应用", exact=True).click()
+    settings.locator("#base-size").blur()
     flow = workspace.locator(".jot-mermaid svg").first
     workspace.wait_for_function("""() => Math.abs(parseFloat(getComputedStyle(
         document.querySelector('.jot-mermaid svg')).fontSize) - 18 * 16 / 13) < .05""")
@@ -335,15 +338,16 @@ def check_installed_themes(browser, url):
     assert workspace.evaluate("!window.themeListRequests") and document.evaluate("!window.themeListRequests")
     assert settings.evaluate("window.themeListRequests > 0")
     assert not settings.evaluate("performance.getEntriesByType('resource').some(({name}) => name.includes('format-css-'))")
-    input_css = settings.get_by_role("textbox", name="全局样式微调")
+    settings.locator(".settings-global-css summary").click()
+    input_css = settings.get_by_role("textbox", name="自定义 CSS（高级）")
     format_css = settings.get_by_role("button", name="格式化", exact=True)
     css = '/* preserve */@media (min-width: 10px){:root{--jot-color-bg:#eeeeee;--sample:"{;}"}}'
     formatted = '/* preserve */\n@media (min-width: 10px) {\n  :root {\n    --jot-color-bg: #eeeeee;\n    --sample: "{;}";\n  }\n}\n'
     input_css.fill(css)
     format_css.click()
     expect(input_css).to_have_value(formatted)
-    expect(canvas).to_have_css("background-color", "rgb(204, 221, 238)")
-    settings.locator(".settings-global-css").get_by_role("button", name="保存", exact=True).click()
+    settings.wait_for_function("css => document.querySelector('style[data-jot-custom-theme]')?.textContent === css", arg=formatted)
+    expect(canvas).to_have_css("background-color", "rgb(238, 238, 238)")
     for theme in ("blueprint", "粉纸.css", "海蓝.css"):
         selector.select_option(theme)
         expect(canvas).to_have_css("background-color", "rgb(238, 238, 238)")
@@ -359,6 +363,7 @@ def check_installed_themes(browser, url):
     expect(settings.get_by_role("alert")).to_have_text("无法格式化 CSS，请检查语法。")
     expect(input_css).to_have_value(draft)
     expect(canvas).to_have_css("background-color", "rgb(238, 238, 238)")
+    expect(settings.locator(".settings-global-css")).to_be_visible()
     selector.select_option("海蓝.css")
     save_global_css(settings, "")
     expect(canvas).to_have_css("background-color", "rgb(204, 221, 238)")
@@ -403,10 +408,10 @@ def verify(browser, url):
         settings.locator("#theme-preset").select_option(preset)
         for base in (18, 13):
             if base == 13:
-                settings.get_by_role("button", name="系统默认", exact=True).click()
+                settings.get_by_role("button", name="恢复系统默认", exact=True).click()
             else:
                 settings.locator("#base-size").fill(str(base))
-                settings.get_by_role("button", name="应用", exact=True).click()
+                settings.locator("#base-size").blur()
             for page in (workspace, document, quick):
                 page.wait_for_function("""expected => Math.abs(parseFloat(getComputedStyle(
                     document.querySelector('.cm-content')).fontSize) - expected) < .05""", arg=base*body_scale)

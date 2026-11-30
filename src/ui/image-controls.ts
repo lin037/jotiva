@@ -6,9 +6,9 @@ import "../styles/images.css";
 
 export const imageModes = ["relative", "fixed", "http"] as const;
 export const imageModeName = {
-  relative: localized("跟随文档"),
-  fixed: localized("固定目录"),
-  http: localized("HTTP 上传"),
+  relative: localized("存在文档旁边"),
+  fixed: localized("指定统一文件夹"),
+  http: localized("上传到图床 / 服务器"),
 };
 export const imageModeDetail = {
   relative: localized("存到文档旁的图片子文件夹。"),
@@ -89,7 +89,7 @@ export function imageRuleFields(id: string, rule: ImageRule, onChange: () => voi
   const location = element("select");
   location.id = id + "-location";
   const options = [
-    ["default", localized("沿用全局固定目录")],
+    ["default", localized("使用全局统一文件夹")],
     ["relative", localized("相对于此文件夹")],
     ["absolute", localized("指定本机文件夹")],
   ] as const;
@@ -118,7 +118,7 @@ export function imageRuleFields(id: string, rule: ImageRule, onChange: () => voi
   });
   const directoryRow = imageField(localized("图片目录"), directory, undefined, choose);
   const fixed = element("div", "image-fields");
-  fixed.append(imageField(localized("图片目录来源"), location), adjacentRow, directoryRow);
+  fixed.append(imageField(localized("保存位置"), location), adjacentRow, directoryRow);
 
   function updateDirectory() {
     const path = adjacent.value.trim();
@@ -185,10 +185,10 @@ export function imageUploadFields(id: string, changed: (value: ImageUpload) => v
   keys.append(status, buttons);
   const node = element("div", "image-fields");
   node.append(
-    imageField(localized("上传接口地址"), endpoint, localized("服务须接受 multipart/form-data 的 POST 请求。")),
-    imageField(localized("表单文件字段名"), field, localized("服务接收图片的字段，通常是 file。")),
-    imageField(localized("响应中的图片地址路径"), pointer, localized('例如返回 {"data":{"url":"…"}}，填写 /data/url。')),
-    imageCheck(localized("使用 Bearer 密钥"), bearer, localized("密钥保存在系统凭据中，修改后立即生效。")),
+    imageField(localized("上传接口地址"), endpoint, localized("服务器需支持表单文件上传（multipart/form-data POST）。")),
+    imageField(localized("图片字段名（通常填 file）"), field, localized("服务接收图片的字段，通常是 file。")),
+    imageField(localized("返回结果中的图片链接路径"), pointer, localized('例如返回 {"data":{"url":"…"}}，填写 /data/url。')),
+    imageCheck(localized("需要身份验证密钥（Bearer Token）"), bearer, localized("密钥安全保存在本机系统密码库中，修改后立即生效。")),
     keys,
   );
 

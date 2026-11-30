@@ -13,6 +13,8 @@ import { NoteEditor } from "../../editor/note-editor";
 import { bindWindowMenu, icon, iconButton } from "../../ui/chrome";
 import { button, element, report, root } from "../../ui/dom";
 import { documentStatus } from "../../ui/document-status";
+import { openCenter } from "../../ui/note-center";
+import { referencePanel } from "./reference-panel";
 import { noteList } from "../../ui/note-list";
 import { currentAppearance, onAppearanceChange } from "../../appearance/preferences";
 import { documentTabs, type OpenMode } from "./document-tabs";
@@ -35,6 +37,16 @@ export async function mount() {
   onAppearanceChange(({ editing }) => { if (editing.previewTabs === false) tabs.pin(); });
   const editorRoot = element("div", "editor-root");
   editorRoot.id = "workspace-editor-panel";
+  editorRoot.addEventListener("dragover",event => {
+    if (event.dataTransfer?.types.includes("application/x-jot-reference")) event.preventDefault();
+  },true);
+  editorRoot.addEventListener("drop",event => {
+    const id = Number(event.dataTransfer?.getData("application/x-jot-reference"));
+    if (!id || !editor) return;
+    event.preventDefault(); event.stopPropagation();
+    const current = editor, point = {x:event.clientX,y:event.clientY};
+    void notes.read(id).then(note => { if (editor === current) current.insertReference(note.markdown,point); }).catch(report);
+  },true);
   const outline = element("aside", "workspace-outline jot-document-outline");
   outline.id = "document-outline";
   outline.hidden = true;
@@ -75,7 +87,7 @@ export async function mount() {
     }).catch(report);
   });
   const pickWindow = windowPicker();
-  const addSource = () => pickWindow(t("添加来源窗口"), t("添加"), async choice => {
+  const addSource = () => pickWindow(t("添加要贴靠的应用"), t("添加"), async choice => {
     const key = await sources.add(choice);
     void library.showSource(key).catch(report);
   });
@@ -132,7 +144,7 @@ export async function mount() {
     editor.setMenuContext(true, card.attached, card.file ? "file" : card.folder === null ? "draft" : "archive");
     library.setActive(id, card.file ?? card.archivePath);
     filePath.update(card);
-    const action = () => incoming.attached ? t("更换宿主窗口") : t("挂载到窗口");
+    const action = () => incoming.attached ? t("更换贴靠的应用") : t("贴靠到应用");
     bindLabel(sourceButton, "text", () => action() + "…");
     bindLabel(sourceButton, "aria-label", action);
     hostLabel.hidden = !card.attached;
@@ -279,6 +291,8 @@ export async function mount() {
   searchField.append(icon("search"), finder.input, shortcutHint(element("kbd", "workspace-search-key"), "search"));
   finder.panel.prepend(searchField);
   finder.panel.dataset.noDrag = "";
+  const center = (commands = false) => openCenter({ command:id => editor?.command(id), file:() => editor?.file(),
+    terminal:async () => (await panel()).toggle() }, commands);
   const showOverview = () => invoke("show_find", { tiled: true });
   let terminal: Promise<ReturnType<typeof import("./terminal").terminalPanel>> | undefined;
   let mountedTerminal: Awaited<NonNullable<typeof terminal>> | undefined;
@@ -310,17 +324,17 @@ export async function mount() {
   bindWindowMenu(windowButton, windowMenu);
   windowButton.disabled = true;
   windowButton.append(icon("window"));
-  const sourceButton = button(localized("挂载到窗口…"), () => { windowMenu.hidePopover(); return attach(); }, "jot-window-menu-item");
+  const sourceButton = button(localized("贴靠到应用…"), () => { windowMenu.hidePopover(); return attach(); }, "jot-window-menu-item");
   const filePath = documentPath({ current: () => editor, openCopy: open, move });
-  const floatButton = button(localized("作为独立便签打开"), async () => {
+  const floatButton = button(localized("以全局浮窗打开"), async () => {
     windowMenu.hidePopover();
     const current = editor;
     if (!current) return;
     await current.save();
     if (current !== editor) return;
-    if (!current.savedVersion) throw new Error(t("请先输入速记的正文"));
+    if (!current.savedVersion) throw new Error(t("请先输入便签内容"));
     await invoke("float_note", { id: current.id, standalone: true });
-  }, "jot-window-menu-item", localized("独立便签"));
+  }, "jot-window-menu-item", localized("全局便签"));
   sourceButton.hidden = !desktopPlatform.hostWindows;
   windowMenu.append(hostLabel, sourceButton, floatButton);
   metadata.append(filePath.control);
@@ -329,7 +343,9 @@ export async function mount() {
   leading.append(sidebar);
   const update = button("", () => invoke("show_settings", { section: "updates" }));
   update.hidden = true;
-  trailing.append(update, terminalButton);
+  const references = referencePanel(() => editor);
+  const refButton = shortcutHint(iconButton("list",localized("素材便签"),localized("素材便签"),() => references.toggle()),"gatherNotes");
+  trailing.append(update, terminalButton, shortcutHint(iconButton("grid",localized("便签总览"),localized("便签总览"),showOverview),"overview"));
   void watchUpdates(status => {
     update.hidden = status.kind !== "available";
     if (status.kind === "available") bindLabel(update, "text", () => t("更新到 {version}", { version: status.version }));
@@ -337,7 +353,7 @@ export async function mount() {
   if (desktopPlatform.customCaption) {
     const documentTools = element("div", "document-tools");
     add.replaceChildren(icon("add"));
-    documentTools.append(tabs.bar, add, outlineButton, windowButton);
+    documentTools.append(tabs.bar, add, outlineButton, refButton, windowButton);
     documentPane.prepend(documentTools);
     windowMenu.addEventListener("beforetoggle", () => {
       const rect = windowButton.getBoundingClientRect();
@@ -346,16 +362,16 @@ export async function mount() {
     });
   } else {
     leading.append(add);
-    trailing.append(outlineButton, windowButton, shortcutHint(iconButton("settings", localized("设置"), localized("设置"), showSettings), "settings"));
+    trailing.append(outlineButton, refButton, windowButton, shortcutHint(iconButton("settings", localized("设置"), localized("设置"), showSettings), "settings"));
   }
   titlebar.append(leading, finder.panel, trailing, windowMenu);
   configureTitlebar(titlebar);
-  workspace.append(library.sidebar, documentPane, outline);
+  workspace.append(library.sidebar, documentPane, outline, references.pane);
   root.append(titlebar, workspace);
-  workspaceDividers(workspace, library.sidebar, outline, () => { void editor?.remeasure().catch(report); });
+  workspaceDividers(workspace, library.sidebar, outline, references.pane, () => { void editor?.remeasure().catch(report); });
 
   documentDrag(library.sidebar, saveOpenNote,
-    apply => pickWindow(t("挂载到窗口"), t("挂载"), apply), library.showSource);
+    apply => pickWindow(t("贴靠到应用"), t("贴靠"), apply), library.showSource);
 
   async function focusFiles(workspace: boolean) {
     if (library.sidebar.hidden) toggleSidebar();
@@ -370,9 +386,9 @@ export async function mount() {
     newDocument: newDocument,
     terminal: () => openTerminal(currentLocation(), "reveal"),
     save: () => editor?.save(),
-    search: finder.focus,
+    search: () => center(), "command.palette":() => center(true),
     overview: showOverview,
-    gatherNotes: () => invoke("toggle_gathered_notes"),
+    gatherNotes: references.toggle,
     sidebar: toggleSidebar,
     settings: showSettings,
     quit: () => invoke("quit"),
@@ -385,7 +401,7 @@ export async function mount() {
     const actions: Record<string, () => unknown> = {
       "close-tab": () => !document.querySelector("dialog[open]") && closeActive(),
       "next-tab": () => navigateTab(undefined, 1), "previous-tab": () => navigateTab(undefined, -1),
-      new: newDocument, save: () => editor?.save(), file: () => editor?.file(), find: finder.focus,
+      new: newDocument, save: () => editor?.save(), file: () => editor?.file(), find: () => center(), "command.palette":() => center(true),
       overview: showOverview, outline: toggleOutline, move: async () => {
         if (!editor || !card || card.file) return;
         const active = card;
@@ -407,9 +423,11 @@ export async function mount() {
   });
   function refresh(sourcesChanged = true) {
     dirty = false;
+    void references.refresh().catch(report);
     void Promise.all([library.refresh(sourcesChanged), refreshCard(), finder.refresh()]).catch(report);
   }
   const notesListener = listen<NoteId | null>(events.notesChanged, ({ payload }) => {
+    if (!document.hasFocus()) void references.refresh().catch(report);
     if (document.hasFocus()) refresh(payload === null);
     else {
       dirty = true;
@@ -463,4 +481,18 @@ export async function mount() {
   const initial = await invoke<NoteId | null>("initial_note");
   if (initial !== null) await open(initial);
   await receiveDrops();
+  async function takeRequests() {
+    const requests = await invoke<{action:string; id?:number}[]>("take_workspace_requests");
+    for (const {action,id} of requests ?? []) {
+      if (id != null) await open(id);
+      if (action === "file") await editor?.file();
+      else if (action === "references") await references.toggle();
+      else if (action === "terminal") await (await panel()).toggle();
+      else editor?.command(action);
+    }
+  }
+  let processing = Promise.resolve();
+  const drain = () => processing = processing.then(takeRequests).catch(report);
+  await currentWindow.listen("desktop:workspace-requests", drain);
+  await drain();
 }

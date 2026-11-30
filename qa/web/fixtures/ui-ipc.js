@@ -43,6 +43,13 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
     if (cmd==='show_attachment_picker') { window.pickerNote=args.id; return; }
     if (cmd==='plugin:window|close') { window.pickerClosed=true; return; }
     if (cmd==='attach_note') { window.attachedFromQuick = args; return "host"; }
+    if (cmd==='recent_attachment') return null;
+    if (cmd==='active_notes' || cmd==='overview_notes') return window.activeNotes ?? [
+      {note:{...card,id:1},current:false,pinned:false},
+      {note:{...card,id:7,attached:true,source:'会议'},current:true,pinned:false}
+    ];
+    if (cmd==='take_workspace_requests') return [];
+    if (cmd==='dock_drawer') { window.drawerRequest=args; return; }
     if (cmd==='take_dropped_tabs') return [];
     if (cmd==='initial_note') return 1;
     if (cmd==='open_editor_note' || cmd==='read_note') return note;
@@ -56,7 +63,7 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
     if (cmd==='list_folders' || cmd==='list_sources' || cmd==='source_choices') return [];
     if (cmd==='workspace_roots') return ['/work'];
     if (cmd==='workspace_children') return [{name:'会议.md',path:'/work/会议.md',directory:false}];
-    if (cmd==='context_menu') { window.focusOptions=args.labels; return args.labels.findIndex(v=>v?.endsWith('文件树')); }
+    if (cmd==='context_menu') { window.focusOptions=args.labels; return window.pickStatus ? args.labels.findIndex(v=>v?.includes(window.pickStatus)) : args.labels.findIndex(v=>v?.endsWith('文件树')); }
     if (cmd==='locate') { window.located=args.id; return; }
     if (cmd==='list_notes') return {items:[card], more:false};
     if (cmd==='search_document_files') return args.query === '混合' ? Array.from({length:28}, (_,i)=>'/work/混合-'+i+'.md') : [];

@@ -21,8 +21,8 @@ async function expectIndependentNote() {
     const id = Number(floating.slice(6));
     const card = await run("read_card", {id});
     return !card.attached && await run("plugin:window|is_visible", {label:floating})
-      && await run("plugin:window|is_always_on_top", {label:floating});
-  }, "global shortcut did not open a pinned note without a host");
+      && !await run("plugin:window|is_always_on_top", {label:floating});
+  }, "global shortcut did not open a free note without a host");
 }
 
 async function verify() {
@@ -30,7 +30,7 @@ async function verify() {
   const { preferences, shortcutError } = await run("read_settings");
   if (new URL(import.meta.url).searchParams.has("standalone")) {
     if (shortcutError) throw Error(shortcutError);
-    if (preferences.standalone !== "Alt+Shift+Space") throw Error("Missing default independent shortcut");
+    if (preferences.quick !== "Control+Shift+Space") throw Error("Missing default independent shortcut");
     await key("independent-note");
     await expectIndependentNote();
     await record("independent");
@@ -40,7 +40,7 @@ async function verify() {
     if (await key("menu-,") || !await key("menu-j")) throw Error("Restored menu does not match saved preferences");
     await run("save_settings", {preferences: {...preferences, local:{settings:null}}});
     if (await key("menu-j") || await key("menu-,")) throw Error("A cleared menu shortcut still runs");
-    await run("shortcut", {action:"standalone"});
+    await run("new_global_note");
     await expectIndependentNote();
     await record("restored");
     return;
@@ -59,7 +59,6 @@ async function verify() {
     await wait(() => received.at(-1) === "Super+Key" + letter.toUpperCase() &&
       recorder.getAttribute("aria-pressed") === "false", "AppKit did not record Cmd+" + letter);
   }
-  recorder.closest("form").requestSubmit();
   await wait(async () => (await run("read_settings")).preferences.local.settings === "Super+KeyJ", "Save did not persist");
   if (await key("menu-,") || !await key("menu-j")) throw Error("Live AppKit key equivalent did not update");
   // Ask the native registrar to reserve a chord for this process before trying

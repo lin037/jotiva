@@ -1,10 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { folders, imageSettings, type ImageConfig, type ImageMode, type ImageRule, type ImageUpload } from "../../desktop/ipc";
-import { displayPath } from "../../desktop/platform";
 import { bindLabel, localized, message, t, type Label } from "../../i18n";
-import { button, disclosureSummary, element } from "../../ui/dom";
+import { button, disclosureSummary, element, report } from "../../ui/dom";
 import { imageCheck, imageField, imageFolderLabel, imageFolderName, imageInput, imageModeDetail, imageModeName, imageModes,
-  imagePreview, imageUploadFields } from "../../ui/image-controls";
+  imagePreview } from "../../ui/image-controls";
 import { manageFolderImages } from "../../ui/image-dialog";
 import { isDescendant } from "../../ui/file-name";
 
@@ -22,10 +21,21 @@ export function mountImageSettings(page: HTMLElement) {
     const choice = imageInput("image-mode-" + mode, "radio");
     choice.name = "image-mode";
     choice.value = mode;
+    choice.addEventListener("click", () => {
+      if (mode !== "fixed") return;
+      const prior = draft.defaultMode;
+      void folders.choose().then(path => {
+        if (!path) { modeButtons.get(draft.defaultMode)!.checked = true; return; }
+        if (draft.defaultMode !== prior) return;
+        draft.directory = path;
+        draft.defaultMode = mode;
+        placeFields();
+        changed();
+      }).catch(reason => { modeButtons.get(draft.defaultMode)!.checked = true; report(reason); });
+    });
     choice.addEventListener("change", () => {
+      if (mode === "fixed") return;
       draft.defaultMode = mode;
-      otherMode = undefined;
-      otherMethods.open = false;
       placeFields();
       changed();
     });
@@ -37,41 +47,7 @@ export function mountImageSettings(page: HTMLElement) {
   const subfolder = imageInput("image-subfolder");
   subfolder.placeholder = "_assets";
   subfolder.addEventListener("input", () => { draft.subfolder = subfolder.value.trim(); changed(); });
-  const directory = imageInput("image-directory");
-  directory.readOnly = true;
-  const choose = button(localized("选择…"), async () => {
-    const path = await folders.choose();
-    if (path) {
-      draft.directory = path;
-      directory.value = displayPath(path);
-      changed();
-    }
-  });
-  const upload = imageUploadFields("image", value => { Object.assign(draft, value); changed(); });
-  const fields = {
-    relative: imageField(localized("图片子文件夹名称"), subfolder, localized("可填写多层子文件夹，例如 media/images。")),
-    fixed: imageField(localized("图片目录"), directory, undefined, choose),
-    http: upload.node,
-  };
-  const parameters = element("div", "image-parameters image-fields");
-  const otherMethods = element("details", "image-other-methods");
-  const otherChoices = element("div", "image-button-row");
-  const otherParameters = element("div", "image-fields");
-  let otherMode: ImageMode | undefined;
-  const methodButtons = new Map(imageModes.map(mode => {
-    const choice = button(imageModeName[mode], () => {
-      otherMode = mode;
-      placeFields();
-    });
-    otherChoices.append(choice);
-    return [mode, choice] as const;
-  }));
-  otherMethods.append(
-    disclosureSummary(localized("配置其他保存方式")),
-    element("p", "image-help muted", localized("这里的参数供选择该方式的目录规则使用。若规则单独指定了本地图片位置，以规则为准。")),
-    otherChoices, otherParameters,
-  );
-
+  const parameters = imageField(localized("图片子文件夹名称"), subfolder, localized("可填写多层子文件夹，例如 media/images。"));
   const preview = element("p", "image-preview");
   const grouping = imageInput("image-group", "checkbox");
   grouping.addEventListener("input", () => { draft.groupByDocument = grouping.checked; changed(); });
@@ -79,10 +55,10 @@ export function mountImageSettings(page: HTMLElement) {
   compress.addEventListener("input", () => { draft.compress = compress.checked; changed(); });
   const processing = element("div", "image-processing");
   processing.append(
-    imageCheck(localized("按文档名创建子文件夹"), grouping, localized("仅在图片保存在本机时生效。")),
+    imageCheck(localized("按文档名称自动建子文件夹"), grouping, localized("仅在图片保存在本机时生效。")),
     imageCheck(localized("自动压缩静态图片"), compress, localized("减小静态 PNG、JPEG 的体积，保留原尺寸和动图。")),
   );
-  defaults.append(modeOptions, parameters, preview, processing, otherMethods);
+  defaults.append(modeOptions, parameters, preview, processing);
 
   const rules = element("section", "settings-group");
   const ruleRows = element("div", "image-rule-list");
@@ -124,18 +100,11 @@ export function mountImageSettings(page: HTMLElement) {
   let remoteUpdate = false;
   let saving = false;
   let loadNumber = 0;
+  let inboxPath = "";
   const dirty = () => JSON.stringify(draft) !== JSON.stringify(saved.config);
 
   function placeFields() {
-    if (!otherMode || otherMode === draft.defaultMode) otherMode = imageModes.find(mode => mode !== draft.defaultMode);
-    for (const mode of imageModes) {
-      const choice = methodButtons.get(mode)!;
-      const active = mode === draft.defaultMode;
-      choice.hidden = active;
-      choice.setAttribute("aria-pressed", String(mode === otherMode));
-      fields[mode].hidden = !active && mode !== otherMode;
-      (active ? parameters : otherParameters).append(fields[mode]);
-    }
+    parameters.hidden = draft.defaultMode !== "relative";
   }
 
   function changed(feedback = false) {
@@ -155,8 +124,9 @@ export function mountImageSettings(page: HTMLElement) {
       const row = button("", event => editRule(rule.path, event.currentTarget as HTMLElement), "image-folder-choice image-rule");
       ruleButtons.set(rule.path, row);
       row.tabIndex = 0;
-      row.append(imageFolderLabel(rule.path), element("span", "image-help muted", imageModeName[rule.mode]));
-      bindLabel(row, "aria-label", () => t("编辑 {name} 的图片规则", { name: imageFolderName(rule.path) }));
+      const name = () => rule.path === inboxPath ? t("收件箱") : imageFolderName(rule.path);
+      row.append(imageFolderLabel(rule.path, name), element("span", "image-help muted", imageModeName[rule.mode]));
+      bindLabel(row, "aria-label", () => t("编辑 {name} 的图片规则", { name: name() }));
       return row;
     }));
   }
@@ -174,10 +144,7 @@ export function mountImageSettings(page: HTMLElement) {
         const index = draft.rules.findIndex(entry => entry.path === path);
         if (rule && index < 0) draft.rules.push(rule);
         else if (index >= 0) draft.rules.splice(index, 1, ...(rule ? [rule] : []));
-        if (settings) {
-          Object.assign(draft, settings);
-          upload.set(draft);
-        }
+        if (settings) Object.assign(draft, settings);
         addRules.open = false;
         drawRules();
         changed();
@@ -193,11 +160,9 @@ export function mountImageSettings(page: HTMLElement) {
     draft = structuredClone(value.config);
     remoteUpdate = false;
     modeButtons.get(draft.defaultMode)!.checked = true;
-    directory.value = displayPath(draft.directory);
     subfolder.value = draft.subfolder;
     grouping.checked = draft.groupByDocument;
     compress.checked = draft.compress;
-    upload.set(draft);
     placeFields();
     drawRules();
     error.textContent = "";
@@ -224,12 +189,13 @@ export function mountImageSettings(page: HTMLElement) {
     }
   });
 
-  return async () => {
+  return { isDirty:() => !!saved && dirty(), discard:() => { if (saved) setDraft(saved); }, load:async () => {
     const turn = ++loadNumber;
     const [value, roots, archives, inbox] = await Promise.all([
       imageSettings.read(), invoke<string[]>("workspace_roots"), folders.list(), folders.inbox(),
     ]);
     if (turn !== loadNumber || saving || (saved && value.revision < saved.revision)) return;
+    inboxPath = inbox;
     folderChoices.replaceChildren();
     const appendChoices = (title: "工作区" | "归档", entries: { path: string; name?: Label }[]) => {
       if (!entries.length) return;
@@ -241,11 +207,11 @@ export function mountImageSettings(page: HTMLElement) {
       }
     };
     appendChoices("工作区", roots.map(path => ({ path })));
-    appendChoices("归档", [{ path: inbox, name: localized("其他") }, ...archives]);
+    appendChoices("归档", [{ path: inbox, name: localized("收件箱") }, ...archives]);
     if (!saved || !dirty()) setDraft(value);
     else if (value.revision !== saved.revision) {
       remoteUpdate = true;
       changed();
     }
-  };
+  }};
 }

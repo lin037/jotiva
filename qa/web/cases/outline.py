@@ -7,7 +7,7 @@ def sample_document():
     items = "\n".join(f"- [x] 检查项目 {i} {detail}\n  - 验证结果 {detail}" for i in range(18))
     table = "\n".join(f"| 项目 {i} | `verify-document-window-{i}` | {detail} |" for i in range(6))
     table = f"| 范围 | 测试入口 | 结果 |\n| --- | --- | --- |\n{table}"
-    return (f"### 待优化问题\n{items}\n\n### 折叠便签与靠右收拢\n{detail}\n\n"
+    return (f"### 待优化问题\n{items}\n\n### 折叠便签与靠边收起\n{detail}\n\n"
             f"### 便签复核\n\n{table}\n\n{detail}\n\n### 历史验证记录\n\n{table}\n")
 
 

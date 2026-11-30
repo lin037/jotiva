@@ -22,10 +22,10 @@ function payload(data: DataTransfer): Payload | undefined {
 }
 
 export async function attachOnSwitch(id: NoteId) {
-  if (!await allowWindowAccess(t("切换应用挂载"))) return;
+  if (!await allowWindowAccess(t("切换到目标软件以贴靠"))) return;
   const dialog = element("dialog", "sheet jot-dialog");
-  bindLabel(dialog, "aria-label", localized("切换应用挂载"));
-  const title = element("h2", undefined, localized("切换到要挂载的窗口"));
+  bindLabel(dialog, "aria-label", localized("切换到目标软件以贴靠"));
+  const title = element("h2", undefined, localized("请切换到要贴靠的软件窗口"));
   const message = element("p", "form-message", () => t("按 {shortcut} 或点选目标窗口。", { shortcut: desktopPlatform.switchWindow }));
   message.setAttribute("role", "status");
   const actions = element("div", "sheet-actions");

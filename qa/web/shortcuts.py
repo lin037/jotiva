@@ -13,7 +13,7 @@ BINDINGS = [
     ("Meta+KeyN", "newDocument"), ("Meta+KeyS", "save"), ("Meta+KeyK", "search"),
     ("Meta+Shift+KeyO", "overview"), ("Meta+Shift+KeyL", "sidebar"), ("Meta+Comma", "settings"),
     ("Meta+KeyQ", "quit"), ("Meta+KeyW", "closeActive"), ("Meta+Backquote", "main"),
-    ("Alt+Meta+KeyP", "pin"), ("Meta+Enter", "returnHost"), ("Meta+Backslash", "tile"),
+    ("Alt+Meta+KeyP", "pin"), ("Meta+Shift+KeyR", "returnHost"), ("Meta+Shift+KeyP","command.palette"), ("Meta+Backslash", "tile"),
     ("Meta+Digit1", "editor"), ("Meta+Digit2", "workspace"), ("Meta+Digit3", "archive"),
     ("Control+Tab", "nextTab"), ("Control+Shift+Tab", "previousTab"),
 ]

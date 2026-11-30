@@ -101,7 +101,7 @@ fn return_to_host(window: WebviewWindow, id: Option<NoteId>) -> Result<(), Strin
     {
         let owner = window.state::<RwLock<Notes>>().read().unwrap().host(id);
         if let Some(owner) = owner {
-            Native::raise(owner).ok_or("宿主窗口已关闭")?;
+            Native::raise(owner).ok_or("关联应用已关闭")?;
         }
     }
     Ok(())
@@ -180,7 +180,7 @@ fn dismiss_quick(window: WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 fn close_quick(window: WebviewWindow, epoch: u64) -> Result<(), String> {
     if !windows::is_quick(window.label()) {
-        return Err("只有速记窗口可以确认速记关闭".into());
+        return Err("只有便签窗口可以确认便签关闭".into());
     }
     desktop::close_quick(&window, epoch)
 }
@@ -240,7 +240,10 @@ async fn search_notes(
 
 #[tauri::command]
 async fn toggle_gathered_notes(window: WebviewWindow) -> Result<(), String> {
-    windows::on_main_thread(move || desktop::gather::toggle(&window)).await
+    windows::on_main_thread(move || {
+        desktop::request_workspace(window.app_handle(), "references".into(), None)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -331,6 +334,11 @@ async fn create_from_text(
 #[tauri::command]
 async fn float_note(app: AppHandle, id: NoteId, standalone: bool) -> Result<(), String> {
     windows::on_main_thread(move || desktop::float_note(&app, id, standalone)).await
+}
+
+#[tauri::command]
+async fn remove_reference(app: AppHandle, id: NoteId) -> Result<(), String> {
+    windows::on_main_thread(move || desktop::remove_reference(&app, id)).await
 }
 
 #[tauri::command]
@@ -694,6 +702,18 @@ fn save_appearance(app: AppHandle, preferences: AppearancePreferences) -> Result
     Ok(())
 }
 
+#[tauri::command]
+fn palette_theme(app: AppHandle, dark: bool) -> Result<(), String> {
+    set_theme_mode(
+        &app,
+        if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+    )
+}
+
 fn set_theme_mode(app: &AppHandle, mode: ThemeMode) -> Result<(), String> {
     let view = app
         .state::<Mutex<Appearance>>()
@@ -747,6 +767,22 @@ fn install_theme(
 }
 
 #[tauri::command]
+fn delete_theme(window: WebviewWindow, file: String) -> Result<(), String> {
+    if window.label() != windows::SETTINGS {
+        return Err("找不到已安装的主题".into());
+    }
+    let view = window
+        .state::<Mutex<Appearance>>()
+        .lock()
+        .unwrap()
+        .delete_theme(&file)?;
+    if let Some(view) = view {
+        publish_appearance(window.app_handle(), view)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn rename_theme(app: AppHandle, file: String, title: String) -> Result<(), String> {
     let view = app
         .state::<Mutex<Appearance>>()
@@ -780,11 +816,14 @@ struct SettingsView {
 fn read_settings(app: AppHandle) -> SettingsView {
     let state = app.state::<Mutex<Settings>>();
     let settings = state.lock().unwrap();
+    let preferences = settings.preferences.clone();
+    let shortcut_error = settings.shortcut_error.clone();
+    drop(settings);
     SettingsView {
-        preferences: settings.preferences.clone(),
+        preferences,
         defaults: Preferences::default(),
         trusted: Native::permission(false),
-        shortcut_error: settings.shortcut_error.clone(),
+        shortcut_error,
         windows: desktop::counts(&app),
     }
 }
@@ -795,9 +834,18 @@ fn save_settings(window: WebviewWindow, preferences: Preferences) -> Result<(), 
         return Err("请在设置窗口保存快捷键".into());
     }
     let app = window.app_handle();
-    settings::shortcuts::validate_local(&preferences)?;
     let state = app.state::<Mutex<Settings>>();
     let previous = state.lock().unwrap().preferences.clone();
+    if previous.notes != preferences.notes
+        && (Preferences {
+            notes: preferences.notes,
+            ..previous.clone()
+        }) == preferences
+    {
+        state.lock().unwrap().update_notes(preferences.notes)?;
+        return desktop::refresh_dock(app);
+    }
+    settings::shortcuts::validate_local(&preferences)?;
     let quick = preferences.quick.clone();
     let local = preferences.local.clone();
     let changed = previous.local != local;
@@ -871,11 +919,11 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let mut labels = Vec::new();
     for (id, source) in [
         ("open-main", "打开 Jotiva"),
-        ("new-quick", "新建便签"),
+        ("new-quick", "新建全局便签"),
         ("search", "查找便签和文档"),
-        ("overview", "平铺便签"),
-        ("standalone", "独立速记"),
-        ("dock", "靠右收拢 / 还原"),
+        ("overview", "便签总览"),
+        ("standalone", "为当前应用新建贴靠便签"),
+        ("dock", "靠边收起 / 展开"),
         ("open-settings", "设置…"),
         ("quit", "退出 Jotiva"),
     ] {
@@ -973,13 +1021,6 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == windows::MAIN
-                && matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_))
-                && desktop::gather::active(window.app_handle())
-                && let Some(main) = window.get_webview_window(windows::MAIN)
-            {
-                desktop::report(desktop::gather::follow_main(&main));
-            }
             if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
                 && window.label() != windows::SETTINGS
                 && windows::picker_owner(window.label()).is_none()
@@ -1001,7 +1042,6 @@ fn main() {
             }
             if matches!(event, WindowEvent::Destroyed) {
                 if window.label() == windows::MAIN {
-                    desktop::report(desktop::gather::restore(window.app_handle()));
                     window.state::<terminal::Terminal>().shutdown();
                 }
                 desktop::window_destroyed(window.app_handle(), window.label());
@@ -1050,6 +1090,16 @@ fn main() {
             list_sources,
             toggle_gathered_notes,
             source_choices,
+            desktop::recent_attachment,
+            desktop::active_notes,
+            desktop::overview_notes,
+            remove_reference,
+            desktop::overview_pin,
+            desktop::workspace_request,
+            desktop::take_workspace_requests,
+            palette_theme,
+            desktop::dock_drawer,
+            desktop::new_global_note,
             register_source,
             attach_note,
             show_attachment_picker,
@@ -1094,6 +1144,7 @@ fn main() {
             filing::read_filing,
             filing::filing_key,
             filing::save_filing,
+            filing::test_filing_connection,
             choose_folder,
             save_folder,
             move_note,
@@ -1130,6 +1181,7 @@ fn main() {
             settings::appearance::list_theme_files,
             install_theme,
             rename_theme,
+            delete_theme,
             read_settings,
             save_settings,
             record_shortcut,

@@ -9,7 +9,7 @@ fn command(action: &str, service: &str, url: &str) -> Command {
         c.arg(if service.ends_with(".images") {
             "--label=Jotiva Images"
         } else {
-            "--label=Jotiva Jev"
+            "--label=Jotiva AI"
         });
     }
     c.args(["application", service, "endpoint", url]);
@@ -27,7 +27,7 @@ pub fn read(service: &str, url: &str) -> Result<Option<String>, String> {
     if out.status.code() == Some(1) && out.stderr.is_empty() {
         Ok(None)
     } else {
-        Err("无法读取系统密钥环".into())
+        Err("无法读取系统密码库".into())
     }
 }
 pub fn remove(service: &str, url: &str) -> Result<(), String> {
@@ -69,6 +69,6 @@ pub fn prompt(service: &str, url: &str) -> Result<(), String> {
     if child.wait().map_err(|e| e.to_string())?.success() {
         Ok(())
     } else {
-        Err("系统密钥环未能保存密钥".into())
+        Err("系统密码库未能保存密钥".into())
     }
 }

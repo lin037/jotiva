@@ -43,6 +43,7 @@ export interface Stylesheet {
 export interface WorkspaceLayout {
   sidebar: number | null;
   outline: number | null;
+  references?:number | null;
 }
 
 export interface Appearance extends AppearancePreferences {

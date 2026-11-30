@@ -469,21 +469,34 @@ static id active_window(AXUIElementRef application, JotObservedApp *observation,
     return focused;
 }
 
-int64_t jot_focused_choice(void) {
-    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+static int64_t choice_for_app(NSRunningApplication *front, uint64_t excluded) {
     if (!front || front.processIdentifier == getpid()) return 0;
     if (!AXIsProcessTrusted()) return -2;
     AXUIElementRef app = AXUIElementCreateApplication(front.processIdentifier);
     AXUIElementSetMessagingTimeout(app, 0.08f);
     id window = active_window(app, observed[@(front.processIdentifier)], nil);
     CFRelease(app);
-    if (!window) return -2;
+    if (!window || (excluded && window_id(observed[@(front.processIdentifier)], (__bridge AXUIElementRef)window).unsignedLongLongValue == excluded)) return -2;
     CFTypeRef value = NULL;
     AXUIElementCopyAttributeValue((__bridge AXUIElementRef)window, kAXTitleAttribute, &value);
     id title = CFBridgingRelease(value);
     NSString *name = front.localizedName ?: @"当前应用";
     NSString *source = [title isKindOfClass:NSString.class] && [title length] ? [NSString stringWithFormat:@"%@ · %@", name, title] : name;
     return issue_drop_choice(@{@"application":front, @"window":window, @"source":source});
+}
+
+int64_t jot_focused_choice(void) {
+    return choice_for_app(NSWorkspace.sharedWorkspace.frontmostApplication, 0);
+}
+
+char *jot_recent_choice(int pid, uint64_t excluded) {
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    if (!app || app.terminated) return NULL;
+    int64_t choice = choice_for_app(app, excluded);
+    if (choice <= 0) return NULL;
+    NSDictionary *entry = entry_for_choice(choice);
+    NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"choice":@(choice), @"app":app.localizedName ?: @"", @"title":entry[@"source"]} options:0 error:nil];
+    return strdup([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
 }
 
 // 0 means the drag stayed in Jotiva, -1 is the desktop, -2 is an unidentified external window.

@@ -50,7 +50,8 @@ pub const QUICK: &str = "quick";
 #[derive(Clone, Copy)]
 pub enum QuickSize {
     Summary,
-    Dock(usize),
+    DockHandle,
+    DockDrawer(usize),
     Edit,
     Search,
     Overview,
@@ -188,7 +189,7 @@ pub fn attachment_picker(owner: &WebviewWindow, id: NoteId) -> tauri::Result<()>
         Some(window) => window,
         None => {
             let window = builder(app, label)
-                .title(crate::i18n::t("挂载到窗口"))
+                .title(crate::i18n::t("贴靠到应用"))
                 .inner_size(460.0, 380.0)
                 .min_inner_size(320.0, 240.0)
                 .parent(owner)?
@@ -265,7 +266,10 @@ pub fn present(
     let preferred = match size {
         QuickSize::Summary => note_size.folded(scale),
         QuickSize::Edit => note_size.expanded(scale),
-        QuickSize::Dock(count) => scaled(232.0, 60.0 + count.clamp(1, 9) as f64 * 35.0),
+        QuickSize::DockHandle => LogicalSize::new(12., 108.),
+        QuickSize::DockDrawer(count) => {
+            LogicalSize::new(264., (104. + count as f64 * 52.).min(screen.height * 0.75))
+        }
         QuickSize::Search => scaled(472.0, 416.0),
         QuickSize::Overview => scaled(900.0, 585.0),
     };
@@ -276,7 +280,7 @@ pub fn present(
     let width = preferred.width.min(limit.width);
     let height = preferred.height.min(limit.height);
     let minimum = match size {
-        QuickSize::Dock(_) => LogicalSize::new(164.0, 44.0),
+        QuickSize::DockHandle | QuickSize::DockDrawer(_) => LogicalSize::new(12., 44.),
         QuickSize::Summary => LogicalSize::new(248.0, 44.0),
         _ => LogicalSize::new(248.0, 145.0),
     };
@@ -293,13 +297,32 @@ pub fn present(
     } else {
         height
     };
-    let origin = position(
-        screen,
-        width,
-        anchor_height,
-        centered,
-        if docked { None } else { saved_origin },
-    );
+    let origin = if matches!(size, QuickSize::DockDrawer(_) | QuickSize::DockHandle) {
+        let left = window
+            .state::<Mutex<crate::settings::Settings>>()
+            .lock()
+            .unwrap()
+            .preferences
+            .notes
+            .dock_edge
+            == crate::settings::Edge::Left;
+        LogicalPosition::new(
+            if left {
+                screen.x
+            } else {
+                screen.x + screen.width - width
+            },
+            screen.y + (screen.height - height) / 2.,
+        )
+    } else {
+        position(
+            screen,
+            width,
+            anchor_height,
+            centered,
+            if docked { None } else { saved_origin },
+        )
+    };
     // Increasing the minimum on a folded window can resize it immediately.
     // Apply that constraint after placing the full-height frame in one step.
     let current = window

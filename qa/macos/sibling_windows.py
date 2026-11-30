@@ -26,13 +26,13 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, gather)
                 text = json.loads(path.read_bytes()).get("markdown", "")
                 tag, _, payload = text.partition("\n")
                 if tag == "#probe:error":
-                    raise AssertionError((payload, [p.name for p in (data / "notes" / "其他").glob("probe-*.md")]) if dock else payload)
+                    raise AssertionError((payload, [p.name for p in (data / "notes" / "收件箱").glob("probe-*.md")]) if dock else payload)
                 if tag == "#probe:" + kind:
                     return json.loads(payload)
             if app.poll() is not None:
                 break
             time.sleep(.07)
-        raise TimeoutError((kind, [p.name for p in (data / "notes" / "其他").glob("probe-*.md")]))
+        raise TimeoutError((kind, [p.name for p in (data / "notes" / "收件箱").glob("probe-*.md")]))
 
     try:
         stage("main-ready")
@@ -53,10 +53,7 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, gather)
                 stage(marker)
                 send(f"key 16 {(1 << 20) | (1 << 17)}")  # macOS virtual Y with Command and Shift
                 assert response() == "posted"
-            for host in ("A", "B"):
-                stage("return-Fixture " + host)
-                send(host)
-            print("Native attached note gather passed.", stage("gather-verified"), flush=True)
+            print("Native reference panel shortcut and insertion passed.", stage("gather-verified"), flush=True)
             return
         if dock:
             send("A")
@@ -146,7 +143,7 @@ if __name__ == "__main__":
     cli.add_argument("--repeat-shortcut", action="store_true", help="Create both notes with the default global shortcut")
     cli.add_argument("--restart", action="store_true", help="Verify both attached windows return after restarting Jotiva")
     cli.add_argument("--dock", action="store_true", help="Check folded picker, individual dock rows and group restoration")
-    cli.add_argument("--gather", action="store_true", help="Gather two hosts beside the focused editor and return their note windows")
+    cli.add_argument("--gather", action="store_true", help="Toggle the reference panel with two attached notes and insert into the focused editor")
     options = cli.parse_args()
     keep_main = options.main_open
     identifier = f"io.github.lin037.jot.qa.siblings{time.time_ns():x}"
