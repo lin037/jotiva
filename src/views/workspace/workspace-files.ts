@@ -17,7 +17,7 @@ import { manageFolderImages } from "../../features/image-rules/dialog";
 
 
 
-export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknown, flush: (paths: string[]) => Promise<void>, newTerminal: OpenTerminal) {
+export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknown, flush: (paths: string[]) => Promise<void>, newTerminal: OpenTerminal, currentNote: () => NoteId | undefined) {
   const panel = element("div", "workspace-files");
   bindLabel(panel, "aria-label", localized("工作区文件"));
   const expanded = new Set<string>();
@@ -200,7 +200,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     const menu = directory ? [
       { label: t("新建文档"), run: () => createFile(row) },
       { label: t("新建文件夹…"), run: () => createDirectory(row) },
-      { label: t("图片管理…"), run: () => manageFolderImages(path, row) },
+      { label: t("图片管理…"), run: () => manageFolderImages(path, row, { id: currentNote() }) },
     ] : [
       { label: t("打开"), run: async () => openNote(await openLibraryFile(path)) },
       { label: t("在新窗口打开"), run: async () => api.openDocumentWindow({ id: await openLibraryFile(path) }) },

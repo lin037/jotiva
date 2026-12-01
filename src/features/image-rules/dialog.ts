@@ -1,244 +1,352 @@
-import { folders, imageSettings, type ImageConfig, type ImageMode, type ImageRule, type ImageUpload } from "../../api";
+import { folders, imageSettings, showSettings, type ImageRule, type NoteId } from "../../api";
 import { displayPath } from "../../desktop/platform";
 import { bindLabel, localized, message, t, type Label } from "../../i18n";
-import { button, disclosureSummary, element } from "../../ui/dom";
+import { button, element } from "../../ui/dom";
+import { confirmDialog } from "../../ui/feedback";
 import {
-imageField,imageFolderLabel,imageFolderName,imageInput,imageModeDetail,imageModeName,imageModes,
-imagePreview,imageRuleFields,imageUploadFields
+  defaultImageDirectory, folderRulePath, imageChoice, imageChoices, imageDirectoryField, imageField,
+  imageFolderName, imageInput, imageModeName, imagePath, imagePreview, ruleFolder, ruleSummary,
+  type ImageChoice,
 } from "./controls";
 import "../../styles/dialog.css";
 
 type Snapshot = Awaited<ReturnType<typeof imageSettings.read>>;
-interface FolderRuleDraft {
-  read: (path: string) => Snapshot;
-  apply: typeof imageSettings.saveFolder;
-  focusAfterClose: (path: string) => void;
+type FolderChoice = { path: string; title: Label };
+type FolderGroup = { title?: Label; items: FolderChoice[] };
+
+export function pickRuleFolder(title: Label, groups: FolderGroup[], browse = false): Promise<string | undefined> {
+  return new Promise(resolve => {
+    const dialog = element("dialog", "sheet jot-dialog image-folder-picker");
+    const search = imageInput("image-folder-search", "search");
+    bindLabel(dialog, "aria-label", title);
+    bindLabel(search, "placeholder", localized("搜索文件夹…"));
+    bindLabel(search, "aria-label", localized("搜索文件夹…"));
+    const results = element("div", "image-folder-results");
+    const footer = element("div", "sheet-actions");
+    let selected: string | undefined;
+    function choose(path: string) {
+      selected = path;
+      dialog.close();
+    }
+    if (browse) footer.append(button(localized("选择其他文件夹…"), async () => {
+      const path = await folders.choose();
+      if (path && dialog.open) choose(path);
+    }));
+    footer.append(button(localized("取消"), () => dialog.close()));
+    function draw() {
+      const query = search.value.trim().toLocaleLowerCase();
+      results.replaceChildren();
+      for (const group of groups) {
+        const items = group.items.filter(({ title, path }) =>
+          ((typeof title === "string" ? title : title()) + " " + path).toLocaleLowerCase().includes(query));
+        if (!items.length) continue;
+        if (group.title) results.append(element("h3", "image-folder-group", group.title));
+        for (const { title, path } of items) {
+          const row = button(title, () => choose(path), "image-folder-choice");
+          row.append(element("small", "image-help muted", displayPath(path)));
+          results.append(row);
+        }
+      }
+      if (!results.childElementCount) results.append(element("p", "image-help muted", localized("没有匹配的文件夹")));
+    }
+    search.oninput = draw;
+    search.onkeydown = event => {
+      if (event.isComposing || !["ArrowDown", "Enter"].includes(event.key)) return;
+      event.preventDefault();
+      const first = results.querySelector("button");
+      if (event.key === "Enter") first?.click();
+      else first?.focus();
+    };
+    dialog.append(element("h2", undefined, title), search, results, footer);
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(selected); }, { once: true });
+    document.body.append(dialog);
+    draw();
+    dialog.showModal();
+    search.focus();
+  });
 }
 
-export async function manageFolderImages(path: string, origin: HTMLElement, draft?: FolderRuleDraft) {
+export function confirmRemoveImageRule(name: string, inherited?: string) {
+  return confirmDialog(t("移除「{name}」的图片规则？", { name }), t("移除规则"), {
+    detail: inherited ? t("移除后将继承「{name}」的规则。", { name: inherited }) : t("移除后将使用全局默认。"),
+  });
+}
+
+interface RuleDialogOptions {
+  id?: NoteId;
+  initial?: ImageRule;
+  onSaved?: (view: Snapshot) => void;
+  configureUpload?: (draft: ImageRule) => void;
+  focusAfterClose?: () => void;
+}
+
+export async function manageFolderImages(path: string, origin: HTMLElement, options: RuleDialogOptions = {}) {
   if (document.querySelector(".image-folder-dialog[open]")) return;
-  const dialog = element("dialog", "sheet jot-dialog image-folder-dialog");
+  const dialog = element("dialog", "sheet jot-dialog sheet-with-scroll-body image-folder-dialog");
   const form = element("form");
   form.noValidate = true;
-  const title = element("h2", undefined, localized("此文件夹的图片保存方式"));
+  const title = element("h2", undefined, localized("文件夹图片规则"));
   title.id = "image-folder-dialog-title";
   dialog.setAttribute("aria-labelledby", title.id);
-  const body = element("div", "image-dialog-body");
-  const context = element("p", "image-help image-current");
+
+  const name = element("strong", "image-folder-name");
+  const context = element("p", "image-help muted");
+  const header = element("header", "image-dialog-header");
+  const copy = button(localized("复制已有规则…"), async () => {
+    const path = await pickRuleFolder(localized("复制已有规则…"), [{
+      items: others().map(rule => ({ path: rule.path, title: imageFolderName(rule.path) })),
+    }]);
+    const original = others().find(rule => rule.path === path);
+    if (original && dialog.open) setDraft(original);
+  }, "image-plain-action");
+  const identity = element("div");
+  identity.append(name, context);
+  header.append(identity, copy);
+
+  const choices = imageChoices("folder-image-mode", localized("图片保存方式"), value => {
+    selected = value;
+    render();
+  });
+  const directory = imageDirectoryField("folder-image-directory", render);
+  const upload = element("select");
+  upload.id = "folder-image-upload";
+  const configure = button(localized("新建上传配置…"), async () => {
+    if (options.configureUpload) {
+      options.configureUpload(draft());
+      dialog.close("configure");
+    } else await showSettings({ section: "imageUpload" });
+  });
+  const uploadField = imageField(localized("上传配置"), upload, undefined, configure);
+  const fields = element("div", "image-fields");
+  const fieldError = element("p", "image-error");
+  fieldError.id = "folder-image-field-error";
+  fieldError.setAttribute("role", "status");
+  fields.append(directory.row, uploadField, fieldError);
+  const preview = imagePreview();
+  const body = element("div", "sheet-scroll-body image-dialog-body");
+  body.append(header, choices.group, fields, preview.node);
   const error = element("p", "image-error");
   error.setAttribute("role", "alert");
-  const saveHint = element("p", "image-help muted", localized("应用后，点击图片管理页的「保存设置」使规则生效。"));
   const actions = element("div", "sheet-actions");
+  const remove = button(localized("移除规则"), async () => {
+    const inherited = snapshot.folder?.inheritedRule;
+    if (await confirmRemoveImageRule(name.textContent || "", inherited && imageFolderName(inherited.path) || undefined))
+      await persist(null);
+  }, "image-plain-action image-remove-rule");
   const cancel = button(localized("取消"), () => dialog.close());
-  const back = button(localized("返回"), () => goBack?.());
-  const reload = button(localized("重新载入"), () => load());
-  const save = element("button", "primary", localized("应用"));
+  const reload = button(localized("重新载入"), () => load(true));
+  const save = element("button", "primary", localized("保存"));
   save.type = "submit";
-  actions.append(back, cancel, reload, save);
-  const inbox = folders.inbox();
-  let inboxPath: string | undefined;
-  const folderName = (value: string) => value === inboxPath ? t("收件箱") : imageFolderName(value);
-  const folderLabel = imageFolderLabel(path, () => folderName(path));
-  form.append(title, folderLabel, context, body, error, actions);
-  if (draft) actions.before(saveHint);
+  const primaryActions = element("div", "image-dialog-primary");
+  primaryActions.append(reload, cancel, save);
+  actions.append(remove, primaryActions);
+  form.append(title, body, error, actions);
   dialog.append(form);
-  document.body.append(dialog);
+
+  let snapshot: Snapshot;
+  let selected: ImageChoice = "local";
+  let originalStorage: { rule: ImageRule; path: string } | undefined;
+  let uploadId: string | undefined;
+  let loading = true;
+  let saving = false;
+  let stale = false;
+  let valid = false;
+  let closing = false;
+  let inboxPath: string | undefined;
+  let serial = 0;
+  let readSerial = 0;
+  let timer: ReturnType<typeof setTimeout>;
+  const own = () => snapshot.folder?.effectiveRule?.path === path ? snapshot.folder.effectiveRule : null;
+  const others = () => snapshot.config.rules.filter(rule => rule.path !== path);
+  function draft(): ImageRule {
+    if (selected === "http") return { path, mode: "http", directory: "", subfolder: "", uploadProfile: uploadId };
+    if (originalStorage && imagePath(directory.input.value).path === originalStorage.path) {
+      return { ...originalStorage.rule, path };
+    }
+    return { path, mode: "fixed", directory: folderRulePath(directory.input.value), subfolder: "" };
+  }
+
+  function setDraft(rule?: ImageRule | null) {
+    selected = rule ? imageChoice(rule.mode) : "local";
+    directory.input.value = rule && rule.mode !== "http" ? ruleFolder(rule, snapshot.config) : defaultImageDirectory(snapshot.config);
+    originalStorage = rule && rule.mode !== "http" ? { rule, path: imagePath(directory.input.value).path } : undefined;
+    uploadId = rule?.uploadProfile ?? undefined;
+    render();
+  }
+
+  function showError(text: string, fieldValidation = false) {
+    error.textContent = fieldValidation ? "" : text;
+    fieldError.textContent = fieldValidation ? text : "";
+    const input = selected === "local" ? directory.input : upload;
+    if (fieldValidation && text) {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-errormessage", fieldError.id);
+    } else {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-errormessage");
+    }
+  }
+
+  function render() {
+    bindLabel(name, "text", () => path === inboxPath ? t("收件箱") : imageFolderName(path));
+    name.title = displayPath(path);
+    const effective = snapshot.folder?.effectiveRule;
+    bindLabel(context, "text", () => {
+      if (own()) return t("此文件夹有独立规则");
+      const description = effective ? ruleSummary(effective, snapshot.config) : imageModeName[imageChoice(snapshot.config.defaultMode)]();
+      return effective
+        ? t("继承自 {name} · {location}", { name: imageFolderName(effective.path), location: description })
+        : t("使用全局默认 · {location}", { location: description });
+    });
+    choices.select(selected);
+    copy.hidden = !others().length;
+    remove.hidden = !own();
+    directory.row.hidden = selected !== "local";
+    uploadField.hidden = selected !== "http";
+    upload.value = uploadId ?? "";
+    const input = imagePath(directory.input.value);
+    const followsDocuments = originalStorage?.rule.mode === "relative" && originalStorage.path === input.path;
+    bindLabel(directory.help, "text", () => {
+      if (input.absolute) return t("绝对路径直接指向指定文件夹。");
+      const folder = name.textContent || imageFolderName(path);
+      return followsDocuments
+        ? t("这条规则从每篇文档所在的文件夹算起。修改路径后会从「{name}」算起。", { name: folder })
+        : t("图片存放目录以「{name}」为起点。../assets 指该文件夹旁边的 assets。", { name: folder });
+    });
+    preview.node.hidden = true;
+    valid = false;
+    syncActions();
+    clearTimeout(timer);
+    const turn = ++serial;
+    if (stale) return;
+    showError("");
+    const value = draft();
+    if (selected === "http" && !snapshot.config.uploads.some(profile => profile.id === (uploadId ?? snapshot.config.defaultUpload))) return;
+    if (selected === "local") {
+      if (!input.path) { showError(t("请输入图片目录。"), true); return; }
+      if ((!input.absolute && (input.path.startsWith("/") || input.path.includes(":"))) || /[\x00-\x1f\x7f]/u.test(input.path)) {
+        showError(t("请输入有效的图片目录。"), true);
+        return;
+      }
+    }
+    timer = setTimeout(async () => {
+      try {
+        const result = await imageSettings.preview(path, value, options.id);
+        if (turn !== serial || !dialog.open) return;
+        const uploading = value.mode === "http";
+        const reference = uploading ? "网络链接"
+          : result.link?.startsWith("file:") ? "本机文件链接" : "Markdown 相对链接";
+        const rows: [Label, Label][] = [];
+        if (result.location !== null) {
+          rows.push(uploading ? [localized("上传配置"), result.location]
+            : [localized("绝对路径"), displayPath(result.location)]);
+        }
+        rows.push([localized("引用方式"), localized(reference)]);
+        preview.set(rows);
+        preview.node.hidden = false;
+        valid = true;
+      } catch (reason) {
+        if (turn === serial && dialog.open) {
+          showError(message(String(reason)), true);
+        }
+      }
+      syncActions();
+    }, 120);
+  }
+
+  function drawUploadOptions() {
+    const defaultUpload = snapshot.config.uploads.find(profile => profile.id === snapshot.config.defaultUpload);
+    const defaultOption = element("option", undefined, defaultUpload
+      ? () => t("默认 · {name}", { name: defaultUpload.name }) : localized("选择上传配置"));
+    defaultOption.value = "";
+    upload.replaceChildren(defaultOption, ...snapshot.config.uploads.map(profile => {
+      const option = element("option", undefined, profile.name);
+      option.value = profile.id;
+      return option;
+    }));
+    upload.hidden = !snapshot.config.uploads.length;
+    uploadField.querySelector("label")!.hidden = upload.hidden;
+    configure.classList.toggle("image-full-row", upload.hidden);
+  }
+
+  function syncActions() {
+    body.inert = loading || saving || stale;
+    save.disabled = loading || saving || stale || !valid;
+    reload.hidden = !stale;
+    reload.disabled = loading || saving;
+    cancel.disabled = saving;
+  }
+
+  async function load(reset = false) {
+    const turn = ++readSerial;
+    if (!snapshot || reset) loading = true;
+    syncActions();
+    try {
+      const [next, inbox] = await Promise.all([imageSettings.read(path),
+        inboxPath ?? folders.inbox().catch(() => undefined)]);
+      if (!dialog.open || turn !== readSerial || saving) return;
+      inboxPath = inbox;
+      if (!next.folder) throw Error(t("无法读取文件夹的图片设置。"));
+      if (!reset && snapshot && next.revision === snapshot.revision) return;
+      if (!reset && snapshot && JSON.stringify(next.folder) !== JSON.stringify(snapshot.folder)) {
+        stale = true;
+        showError(t("图片设置已在别处更新，请重新载入后再保存。"));
+        return;
+      }
+      path = next.folder.path;
+      snapshot = next;
+      drawUploadOptions();
+      stale = false;
+      if (reset) setDraft(own());
+      else if (loading) setDraft(options.initial ?? own());
+      else render();
+    } catch (reason) {
+      stale = true;
+      showError(message(String(reason)));
+    } finally {
+      if (turn === readSerial) { loading = false; syncActions(); }
+    }
+  }
+
+  async function persist(rule: ImageRule | null) {
+    if (loading || saving || stale) return;
+    saving = true;
+    syncActions();
+    showError("");
+    try {
+      const view = await imageSettings.saveFolder(path, rule, snapshot.revision);
+      options.onSaved?.(view);
+      dialog.close("saved");
+    } catch (reason) {
+      const latest = await imageSettings.read(path).catch(() => undefined);
+      stale = latest !== undefined && latest.revision !== snapshot.revision;
+      showError(message(String(reason)));
+    } finally {
+      saving = false;
+      syncActions();
+    }
+  }
+
+  const refresh = () => { if (dialog.open && !closing && !saving && !loading && !stale) void load(); };
+  upload.onchange = () => { uploadId = upload.value || undefined; render(); };
+  form.onsubmit = event => { event.preventDefault(); if (valid) void persist(draft()); };
+  dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
   dialog.addEventListener("close", () => {
+    closing = true;
+    clearTimeout(timer);
+    window.removeEventListener("focus", refresh);
     dialog.remove();
+    if (dialog.returnValue === "configure") return;
     requestAnimationFrame(() => {
-      if (draft && dialog.returnValue === "applied") draft.focusAfterClose(path);
+      if (options.focusAfterClose) options.focusAfterClose();
       else origin.focus({ preventScroll: true });
     });
   }, { once: true });
-  dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
-
-  let snapshot: Snapshot;
-  let goBack: (() => void) | undefined;
-  let selection: ImageRule | null = null;
-  let upload: (() => ImageUpload) | undefined;
-  let saving = false;
-  let stale = false;
-
-  function show(content: HTMLElement[], previous?: () => void, commit = false) {
-    body.replaceChildren(...content);
-    error.textContent = "";
-    goBack = previous;
-    back.hidden = !previous;
-    bindLabel(back, "text", localized(draft && previous === ruleSources ? "规则选项" : "返回"));
-    save.hidden = !commit;
-    saveHint.hidden = !commit;
-    reload.hidden = true;
-    save.disabled = false;
-    (body.querySelector<HTMLElement>("button[data-current]")
-      ?? body.querySelector<HTMLElement>("select, input, button, summary")
-      ?? cancel).focus();
-  }
-
-  function option(title: Label, detail: Label, selected: boolean, action: () => void) {
-    const choice = button("", action, "image-dialog-choice");
-    choice.append(element("strong", undefined, title), element("small", "image-help muted", detail));
-    if (selected) {
-      choice.dataset.current = "";
-      choice.append(element("small", "image-current", localized("当前")));
-    }
-    return choice;
-  }
-
-  function modes() {
-    const { config, folder } = snapshot;
-    const current = folder!.effectiveRule;
-    const grid = element("div", "image-choices");
-    for (const mode of imageModes) {
-      const active = !current && config.defaultMode === mode;
-      grid.append(option(imageModeName[mode], imageModeDetail[mode], active, () => configure(ruleFor(mode), modes)));
-    }
-    grid.append(option(localized("目录规则"), localized("套用已有规则，或为这个文件夹自定义。"), !!current, ruleSources));
-    show([grid]);
-  }
-
-  function ruleFor(mode: ImageMode): ImageRule {
-    return { path, mode, directory: "", subfolder: "" };
-  }
-
-  function customize(previous?: () => void) {
-    const current = snapshot.folder!.effectiveRule;
-    configure(current ? { ...current, path } : ruleFor(snapshot.config.defaultMode), previous, true);
-  }
-
-  function ruleSources() {
-    const { config, folder } = snapshot;
-    const choices = element("div", "image-fields");
-    const current = folder!.effectiveRule;
-    const sources = config.rules.filter(rule => rule.path !== path);
-    if (!sources.length && current?.path !== path) {
-      customize(draft ? undefined : modes);
-      return;
-    }
-    choices.append(button(localized(current?.path === path ? "编辑当前规则" : "立即自定义"), () => customize(ruleSources)));
-    if (sources.length) {
-      const useRule = element("details", "image-other-methods");
-      useRule.append(disclosureSummary(localized("选择已有规则")),
-        element("p", "image-help muted", localized("套用后可调整参数和保存。之后两条规则各自独立。")));
-      for (const rule of sources) {
-        const pick = button("", () => configure({ ...rule, path }, ruleSources, true), "image-folder-choice");
-        pick.append(imageFolderLabel(rule.path, () => folderName(rule.path)), element("small", "image-help muted", imageModeName[rule.mode]));
-        useRule.append(pick);
-      }
-      choices.append(useRule);
-    }
-    if (current?.path === path) {
-      choices.append(button(localized("恢复继承"), () => configure(null, ruleSources)));
-    }
-    show([choices], draft ? undefined : modes);
-  }
-
-  function configure(rule: ImageRule | null, previous?: () => void, custom = false) {
-    selection = rule;
-    const { folder } = snapshot;
-    const config: ImageConfig = { ...snapshot.config };
-    const inherited = folder!.inheritedRule;
-    const fields = element("div", "image-fields");
-    const preview = element("p", "image-preview");
-    const heading = element("h3", "image-section-title", () =>
-      rule ? imageModeName[rule.mode]() : t("恢复继承"));
-    const uploadFields = imageUploadFields("folder-image", value => { Object.assign(config, value); updatePreview(); }, draft ? undefined : path);
-    const uploadPanel = element("details", "image-other-methods");
-    uploadPanel.open = !config.endpoint;
-    uploadPanel.append(
-      disclosureSummary(localized("上传服务设置")),
-      element("p", "image-help muted", localized("此上传服务也用于其他选择 上传到图床 / 服务器的文档。")),
-      uploadFields.node,
-    );
-    upload = rule ? uploadFields.read : undefined;
-
-    let fixed: HTMLElement | undefined;
-    if (custom && rule) fields.append(imageRuleFields("folder-image-rule", rule, updatePreview));
-    else if (rule?.mode === "fixed") {
-      const input = imageInput("folder-image-directory");
-      input.readOnly = true;
-      input.value = displayPath(config.directory);
-      const choose = button(localized("选择…"), async () => {
-        const directory = await folders.choose();
-        if (directory) {
-          rule.directory = directory;
-          input.value = displayPath(directory);
-          updatePreview();
-        }
-      });
-      fixed = imageField(localized("图片目录"), input, undefined, choose);
-      fields.append(fixed);
-    } else if (!rule) {
-      fields.append(element("p", "image-help muted", () => inherited
-        ? t("将使用上级目录 {name} 的规则。", { name: folderName(inherited.path) })
-        : t("将使用全局默认方式。")));
-    }
-
-    function updatePreview() {
-      const applied = rule ?? inherited;
-      imagePreview(preview, config, applied?.mode ?? config.defaultMode, applied);
-      uploadPanel.hidden = rule?.mode !== "http";
-      if (fixed) fixed.hidden = rule?.mode !== "fixed";
-    }
-    fields.append(uploadPanel, preview);
-    updatePreview();
-    show(custom ? [fields] : [heading, fields], previous, true);
-    uploadFields.set(config);
-  }
-
-  async function load() {
-    stale = false;
-    show([element("p", "image-help muted", localized("正在读取图片设置…"))]);
-    try {
-      const [value, directory] = await Promise.all([draft ? draft.read(path) : imageSettings.read(path), inbox]);
-      inboxPath = directory;
-      bindLabel(folderLabel.firstElementChild!, "text", () => folderName(path));
-      if (!dialog.open) return;
-      if (!value.folder) throw new Error(t("无法读取文件夹的图片设置。"));
-      snapshot = value;
-      path = value.folder.path;
-      const rule = value.folder.effectiveRule;
-      bindLabel(context, "text", () => {
-        const mode = imageModeName[rule?.mode ?? value.config.defaultMode]();
-        if (!rule) return t("当前方式：{mode}（全局默认）", { mode });
-        if (rule.path === path) return t("当前方式：{mode}（此文件夹的规则）", { mode });
-        return t("当前方式：{mode}（继承自 {name}）", { mode, name: folderName(rule.path) });
-      });
-      if (draft) customize(value.config.rules.length ? ruleSources : undefined);
-      else modes();
-    } catch (reason) {
-      error.textContent = message(reason instanceof Error ? reason.message : String(reason));
-      reload.hidden = false;
-    }
-  }
-
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (save.hidden || saving || stale) return;
-    const missing = form.querySelector<HTMLInputElement>("input:required:invalid");
-    if (missing) {
-      error.textContent = t("请选择图片存放目录。");
-      missing.focus();
-      return;
-    }
-    saving = body.inert = true;
-    for (const control of [save, cancel, back]) control.disabled = true;
-    error.textContent = "";
-    try {
-      await (draft?.apply ?? imageSettings.saveFolder)(path, selection, selection?.mode === "http" ? upload?.() ?? null : null, snapshot.revision);
-      dialog.close("applied");
-    } catch (reason) {
-      error.textContent = message(reason instanceof Error ? reason.message : String(reason));
-      if (!draft) {
-        const current = await imageSettings.read(path).catch(() => undefined);
-        stale = current !== undefined && current.revision !== snapshot.revision;
-      }
-      reload.hidden = !stale;
-    } finally {
-      saving = body.inert = false;
-      cancel.disabled = false;
-      back.disabled = save.disabled = stale;
-    }
-  });
+  window.addEventListener("focus", refresh);
+  document.body.append(dialog);
   dialog.showModal();
   await load();
+  if (dialog.open && !stale) {
+    (choices.group.querySelector<HTMLInputElement>("input:checked") ?? choices.group.querySelector("input"))?.focus();
+  }
 }

@@ -130,11 +130,11 @@ fn multipart_upload_sends_image_and_validates_returned_destination() {
         ("401 Unauthorized", "{}", false),
     ] {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
-        let config = Config {
+        let config = UploadSettings {
             endpoint: format!("http://{}/upload", server.local_addr().unwrap()),
             field: "photo".into(),
             response_pointer: "/data/image".into(),
-            ..Config::default()
+            ..UploadSettings::default()
         };
         let handle = thread::spawn(move || {
             let (mut client, _) = server.accept().unwrap();
@@ -192,6 +192,61 @@ fn multipart_upload_sends_image_and_validates_returned_destination() {
 }
 
 #[test]
+#[ignore = "uses a loopback HTTP listener"]
+fn put_upload_sends_raw_image_and_builds_the_public_link() {
+    use std::io::{BufRead, BufReader};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut config = UploadSettings {
+        name: "Object gateway".into(),
+        method: UploadMethod::Put,
+        endpoint: format!(
+            "http://{}/objects/{{filename}}",
+            listener.local_addr().unwrap()
+        ),
+        public_url: "https://cdn.example.test/pictures/{filename}".into(),
+        ..UploadSettings::default()
+    };
+    config.validate().unwrap();
+    let handle = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(&mut socket);
+        let mut request = String::new();
+        loop {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+            request.push_str(&line);
+        }
+        assert!(request.starts_with("PUT /objects/image%20one.png HTTP/1.1\r\n"));
+        let headers = request.to_ascii_lowercase();
+        assert!(headers.contains("content-type: image/png\r\n"));
+        assert!(headers.contains("authorization: bearer fixture\r\n"));
+        assert!(headers.contains("content-length: 4\r\n"));
+        let mut body = [0; 4];
+        reader.read_exact(&mut body).unwrap();
+        assert_eq!(body, [0x89, b'P', b'N', b'G']);
+        socket
+            .write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .unwrap();
+    });
+    let result = upload::send(
+        &config,
+        "image one.png",
+        "image/png",
+        vec![0x89, b'P', b'N', b'G'],
+        Some("fixture"),
+    );
+    handle.join().unwrap();
+    assert_eq!(
+        result.unwrap(),
+        "https://cdn.example.test/pictures/image%20one.png"
+    );
+}
+
+#[test]
 fn folder_specific_image_paths_and_upload_protocols() {
     let fixture = std::env::temp_dir().join(format!("jot-blog-{}", uuid::Uuid::new_v4()));
     let posts = fixture.join("blog/posts");
@@ -206,8 +261,18 @@ fn folder_specific_image_paths_and_upload_protocols() {
         ]
     });
     let mut config: Config = serde_json::from_value(config_json).unwrap();
+    config.upgrade_upload();
     config.validate(&Config::default()).unwrap();
-    assert!(crate::net::endpoint(&config.endpoint).is_err());
+    assert!(
+        crate::net::endpoint(
+            &config
+                .upload_for(&base.join("test.md"))
+                .unwrap()
+                .settings
+                .endpoint
+        )
+        .is_err()
+    );
     let data = b"GIF89a fixture";
     for (doc, expected, saved) in [
         ("blog/posts/public.md", "../../access/a.gif", "access/a.gif"),
@@ -240,6 +305,79 @@ fn folder_specific_image_paths_and_upload_protocols() {
 }
 
 #[test]
+fn folder_upload_profile_is_the_camel_case_ipc_field_and_overrides_the_default() {
+    let mut config: Config = serde_json::from_value(serde_json::json!({
+        "defaultMode": "http",
+        "defaultUpload": "team",
+        "uploads": [
+            {"id": "team", "name": "Team", "endpoint": "https://team.example.test/upload"},
+            {"id": "private", "name": "Private", "endpoint": "https://private.example.test/upload"}
+        ]
+    }))
+    .unwrap();
+    let path = Path::new("private");
+    let rule: FolderRule = serde_json::from_value(serde_json::json!({
+        "path": path, "mode": "http", "uploadProfile": "private"
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&rule).unwrap()["uploadProfile"],
+        "private"
+    );
+    config.set_rule(path, Some(rule));
+    assert_eq!(
+        config
+            .upload_for(Path::new("private/posts/a.md"))
+            .unwrap()
+            .id,
+        "private"
+    );
+    assert_eq!(
+        config
+            .upload_for(Path::new("private-archive/a.md"))
+            .unwrap()
+            .id,
+        "team"
+    );
+}
+
+#[test]
+fn relative_route_preview_matches_written_link_and_encodes_special_path_segments() {
+    let fixture = std::env::temp_dir().join(format!("jot-image-preview-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(fixture.join("posts/2026")).unwrap();
+    let base = fixture.canonicalize().unwrap();
+    let folder = base.join("posts");
+    let doc = folder.join("2026/记录.md");
+    let mut config = Config {
+        group_by_document: true,
+        rules: vec![FolderRule {
+            path: folder,
+            mode: Destination::Fixed,
+            directory: PathBuf::from("${ruleDir}/../图 (草稿)#1"),
+            subfolder: String::new(),
+            upload_profile: None,
+        }],
+        ..Config::default()
+    };
+    config.validate(&Config::default()).unwrap();
+    let route = local::route(&doc, &config, Destination::Fixed).unwrap();
+    let directory = route.base.join(&route.parts);
+    let link = route.link(&directory.join("diagram.png")).unwrap();
+    assert!(!directory.exists(), "preview must not create a directory");
+    assert!(link.starts_with("../../") && link.contains("%28") && link.contains("%23"));
+    let bytes = b"\x89PNG\r\n\x1a\nfixture";
+    let written = local::save(&doc, &config, Destination::Fixed, "diagram", "png", bytes).unwrap();
+    assert_eq!(link, written);
+    assert_eq!(
+        local::read(&doc, &written, std::slice::from_ref(&directory)),
+        Some(("image/png", bytes.to_vec())),
+    );
+    config.rules[0].directory = PathBuf::from("${ruleDir}/C:/images");
+    assert!(config.rules[0].fixed_path().is_err());
+    fs::remove_dir_all(fixture).unwrap();
+}
+
+#[test]
 fn folder_rules_persist_match_components_and_inherit_the_nearest_parent() {
     use super::config::FolderRule;
     let base = std::env::temp_dir().join(format!("jot-image-rules-{}", uuid::Uuid::new_v4()));
@@ -255,10 +393,19 @@ fn folder_rules_persist_match_components_and_inherit_the_nearest_parent() {
         mode,
         directory: PathBuf::new(),
         subfolder: String::new(),
+        upload_profile: None,
     };
     let mut config = Config {
         default_mode: Destination::Relative,
-        endpoint: "https://example.test/upload".into(),
+        default_upload: Some("primary".into()),
+        uploads: vec![UploadProfile {
+            id: "primary".into(),
+            settings: UploadSettings {
+                name: "Primary".into(),
+                endpoint: "https://example.test/upload".into(),
+                ..UploadSettings::default()
+            },
+        }],
         directory: shared.clone(),
         rules: vec![
             make_rule(&nested, Destination::Http),
@@ -300,7 +447,7 @@ fn folder_rules_persist_match_components_and_inherit_the_nearest_parent() {
     assert!(incomplete.validate(&config).is_err());
     incomplete = config.clone();
     incomplete.rules.push(make_rule(&base, Destination::Http));
-    incomplete.endpoint.clear();
+    incomplete.default_upload = None;
     assert!(incomplete.validate(&config).is_err());
 
     fs::write(

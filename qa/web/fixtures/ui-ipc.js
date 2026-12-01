@@ -17,7 +17,7 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
       listeners.push(args.handler); events.set(args.event,listeners); return args.handler;
     }
     if (cmd==='read_image_settings') return {revision:0,folder:null,config:{defaultMode:'relative',rules:[],subfolder:'_assets',
-      directory:'',groupByDocument:false,compress:false,endpoint:'',field:'file',responsePointer:'/url',bearer:false}};
+      directory:'',groupByDocument:false,compress:false,uploads:[],defaultUpload:null}};
     if (cmd==='read_appearance') return appearance;
     if (cmd==='list_theme_files') return [];
     if (cmd==='accessibility_trusted') return !window.permissionMissing;

@@ -73,14 +73,19 @@ fn subdirectory(root: &Path, parts: &Path) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-pub(super) fn save(
-    doc: &Path,
+pub(super) struct Route<'a> {
+    pub(super) base: PathBuf,
+    pub(super) parts: PathBuf,
+    doc_dir: &'a Path,
+    mode: Destination,
+    template: bool,
+}
+
+pub(super) fn route<'a>(
+    doc: &'a Path,
     config: &Config,
     mode: Destination,
-    stem: &str,
-    ext: &str,
-    bytes: &[u8],
-) -> Result<String, String> {
+) -> Result<Route<'a>, String> {
     let doc_dir = doc.parent().ok_or("文档路径无效")?;
     let rule = config.rule_for(doc);
     let template = mode == Destination::Fixed
@@ -103,30 +108,71 @@ pub(super) fn save(
             doc.file_stem().and_then(|s| s.to_str()).unwrap_or("note"),
         ));
     }
-    let root = base.canonicalize().map_err(|e| e.to_string())?;
-    if mode == Destination::Fixed && root != base {
+    Ok(Route {
+        base,
+        parts,
+        doc_dir,
+        mode,
+        template,
+    })
+}
+
+impl Route<'_> {
+    pub(super) fn link(&self, path: &Path) -> Result<String, String> {
+        if self.mode == Destination::Fixed {
+            let absolute = tauri::Url::from_file_path(path).map_err(|_| "无法生成图片地址")?;
+            let link = if self.template {
+                #[cfg(windows)]
+                if dunce::simplified(self.doc_dir).components().next()
+                    != dunce::simplified(path).components().next()
+                {
+                    return Err("图片目录与文档位于不同的卷，无法生成相对引用。".into());
+                }
+                tauri::Url::from_directory_path(self.doc_dir)
+                    .ok()
+                    .and_then(|doc| doc.make_relative(&absolute))
+                    .filter(|link| !link.starts_with('/') && tauri::Url::parse(link).is_err())
+                    .ok_or("无法生成相对图片引用。")?
+            } else {
+                absolute.into()
+            };
+            return Ok(link.replace('(', "%28").replace(')', "%29"));
+        }
+        let relative = path
+            .strip_prefix(&self.base)
+            .map_err(|error| error.to_string())?;
+        Ok(relative
+            .iter()
+            .map(|s| {
+                percent_encoding::utf8_percent_encode(&s.to_string_lossy(), SEGMENT).to_string()
+            })
+            .collect::<Vec<_>>()
+            .join("/"))
+    }
+}
+
+pub(super) fn save(
+    doc: &Path,
+    config: &Config,
+    mode: Destination,
+    stem: &str,
+    ext: &str,
+    bytes: &[u8],
+) -> Result<String, String> {
+    let mut route = route(doc, config, mode)?;
+    let root = route.base.canonicalize().map_err(|e| e.to_string())?;
+    if mode == Destination::Fixed && root != route.base {
         return Err("图片目录已移动或被替换，请重新选择".into());
     }
-    let folder = subdirectory(&root, &parts).map_err(|e| e.to_string())?;
-    let path = storage::numbered_path(&folder, stem, ext, |p| storage::create_file(p, bytes))
-        .map_err(|e| e.to_string())?;
-    if mode == Destination::Fixed {
-        let url = tauri::Url::from_file_path(path).map_err(|_| "无法生成图片地址")?;
-        if template {
-            return tauri::Url::from_directory_path(doc_dir)
-                .ok()
-                .and_then(|doc| doc.make_relative(&url))
-                .ok_or_else(|| "无法生成图片地址".into());
-        }
-        return Ok(url.into());
-    }
-    // Encode individual segments, keeping directory separators portable in Markdown.
-    let relative = path.strip_prefix(&root).map_err(|e| e.to_string())?;
-    Ok(relative
-        .iter()
-        .map(|s| percent_encoding::utf8_percent_encode(&s.to_string_lossy(), SEGMENT).to_string())
-        .collect::<Vec<_>>()
-        .join("/"))
+    route.base = root;
+    let folder = subdirectory(&route.base, &route.parts).map_err(|e| e.to_string())?;
+    let mut link = String::new();
+    storage::numbered_path(&folder, stem, ext, |path| {
+        link = route.link(path).map_err(io::Error::other)?;
+        storage::create_file(path, bytes)
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(link)
 }
 
 const SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS

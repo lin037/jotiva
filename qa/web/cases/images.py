@@ -11,14 +11,48 @@ def check_image_settings_and_picker(browser, url, ipc):
       const native = window.__TAURI_INTERNALS__.invoke;
       window.__TAURI_INTERNALS__.convertFileSrc = path => path.endsWith('.svg') ? '/fixture.svg' : '/fixture.png';
       window.__TAURI_INTERNALS__.invoke = async (cmd, args, options) => {
-        if (cmd === 'save_image_settings') {
-          const saved = {config:args.config, revision:args.revision+1, folder:null};
+        if (['read_image_settings','save_image_settings','save_image_folder','preview_image_route',
+          'save_image_upload_profile'].includes(cmd)) {
+          const saved = localStorage.imageSettings
+            ? JSON.parse(localStorage.imageSettings)
+            : await native('read_image_settings');
+          if (!localStorage.imageSettings) saved.config.directory = '/older-photos';
+          const folder = () => args.folder ? {path:args.folder, inheritedRule:null,
+            effectiveRule:saved.config.rules.find(rule => rule.path === args.folder) ?? null} : null;
+          if (cmd === 'read_image_settings') return {...saved, folder:folder()};
+          if (cmd === 'preview_image_route') {
+            const rule = args.rule;
+            const location = rule?.directory?.slice(11) || '';
+            if (rule?.directory?.startsWith('/')) return {
+              location:rule.directory, link:'file://' + rule.directory + '/diagram.png',
+            };
+            if (rule?.mode === 'http') {
+              const profile = saved.config.uploads.find(p => p.id === (rule.uploadProfile ?? saved.config.defaultUpload));
+              if (!profile) throw Error('请选择有效的图片上传配置。');
+              const link = profile.method === 'put' ? profile.publicUrl.replace('{filename}', 'diagram.png') : null;
+              return {location:profile.name, link};
+            }
+            return {
+              location: rule?.directory === '${ruleDir}/../assets' ? '/assets' : args.folder + '/' + (location || '_assets'),
+              link: (location ? location + '/' : rule?.directory === '${ruleDir}' ? '' : '_assets/') + 'diagram.png',
+            };
+          }
+          if (args.revision !== saved.revision) throw Error('图片设置已在别处更新，请重新载入后再保存。');
+          if (cmd === 'save_image_settings') saved.config = {...args.config, rules:saved.config.rules, uploads:saved.config.uploads};
+          else if (cmd === 'save_image_upload_profile') {
+            if (args.id) saved.config.uploads = saved.config.uploads.filter(profile => profile.id !== args.id);
+            if (args.profile) saved.config.uploads.push({...args.profile, id:args.id ?? 'profile-' + (saved.revision + 1)});
+          }
+          else {
+            saved.config.rules = saved.config.rules.filter(rule => rule.path !== args.folder);
+            if (args.rule) saved.config.rules.push(args.rule);
+          }
+          saved.revision++;
           localStorage.setItem('imageSettings', JSON.stringify(saved));
-          return saved;
+          return {...saved, folder:folder()};
         }
-        if (cmd === 'read_image_settings' && localStorage.imageSettings) return JSON.parse(localStorage.imageSettings);
         if (cmd === 'image_key') return args.address === 'https://upload.example.test/images';
-        if (cmd === 'choose_folder') return '/photos';
+        if (cmd === 'choose_folder') { window.pickedFolders = (window.pickedFolders || 0) + 1; return '/photos'; }
         if (cmd === 'workspace_roots') return ['/work', '/work/' + 'LongPath'.repeat(35)];
         if (cmd === 'list_folders') return [{id:10,name:'Meetings',path:'/archive/meetings',description:'',classify:false}];
         if (cmd === 'image_options') return {revision:3, mode:'relative', compress:JSON.parse(localStorage.imageSettings).config.compress};
@@ -39,115 +73,171 @@ def check_image_settings_and_picker(browser, url, ipc):
     """)
     settings = context.new_page()
     settings.goto(url + "?view=settings")
+    expect(settings.get_by_role("button", name="图片管理", exact=True)).to_be_visible()
     def open_images():
         settings.get_by_role("button", name="图片管理", exact=True).click()
 
     open_images()
     form = settings.locator(".image-settings-form")
-    save = form.get_by_role("button", name="保存设置")
+    save = form.get_by_role("button", name="保存设置", exact=True)
     status = form.locator(".image-save-bar [role=status]")
-    preview = form.locator(".image-settings-defaults > .image-preview")
-    expect(form.locator("#image-subfolder")).to_have_value("_assets")
-    expect(form.locator("#image-directory")).to_be_hidden()
-    expect(form.locator("#image-endpoint")).to_be_hidden()
+    expect(form.locator("#image-directory")).to_have_value("_assets")
     form.locator("#image-group").check()
-    expect(preview).to_contain_text("每篇文档有自己的图片文件夹。")
     expect(status).to_have_text("有未保存的更改")
     form.get_by_role("button", name="放弃更改").click()
     expect(form.locator("#image-group")).not_to_be_checked()
-    expect(preview).to_have_text("图片会存到文档旁的「_assets」文件夹。")
     expect(save).to_be_disabled()
 
-    form.locator("#image-mode-fixed").check()
-    expect(form.locator("#image-directory")).to_have_count(0)
-    expect(preview).to_have_text("图片会存到你选的文件夹。")
-    expect(preview).not_to_contain_text("/photos")
+    directory = form.locator("#image-directory")
+    expect(form.get_by_role("radio")).to_have_count(2)
+    expect(form.locator("#image-mode-local")).to_be_checked()
+    expect(directory).to_be_editable()
+    expect(form.get_by_text("相对路径从每篇文档所在的文件夹算起。", exact=True)).to_be_visible()
+    expect(form.get_by_text("要让路径从指定文件夹算起，请在下方「按目录单独设置」添加规则。", exact=True)).to_be_visible()
+    create_upload = form.get_by_role("button", name="新建上传配置…", exact=True)
+    create_upload.click()
+    settings.get_by_role("dialog", name="新建上传配置", exact=True).get_by_role("button", name="取消").click()
+    expect(form.locator("#image-mode-local")).to_be_checked()
+    directory.fill("media/images")
+    form.get_by_role("button", name="选择文件夹…").click()
+    expect(directory).to_have_value("/photos")
+    expect(form.get_by_text("绝对路径直接指向指定文件夹。", exact=True)).to_be_visible()
+    layout = [directory.bounding_box(), create_upload.bounding_box()]
     form.locator("#image-mode-http").check()
-    expect(form.locator("#image-endpoint")).to_have_count(0)
+    expect(directory).to_be_editable()
+    assert [directory.bounding_box(), create_upload.bounding_box()] == layout
+    expect(save).to_be_disabled()
+    form.locator("#image-mode-local").check()
+    expect(directory).to_have_value("/photos")
+    form.locator("#image-mode-http").check()
     form.locator("#image-compress").check()
-
-    expect(form.get_by_text("配置其他保存方式", exact=True)).to_have_count(0)
-
-    dialog = settings.get_by_role("dialog", name="此文件夹的图片保存方式")
-    apply = dialog.get_by_role("button", name="应用", exact=True)
-    add = form.get_by_text("添加目录规则", exact=True)
-
-    def open_folder(name):
-        add.click()
-        form.locator(".image-folder-choice").get_by_text(name, exact=True).click()
-        expect(dialog.locator(".image-folder-label strong").first).to_have_text({"Meetings": "meetings"}.get(name, name))
-
-    open_folder("work")
-    expect(form.locator(".image-rule")).to_have_count(0)
-    dialog.get_by_role("button", name="取消", exact=True).click()
-    expect(form.locator(".image-rule")).to_have_count(0)
-    form.locator(".image-folder-choice").get_by_text("work", exact=True).click()
-    dialog.get_by_label("保存方式", exact=True).select_option("fixed")
-    dialog.get_by_label("保存位置").select_option("relative")
-    dialog.get_by_label("相对位置", exact=True).fill("../access")
-    expect(dialog.locator(".image-preview")).to_have_text("图片会存到上面设置的位置。")
-    expect(dialog.locator(".image-preview")).not_to_contain_text("access")
-    expect(dialog).not_to_contain_text("/work")
-    apply.click()
-    expect(dialog).to_have_count(0)
-    first = form.get_by_role("button", name="编辑 work 的图片规则", exact=True)
-    expect(first).to_be_focused()
+    assert settings.evaluate("window.pickedFolders") == 1
     assert settings.evaluate("localStorage.getItem('imageSettings')") is None
 
+    dialog = settings.get_by_role("dialog", name="文件夹图片规则", exact=True)
+    apply = dialog.get_by_role("button", name="保存", exact=True)
+    add = settings.get_by_role("button", name="添加目录规则", exact=True)
+    def open_folder(name):
+        add.click()
+        picker = settings.get_by_role("dialog", name="添加目录规则")
+        picker.get_by_role("searchbox").fill(name)
+        picker.get_by_role("button", name=name).first.click()
+        expect(dialog.locator(".image-folder-name")).to_be_visible()
+
+    open_folder("work")
+    dialog.get_by_role("button", name="取消", exact=True).click()
+    expect(settings.locator(".image-rule")).to_have_count(0)
+    open_folder("work")
+    expect(dialog.get_by_role("radio")).to_have_count(2)
+    expect(dialog.locator("select")).to_be_hidden()
+    expect(dialog.get_by_role("radio", name="存到文件夹")).to_be_checked()
+    relative = dialog.locator("#folder-image-directory")
+    for invalid in ("", "C:/assets"):
+        relative.fill(invalid)
+        expect(apply).to_be_disabled()
+        expect(relative).to_have_attribute("aria-invalid", "true")
+    relative.fill("/photos")
+    routing = dialog.locator(".image-preview")
+    expect(routing.locator("dt")).to_have_text(["绝对路径", "引用方式"])
+    expect(routing.locator("dd")).to_have_text(["/photos", "本机文件链接"])
+    relative.fill("../assets")
+    expect(dialog.get_by_text("图片存放目录以「work」为起点。", exact=False)).to_be_visible()
+    expect(routing.locator("dd")).to_have_text(["/assets", "Markdown 相对链接"])
+    expect(dialog.get_by_text("示例文档", exact=False)).to_have_count(0)
+    apply.click()
+    expect(dialog).to_have_count(0)
+    first = settings.get_by_role("button", name="编辑 work 的图片规则", exact=True)
+    expect(first).to_be_focused()
+    persisted = settings.evaluate("JSON.parse(localStorage.imageSettings).config")
+    assert persisted["rules"][0]["directory"] == "${ruleDir}/../assets"
+    assert persisted["defaultMode"] == "relative" and not persisted["compress"]
+    expect(form.locator("#image-mode-http")).to_be_checked()
+    expect(form.locator("#image-compress")).to_be_checked()
+
     open_folder("Meetings")
-    dialog.get_by_label("保存方式", exact=True).select_option("http")
-    dialog.locator("#folder-image-bearer").check()
-    expect(dialog.get_by_role("button", name="配置密钥…")).to_be_disabled()
-    dialog.locator("#folder-image-endpoint").fill("https://upload.example.test/images")
-    expect(dialog.get_by_text("此服务已配置密钥。")).to_be_visible()
-    dialog.locator("#folder-image-pointer").fill("/data/url")
-    expect(preview).not_to_contain_text("https://upload.example.test/images")
+    dialog.get_by_role("radio", name="上传到图床").check()
+    expect(apply).to_be_disabled()
+    dialog.get_by_role("button", name="新建上传配置…").click()
+    expect(dialog).to_have_count(0)
+    editor = settings.get_by_role("dialog", name="新建上传配置", exact=True)
+    editor.locator("#image-name").fill("团队图床")
+    editor.locator("#image-endpoint").fill("https://upload.example.test/images")
+    editor.locator("#image-bearer").check()
+    expect(editor.get_by_text("此服务已配置密钥。")).to_be_visible()
+    editor.locator("#image-pointer").fill("/data/url")
+    field = editor.locator("#image-field").bounding_box()
+    pointer = editor.locator("#image-pointer").bounding_box()
+    assert abs(field["x"] - pointer["x"]) < 2 and abs(field["width"] - pointer["width"]) < 2
+    preview = editor.locator(".image-upload-preview")
+    expect(preview).to_contain_text("POST https://upload.example.test/images")
+    expect(preview).to_contain_text("multipart/form-data")
+    expect(preview).to_contain_text("/data/url")
+    expect(preview).to_contain_text("临时凭证")
+    expect(editor.locator("#image-method")).to_have_css("appearance", "none")
+    settings.set_viewport_size({"width": 680, "height": 510})
+    editor.locator(".image-upload-body").evaluate("pane => { pane.scrollTop = pane.scrollHeight; }")
+    expect(editor.get_by_role("heading", name="新建上传配置")).to_be_in_viewport()
+    expect(preview.get_by_text("Markdown 引用示例", exact=True)).to_be_in_viewport()
+    expect(editor.get_by_role("button", name="保存", exact=True)).to_be_in_viewport()
+    editor.get_by_role("button", name="保存", exact=True).click()
+    expect(editor).to_have_count(0)
+    settings.get_by_role("button", name="继续编辑图片规则…").click()
+    expect(dialog.get_by_role("radio", name="上传到图床")).to_be_checked()
+    expect(routing.locator("dd")).to_have_text(["团队图床", "网络链接"])
     apply.click()
-    open_folder("收件箱")
-    dialog.get_by_label("保存方式", exact=True).select_option("relative")
-    dialog.get_by_label("图片子文件夹名称").fill("media/notes")
-    apply.click()
-    inbox = form.get_by_role("button", name="编辑 收件箱 的图片规则", exact=True)
-    add.click()
-    for preset in ("default", "ink", "material", "blueprint"):
-        settings.evaluate("""async themePreset => testEvent('desktop:appearance-changed',
-          {...await __TAURI_INTERNALS__.invoke('read_appearance'), themePreset, mode:'dark', baseSize:18})""", preset)
-        for width in (475, 680):
-            settings.set_viewport_size({"width": width, "height": 510})
-            bounds = form.evaluate("""form => {
-              const panel = form.closest('.settings-content');
-              panel.scrollTop = 0;
-              const edge = panel.getBoundingClientRect().left + panel.clientWidth;
-              const outside = [...form.querySelectorAll('*')].filter(node =>
-                node.getBoundingClientRect().width && node.getBoundingClientRect().right > edge + 1);
-              const footer = form.querySelector('.image-save-bar').getBoundingClientRect();
-              return [panel.scrollWidth - panel.clientWidth,
-                outside.map(node => [node.id || node.className || node.tagName, node.clientWidth]),
-                footer.bottom <= panel.getBoundingClientRect().bottom + 1];
-            }""")
-            assert bounds[0] <= 1 and not bounds[1] and bounds[2], (preset, width, bounds)
+    expect(dialog).to_have_count(0)
+    create_upload.click()
+    editor.locator("#image-name").fill("项目对象存储")
+    editor.locator("#image-method").select_option("put")
+    editor.locator("#image-endpoint").fill("https://upload.example.test/assets/{filename}")
+    editor.locator("#image-public-url").fill("https://cdn.example.test/pictures/{filename}")
+    expect(preview).to_contain_text("PUT https://upload.example.test/assets/example.png")
+    expect(preview).to_contain_text("image/png")
+    expect(preview).to_contain_text("https://cdn.example.test/pictures/example.png")
+    editor.get_by_role("button", name="保存", exact=True).click()
+    expect(editor).to_have_count(0)
+    form.locator("#image-default-upload").select_option(label="团队图床")
+    profile_picker = form.locator("#image-default-upload").bounding_box()
+    upload_button = form.get_by_role("button", name="编辑上传配置…", exact=True).bounding_box()
+    assert abs(profile_picker["y"] - upload_button["y"]) < 2
+    assert abs(profile_picker["height"] - upload_button["height"]) < 2
+    form.get_by_role("button", name="编辑上传配置…", exact=True).click()
+    profile_editor = settings.get_by_role("dialog", name="编辑上传配置", exact=True)
+    expect(profile_editor.locator("#image-name")).to_have_value("团队图床")
+    profile_editor.get_by_role("button", name="取消").click()
+    directory.fill("media/screenshots")
     save.click()
     expect(status).to_have_text("已保存")
+    settings.get_by_role("button", name="编辑 meetings 的图片规则", exact=True).click()
+    dialog.locator("#folder-image-upload").select_option(label="项目对象存储")
+    expect(routing.locator("dt")).to_have_text(["上传配置", "引用方式"])
+    expect(routing.locator("dd")).to_have_text(["项目对象存储", "网络链接"])
+    apply.click()
+    expect(dialog).to_have_count(0)
+    persisted = settings.evaluate("JSON.parse(localStorage.imageSettings).config")
+    assert len(persisted["uploads"]) == 2
+    assert persisted["defaultUpload"] != persisted["rules"][1]["uploadProfile"]
+    assert persisted["directory"] == "/older-photos" and persisted["localDirectoryAbsolute"] is False
+
     settings.reload()
     open_images()
     expect(form.locator("#image-mode-http")).to_be_checked()
-    assert settings.evaluate("JSON.parse(localStorage.imageSettings).config.responsePointer") == "/data/url"
     expect(form.locator("#image-compress")).to_be_checked()
+    expect(directory).to_have_value("media/screenshots")
     first.click()
-    expect(dialog.get_by_label("保存方式", exact=True)).to_have_value("fixed")
-    expect(dialog.get_by_label("相对位置", exact=True)).to_have_value("../access")
+    expect(relative).to_have_value("../assets")
+    for preset in ("default", "material"):
+        settings.evaluate("""async themePreset => testEvent('desktop:appearance-changed',
+          {...await __TAURI_INTERNALS__.invoke('read_appearance'), themePreset, mode:'dark', baseSize:18})""", preset)
+        settings.set_viewport_size({"width": 475, "height": 510})
+        assert dialog.evaluate("dialog => dialog.scrollWidth <= dialog.clientWidth + 1")
+        assert apply.bounding_box()["y"] + apply.bounding_box()["height"] <= 510
     dialog.get_by_role("button", name="取消", exact=True).click()
-    inbox.click()
-    expect(dialog.get_by_label("图片子文件夹名称")).to_have_value("media/notes")
-    dialog.get_by_role("button", name="取消", exact=True).click()
-    first.click()
-    dialog.get_by_role("button", name="规则选项", exact=True).click()
-    dialog.get_by_role("button", name="恢复继承", exact=True).click()
-    apply.click()
-    save.click()
-    expect(status).to_have_text("已保存")
-    rules = settings.evaluate("JSON.parse(localStorage.imageSettings).config.rules")
-    assert [r["path"] for r in rules] == ["/archive/meetings", "/tmp/Jotiva/inbox"]
+    settings.get_by_role("button", name="移除 work 的图片规则", exact=True).click()
+    settings.get_by_role("dialog").get_by_role("button", name="移除规则", exact=True).click()
+    expect(first).to_have_count(0)
+    assert [r["path"] for r in settings.evaluate("JSON.parse(localStorage.imageSettings).config.rules")] == ["/archive/meetings"]
+
     page = context.new_page()
     page.goto(url)
     pixels = BytesIO()

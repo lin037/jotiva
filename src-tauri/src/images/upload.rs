@@ -1,8 +1,43 @@
-use super::Config;
+use super::config::{UploadMethod, UploadSettings};
 use reqwest::blocking::multipart;
 use std::{io::Read, time::Duration};
 
 use crate::net::http_endpoint;
+
+const FILENAME: &str = "{filename}";
+const KEY_SAMPLE: &str = "jotiva-image-filename";
+
+pub(super) fn filename_url(template: &str, name: &str) -> Result<tauri::Url, String> {
+    let (before, after) = template
+        .split_once(FILENAME)
+        .filter(|(before, after)| {
+            !after.contains(FILENAME) && !before.contains(KEY_SAMPLE) && !after.contains(KEY_SAMPLE)
+        })
+        .ok_or("PUT 地址必须在路径中包含一个 {filename}。")?;
+    let probe = http_endpoint(&format!("{before}{KEY_SAMPLE}{after}"))?;
+    if !probe.path().contains(KEY_SAMPLE) {
+        return Err("PUT 地址必须在路径中包含一个 {filename}。".into());
+    }
+    const SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS
+        .add(b' ')
+        .add(b'%')
+        .add(b'?')
+        .add(b'#')
+        .add(b'/')
+        .add(b'\\');
+    let name = percent_encoding::utf8_percent_encode(name, SEGMENT);
+    http_endpoint(&format!("{before}{name}{after}"))
+}
+
+pub(super) fn credential_address(
+    method: UploadMethod,
+    address: &str,
+) -> Result<tauri::Url, String> {
+    match method {
+        UploadMethod::Multipart => http_endpoint(address),
+        UploadMethod::Put => filename_url(address, KEY_SAMPLE),
+    }
+}
 
 pub(super) fn credential(service: &str, address: &str) -> Result<String, String> {
     use crate::platform::{CredentialKind, CredentialStore, Native};
@@ -12,20 +47,35 @@ pub(super) fn credential(service: &str, address: &str) -> Result<String, String>
 }
 
 pub(super) fn send(
-    config: &Config,
+    config: &UploadSettings,
     name: &str,
     mime: &str,
     bytes: Vec<u8>,
     key: Option<&str>,
 ) -> Result<String, String> {
-    let url = http_endpoint(&config.endpoint)?;
+    let (url, public) = match config.method {
+        UploadMethod::Multipart => (http_endpoint(&config.endpoint)?, None),
+        UploadMethod::Put => (
+            filename_url(&config.endpoint, name)?,
+            Some(filename_url(&config.public_url, name)?),
+        ),
+    };
     let client = crate::net::client(&url, Duration::from_secs(45)).map_err(|e| e.to_string())?;
-    let part = multipart::Part::bytes(bytes)
-        .file_name(name.to_owned())
-        .mime_str(mime)
-        .map_err(|e| e.to_string())?;
-    let form = multipart::Form::new().part(config.field.clone(), part);
-    let mut request = client.post(url).multipart(form);
+    let mut request = match config.method {
+        UploadMethod::Multipart => {
+            let part = multipart::Part::bytes(bytes)
+                .file_name(name.to_owned())
+                .mime_str(mime)
+                .map_err(|e| e.to_string())?;
+            client
+                .post(url)
+                .multipart(multipart::Form::new().part(config.field.clone(), part))
+        }
+        UploadMethod::Put => client
+            .put(url)
+            .header(reqwest::header::CONTENT_TYPE, mime)
+            .body(bytes),
+    };
     if let Some(key) = key {
         request = request.bearer_auth(key);
     }
@@ -36,6 +86,9 @@ pub(super) fn send(
             crate::i18n::t("图片上传失败"),
             reply.status().as_u16()
         ));
+    }
+    if let Some(public) = public {
+        return Ok(public.into());
     }
     const MAX_REPLY: usize = 64 * 1024;
     let mut body = Vec::new();

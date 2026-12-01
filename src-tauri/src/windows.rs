@@ -136,6 +136,7 @@ pub enum SettingsSection {
     Appearance,
     Editor,
     Images,
+    ImageUpload,
     Filing,
     Shortcuts,
     Windows,

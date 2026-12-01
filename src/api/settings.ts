@@ -48,20 +48,28 @@ export type NotePreferences = { capture: "global" | "attach_current"; dockEdge: 
 export type GlobalBindings = Record<GlobalAction, string | null> & { notes?: NotePreferences; local?: LocalBindings };
 
 export type ImageMode = "relative" | "fixed" | "http";
-export interface ImageRule { path: string; mode: ImageMode; subfolder: string; directory: string }
+export interface ImageRule { path: string; mode: ImageMode; subfolder: string; directory: string; uploadProfile?: string | null }
+export type ImageUploadMethod = "multipart" | "put";
 export interface ImageUpload {
+  name: string;
+  method: ImageUploadMethod;
   endpoint: string;
   field: string;
   responsePointer: string;
   bearer: boolean;
+  publicUrl: string;
 }
-export interface ImageConfig extends ImageUpload {
+export interface ImageUploadProfile extends ImageUpload { id: string }
+export interface ImageConfig {
   defaultMode: ImageMode;
   rules: ImageRule[];
   subfolder: string;
   directory: string;
+  localDirectoryAbsolute?: boolean;
   groupByDocument: boolean;
   compress: boolean;
+  uploads: ImageUploadProfile[];
+  defaultUpload: string | null;
 }
 interface ImageFolder {
   path: string;
@@ -77,13 +85,18 @@ interface ImageSettings {
 export const imageSettings = {
   read: (folder?: string) => invoke<ImageSettings>("read_image_settings", { folder }),
   save: (config: ImageConfig, revision: number) => invoke<ImageSettings>("save_image_settings", { config, revision }),
-  saveFolder: (folder: string, rule: ImageRule | null, upload: ImageUpload | null, revision: number) =>
-    invoke<void>("save_image_folder", { folder, rule, upload, revision }),
-  key: (address: string, action: "check" | "set" | "remove", folder?: string) =>
-    invoke<boolean>("image_key", { address, action, folder }),
+  saveFolder: (folder: string, rule: ImageRule | null, revision: number) =>
+    invoke<ImageSettings>("save_image_folder", { folder, rule, revision }),
+  preview: (folder: string, rule: ImageRule | null, id?: number) =>
+    invoke<{ location: string | null; link: string | null }>("preview_image_route", { folder, rule, id }),
+  saveUpload: (id: string | null, profile: ImageUpload | null, revision: number) =>
+    invoke<ImageSettings>("save_image_upload_profile", { id, profile, revision }),
+  key: (address: string, method: ImageUploadMethod, action: "check" | "set" | "remove") =>
+    invoke<boolean>("image_key", { address, method, action }),
 };
 
 export type Section = "appearance" | "editor" | "images" | "filing" | "shortcuts" | "windows" | "updates";
+export type SettingsTarget = Section | "imageUpload";
 
 export interface SettingsView {
   preferences: GlobalBindings;
@@ -171,7 +184,7 @@ export const saveSettings = (args: { preferences: GlobalBindings }) =>
 export const setStylesheet = (args: { stylesheet?: Stylesheet | null } = {}) =>
   invoke<void>("set_stylesheet", args);
 
-export const showSettings = (args: { section?: Section | null } = {}) =>
+export const showSettings = (args: { section?: SettingsTarget | null } = {}) =>
   invoke<void>("show_settings", args);
 
 export const testFilingConnection = (args: { endpoint: string; protocol: FilingState["protocol"]; model: string }) =>

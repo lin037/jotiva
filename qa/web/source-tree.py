@@ -272,7 +272,7 @@ let draft = '归档草稿';
 let archiveFolder = {{id:9, name:'会议归档', path:'/archive', description:'', classify:false}};
 let imageRevision = 0;
 const imageConfig = {{defaultMode:'relative', subfolder:'_assets', directory:'/photos', groupByDocument:false,
-  compress:false, endpoint:'', field:'file', responsePointer:'/url', bearer:false,
+  compress:false, uploads:[], defaultUpload:null,
   rules:[{{path:'/work', mode:'relative', directory:'', subfolder:'work-images'}}]}};
 const createdArchive = new Map();
 let openedFile;
@@ -317,13 +317,18 @@ window.__TAURI_INTERNALS__ = {{ metadata:{{currentWindow:{{label:'main'}}, curre
     return structuredClone({{revision:imageRevision, config:imageConfig,
       folder:{{path:args.folder, effectiveRule:rule ?? inherited ?? null, inheritedRule:inherited ?? null}}}});
   }}
+  if(cmd==='preview_image_route') {{
+    const relative = args.rule?.directory === '${{ruleDir}}/../assets';
+    const folder = relative ? '/work/assets' : args.folder + '/' + (args.rule?.subfolder || '_assets');
+    return {{location:folder, link:relative ? '../assets/diagram.png' : '_assets/diagram.png'}};
+  }}
   if(cmd==='save_image_folder') {{
     if(args.revision !== imageRevision) throw Error('Stale image settings');
     imageRevision++;
     imageConfig.rules = imageConfig.rules.filter(rule => rule.path !== args.folder);
     if(args.rule) imageConfig.rules.push(args.rule);
     window.savedImageFolder = args;
-    return;
+    return {{revision:imageRevision, config:structuredClone(imageConfig), folder:null}};
   }}
   if(cmd==='workspace_roots') return window.workspaceRoots;
   if(cmd==='workspace_children') return tree.get(args.path).map(name=>({{name, path:args.path+'/'+name, directory:tree.has(args.path+'/'+name)}}));
@@ -483,50 +488,44 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
             assert page.evaluate("window.terminalOrigin") == origin
 
         terminal_here(row, {"kind": "workspace", "path": "/work/会议.md"})
-        def image_settings(selector, path, inherited=False, edit=False):
+        def image_settings(selector, path, edit=False):
             page.evaluate("window.pick = '图片管理…'; window.savedImageFolder = null")
             page.locator(selector).click(button="right")
-            dialog = page.get_by_role("dialog", name="此文件夹的图片保存方式")
+            dialog = page.get_by_role("dialog", name="文件夹图片规则")
             name = "收件箱" if selector == '[data-archive-folder=""]' else path.rsplit("/", 1)[-1]
-            expect(dialog.get_by_text(name, exact=True)).to_be_visible()
-            expect(dialog).not_to_contain_text(path)
-            expect(dialog.locator(".image-dialog-choice")).to_have_count(4)
-            marker = dialog.locator(".image-dialog-choice[data-current]")
-            expect(marker).to_contain_text("目录规则" if inherited or path == "/work" else "存在文档旁边")
+            expect(dialog.locator(".image-folder-name")).to_have_text(name)
+            expect(dialog.get_by_role("radio")).to_have_count(2)
             if not edit:
                 dialog.get_by_role("button", name="取消").click()
                 assert page.evaluate("savedImageFolder") is None
                 return
-            expect(dialog.locator("p.image-current")).to_contain_text("继承自 work")
-            dialog.locator(".image-dialog-choice").filter(has_text="目录规则").click()
-            dialog.get_by_text("选择已有规则", exact=True).click()
-            dialog.locator(".image-folder-choice").filter(has_text="work").click()
-            expect(dialog.locator("#folder-image-rule-subfolder")).to_have_value("work-images")
-            dialog.locator("#folder-image-rule-subfolder").fill("team-images")
-            dialog.get_by_role("button", name="应用", exact=True).click()
+            expect(dialog.locator(".image-dialog-header")).to_contain_text("继承自 work")
+            dialog.get_by_role("button", name="复制已有规则…").click()
+            picker = page.get_by_role("dialog", name="复制已有规则…")
+            picker.get_by_role("button", name="work /work", exact=True).click()
+            expect(dialog.locator("#folder-image-directory")).to_have_value("work-images")
+            dialog.locator("#folder-image-directory").fill("team-images")
+            dialog.get_by_role("button", name="保存", exact=True).click()
             expect(dialog).to_have_count(0)
             assert page.evaluate("savedImageFolder.rule") == {
-                "path": path, "mode": "relative", "directory": "", "subfolder": "team-images"
+                "path": path, "mode": "fixed", "directory": "${ruleDir}/team-images", "subfolder": ""
             }
             page.locator(selector).click(button="right")
-            expect(dialog.locator("p.image-current")).to_contain_text("此文件夹的规则")
-            dialog.locator(".image-dialog-choice").filter(has_text="目录规则").click()
-            dialog.get_by_role("button", name="恢复继承").click()
-            dialog.get_by_role("button", name="应用", exact=True).click()
+            expect(dialog.locator(".image-dialog-header")).to_contain_text("此文件夹有独立规则")
+            dialog.get_by_role("button", name="移除规则").click()
+            confirm = page.get_by_role("dialog", name="移除「小组」的图片规则？")
+            confirm.get_by_role("button", name="移除规则").click()
             expect(dialog).to_have_count(0)
             assert page.evaluate("savedImageFolder.rule") is None
             page.locator(selector).click(button="right")
-            dialog.locator(".image-dialog-choice").filter(has_text="目录规则").click()
-            dialog.get_by_role("button", name="立即自定义").click()
-            dialog.get_by_label("保存方式", exact=True).select_option("fixed")
-            dialog.get_by_label("保存位置").select_option("relative")
-            dialog.get_by_label("相对位置", exact=True).fill("../assets")
-            expect(dialog.locator(".image-preview")).to_have_text("图片会存到上面设置的位置。")
-            dialog.get_by_role("button", name="应用", exact=True).click()
+            dialog.get_by_role("radio", name="存到文件夹").check()
+            dialog.locator("#folder-image-directory").fill("../assets")
+            expect(dialog.locator(".image-preview dd")).to_have_text(["/work/assets", "Markdown 相对链接"])
+            dialog.get_by_role("button", name="保存", exact=True).click()
             expect(dialog).to_have_count(0)
             assert page.evaluate("savedImageFolder.rule.directory") == "${ruleDir}/../assets"
         image_settings('[data-directory="/work"]', "/work")
-        image_settings('[data-directory="/work/小组"]', "/work/小组", inherited=True, edit=True)
+        image_settings('[data-directory="/work/小组"]', "/work/小组", edit=True)
         terminal_here(page.locator('[data-directory="/work/小组"]'), {"kind": "workspace", "path": "/work/小组"})
         for action, value in [("复制绝对路径", "/work/会议.md"), ("复制相对路径", "会议.md")]:
             page.evaluate("action => window.pick = action", action)

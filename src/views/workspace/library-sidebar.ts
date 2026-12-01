@@ -35,7 +35,7 @@ export async function librarySidebar(
   async function flush(paths: string[]) {
     if (current !== undefined && currentPath && paths.includes(currentPath)) await saveOpenNote(current);
   }
-  const files = workspaceFiles(open, flush, newTerminal);
+  const files = workspaceFiles(open, flush, newTerminal, () => current);
   const archive = element("div", "archive-tree");
   const tree = element("div", "library-tree");
   tree.id = "workspace-files-tree";
@@ -174,7 +174,7 @@ export async function librarySidebar(
       void popupMenu(event, [
         { label: t("新建文档"), run: () => createInline(() => createInArchive(row)) },
         terminal,
-        { label: t("图片管理…"), run: () => manageFolderImages(directory, row) },
+        { label: t("图片管理…"), run: () => manageFolderImages(directory, row, { id: current }) },
         ...(group ? [{ label: t("归档目录设置…"), run: () => editFolder(group) }] : []),
         { label: desktopPlatform.reveal, run: () => api.revealFile({ path: directory }) },
         { label: t("复制绝对路径"), run: () => copyText(displayPath(directory)) },

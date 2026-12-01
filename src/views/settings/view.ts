@@ -4,7 +4,7 @@ import { mountShortcuts } from "./shortcuts";
 import { mountWindows } from "./windows";
 import { onWindowEvent } from "../../api/events";
 import * as api from "../../api";
-import type { Section } from "../../api/settings";
+import type { Section, SettingsTarget } from "../../api/settings";
 import { confirmDialog, toast } from "../../ui/feedback";
 import { mountImageSettings } from "./images";
 import { t, bindLabel, localized } from "../../i18n";
@@ -86,14 +86,19 @@ export async function mount() {
     }
     content.scrollTop = 0;
     if (id === "appearance") void themes.load().catch(report);
-    if (id === "images") void loadImages.load().catch(report);
     watchWindows(id);
     if (id === "filing") void loadFiling.load();
+    if (id === "images") await loadImages.load().catch(report);
+  }
+  async function openTarget(target: SettingsTarget) {
+    if (target !== "imageUpload") return show(target);
+    await show("images");
+    if (activeSection === "images") await loadImages.newUpload();
   }
   await Promise.all([
-    onWindowEvent(events.settingsSection, ({ payload }) => show(payload)),
+    onWindowEvent(events.settingsSection, ({ payload }) => { void openTarget(payload).catch(report); }),
     onWindowEvent(events.imageSettingsChanged, () => { void loadImages.load().catch(report); }),
   ]);
-  const initial = (window as Window & { __jotSettingsSection?: Section }).__jotSettingsSection;
-  show(initial ?? "appearance");
+  const initial = (window as Window & { __jotSettingsSection?: SettingsTarget }).__jotSettingsSection;
+  void openTarget(initial ?? "appearance").catch(report);
 }

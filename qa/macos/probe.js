@@ -453,9 +453,13 @@ async function verifyStorage() {
   if (imageFolder.effectiveRule.path !== root || imageFolder.effectiveRule.mode !== "relative") {
     throw Error("The folder's current image rule did not match its parent");
   }
-  await run("save_image_folder", {
-    folder:blog, revision, rule:{path:blog, mode:"fixed", directory:"${ruleDir}/../access"},
-  });
+  const rule = {path:blog, mode:"fixed", directory:"${ruleDir}/../access"};
+  const blogPost = await run("open_library_file", {path:blog + "/posts/entry.md"});
+  const preview = await run("preview_image_route", {folder:blog, rule, id:blogPost});
+  if (preview.location !== root + "/access" || preview.link !== "../../access/diagram.png") {
+    throw Error("Incorrect preview for a nested document: " + JSON.stringify(preview));
+  }
+  await run("save_image_folder", {folder:blog, revision, rule});
   const monitor = await run("plugin:window|current_monitor", {label});
   const windowPosition = {x:monitor.workArea.position.x + 40, y:monitor.workArea.position.y + 40};
   await run("plugin:window|set_position", {label, value:{Physical:windowPosition}});
@@ -464,7 +468,7 @@ async function verifyStorage() {
     return Math.abs(origin.x - windowPosition.x) <= 2 && Math.abs(origin.y - windowPosition.y) <= 2;
   }, "workspace moved off the center of the display");
   const mainSize = await run("plugin:window|outer_size", {label});
-  await run("show_settings", {section:"images"});
+  await run("show_settings", {section:"imageUpload"});
   const settingsMarker = await waitFor(async () => (await run("list_notes", {query:"#probe:settings-opened", offset:0})).items[0],
     "settings window opened");
   const settingsNote = await run("read_note", {id:settingsMarker.id});
@@ -530,10 +534,19 @@ async function verifyStorage() {
   await waitFor(async () => (await run("read_note", {id:archiveImageId})).markdown.includes("http://127.0.0.1:"), "archived note's uploaded image");
   document.execCommand("insertParagraph");
   await waitFor(() => [...document.querySelectorAll(".jot-editor img")].some(img => img.src.startsWith("http://127.0.0.1:") && img.naturalWidth === 3), "HTTP image preview");
+  const target = await run("read_image_settings", {folder:archivePath});
+  const uploadProfile = target.config.uploads.find(profile => profile.method === "put").id;
+  await run("save_image_folder", {folder:archivePath, revision:target.revision,
+    rule:{path:archivePath, mode:"http", uploadProfile}});
+  pasteImage();
+  await waitFor(async () => (await run("read_note", {id:archiveImageId})).markdown.includes("/objects/"), "uploaded to the selected PUT endpoint");
+  document.execCommand("insertParagraph");
+  const putImage = await waitFor(() => [...document.querySelectorAll(".jot-editor img")]
+    .find(img => img.src.includes("/objects/") && img.naturalWidth === 3), "selected PUT endpoint returned a usable image link");
   const original = await run("new_note");
   await run("save_note", {id:original, version:0, markdown:"归档失败后保留的正文"});
   const note = await run("read_note", {id:original});
-  await record("storage-archive", {path:note.location.path});
+  await record("storage-archive", {path:note.location.path, putLink:putImage.src});
   await waitFor(async () => !(await run("workspace_children", {path:root})).some(child => child.name === "archive"));
   let refused = false;
   try {
@@ -644,6 +657,36 @@ if (label === "settings") {
     await waitFor(() => document.querySelector(".settings-nav"), "settings mount");
     const position = await run("plugin:window|outer_position", {label});
     const size = await run("plugin:window|outer_size", {label});
+    if (new URL(import.meta.url).searchParams.has("storage")) {
+      const [root] = await run("workspace_roots");
+      const before = await run("read_image_settings", {folder:root});
+      const uploadDialog = await waitFor(() => document.querySelector(".image-upload-dialog[open]"), "new profile settings deep link");
+      const address = new URL(before.config.uploads[0].endpoint).origin + "/objects/{filename}";
+      const editValue = (id, value) => {
+        const field = uploadDialog.querySelector(id);
+        field.value = value;
+        field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", {bubbles:true}));
+      };
+      editValue("#image-name", "Object gateway");
+      editValue("#image-method", "put");
+      editValue("#image-endpoint", address);
+      editValue("#image-public-url", address);
+      uploadDialog.querySelector("button[type=submit]").click();
+      const profiles = await waitFor(async () => {
+        const state = await run("read_image_settings");
+        return state.config.uploads.length === 2 && !uploadDialog.open && state;
+      }, "second upload profile saved");
+      let protectedDefault = false;
+      try {
+        await run("save_image_upload_profile", {id:profiles.config.defaultUpload, profile:null, revision:profiles.revision});
+      } catch (error) { protectedDefault = String(error).includes("正在使用"); }
+      if (!protectedDefault) throw Error("An inherited upload profile in use could be removed");
+      const edit = await waitFor(() => [...document.querySelectorAll(".image-rule-edit")].find(row => row.title === root), "workspace image rule");
+      edit.click();
+      const saveRule = await waitFor(() => document.querySelector(".image-folder-dialog button[type=submit]:enabled"), "rule preview ready");
+      saveRule.click();
+      await waitFor(async () => (await run("read_image_settings", {folder:root})).revision > profiles.revision, "settings dialog saved the rule directly");
+    }
     await record("settings-opened", {position, size});
     await run("plugin:window|close", { label });
   } catch (error) {

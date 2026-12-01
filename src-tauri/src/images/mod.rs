@@ -1,13 +1,15 @@
 use crate::library::LibraryAccess;
 mod config;
-use config::{Config, Destination, FolderRule, existing_directory};
+use config::{
+    Config, Destination, FolderRule, UploadMethod, UploadProfile, UploadSettings,
+    existing_directory,
+};
 mod local;
 mod upload;
 
 use crate::{
     events,
     library::notes::NoteId,
-    net::http_endpoint,
     platform::{CredentialKind, KeyAction},
     storage, windows,
 };
@@ -39,11 +41,12 @@ pub struct Images {
 
 impl Images {
     pub fn load(file: PathBuf) -> io::Result<Self> {
-        let saved = match fs::read(&file) {
+        let mut saved: Saved = match fs::read(&file) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => Saved::default(),
             Err(e) => return Err(e),
         };
+        saved.config.upgrade_upload();
         Ok(Self {
             file,
             saved,
@@ -105,6 +108,19 @@ fn settings_folder(
 ) -> Result<Option<PathBuf>, String> {
     let path = match (window.label(), folder) {
         (windows::SETTINGS, None) => return Ok(None),
+        (windows::SETTINGS, Some(path)) => {
+            if window.library(|data| {
+                data.images
+                    .saved
+                    .config
+                    .rules
+                    .iter()
+                    .any(|rule| rule.path == path)
+            }) {
+                return Ok(Some(path.to_owned()));
+            }
+            return existing_directory(path).map(Some);
+        }
         (windows::MAIN, Some(path)) => existing_directory(path)?,
         _ => return Err("请在设置或文件夹菜单中管理图片".into()),
     };
@@ -137,13 +153,11 @@ struct FolderContext {
     inherited_rule: Option<FolderRule>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UploadSettings {
-    endpoint: String,
-    field: String,
-    response_pointer: String,
-    bearer: bool,
+pub struct ImageRoutePreview {
+    location: Option<String>,
+    link: Option<String>,
 }
 
 #[tauri::command]
@@ -162,12 +176,17 @@ pub fn save_image_settings(
     revision: u64,
 ) -> Result<SettingsView, String> {
     settings_folder(&window, None)?;
-    window.library(|data| {
-        let state = &mut data.images;
-        state.check_revision(revision)?;
-        state.save(config)?;
-        Ok(state.view(None))
-    })
+    let mut config = config;
+    window
+        .library(|data| {
+            let state = &mut data.images;
+            state.check_revision(revision)?;
+            config.rules.clone_from(&state.saved.config.rules);
+            config.uploads.clone_from(&state.saved.config.uploads);
+            state.save(config)?;
+            Ok::<_, String>(state.view(None))
+        })
+        .inspect(|_| notify_image_settings(window.app_handle()))
 }
 
 #[tauri::command]
@@ -175,55 +194,166 @@ pub fn save_image_folder(
     window: WebviewWindow,
     folder: PathBuf,
     rule: Option<FolderRule>,
-    upload: Option<UploadSettings>,
     revision: u64,
-) -> Result<(), String> {
+) -> Result<SettingsView, String> {
     let path = settings_folder(&window, Some(&folder))?.ok_or("请选择已有的目录")?;
-    let changed = window.library(|data| {
+    let view = window.library(|data| {
         let state = &mut data.images;
         state.check_revision(revision)?;
         let mut config = state.saved.config.clone();
-        let index = config.rules.iter().position(|rule| rule.path == path);
-        if let Some(mut rule) = rule {
-            rule.path = path;
-            if let Some(upload) = upload {
-                if rule.mode != Destination::Http {
-                    return Err("仅在使用图床上传时可修改上传服务".into());
-                }
-                config.endpoint = upload.endpoint;
-                config.field = upload.field;
-                config.response_pointer = upload.response_pointer;
-                config.bearer = upload.bearer;
+        config.set_rule(&path, rule);
+        state.save(config)?;
+        Ok::<_, String>(state.view(Some(path)))
+    })?;
+    notify_image_settings(window.app_handle());
+    Ok(view)
+}
+
+fn notify_image_settings(app: &AppHandle) {
+    for label in [windows::MAIN, windows::SETTINGS] {
+        let _ = app.emit_to(label, events::IMAGE_SETTINGS_CHANGED, ());
+    }
+}
+
+#[tauri::command]
+pub fn save_image_upload_profile(
+    window: WebviewWindow,
+    id: Option<String>,
+    profile: Option<UploadSettings>,
+    revision: u64,
+) -> Result<SettingsView, String> {
+    settings_folder(&window, None)?;
+    let view = window.library(|data| {
+        let state = &mut data.images;
+        state.check_revision(revision)?;
+        let mut config = state.saved.config.clone();
+        let index = id
+            .as_ref()
+            .map(|id| {
+                config
+                    .uploads
+                    .iter()
+                    .position(|p| p.id == *id)
+                    .ok_or("找不到图片上传配置。")
+            })
+            .transpose()?;
+        if let Some(mut settings) = profile {
+            settings.validate()?;
+            let name = settings.name.to_lowercase();
+            if config
+                .uploads
+                .iter()
+                .enumerate()
+                .any(|(position, profile)| {
+                    Some(position) != index && profile.settings.name.to_lowercase() == name
+                })
+            {
+                return Err("已存在同名的上传配置。".into());
             }
             if let Some(index) = index {
-                config.rules[index] = rule;
+                config.uploads[index].settings = settings;
             } else {
-                config.rules.push(rule);
+                config.uploads.push(UploadProfile {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    settings,
+                });
             }
         } else if let Some(index) = index {
-            config.rules.remove(index);
+            let id = &config.uploads[index].id;
+            if config.rules.iter().any(|rule| {
+                rule.mode == Destination::Http && rule.upload_profile.as_ref() == Some(id)
+            }) || (config.default_upload.as_ref() == Some(id)
+                && (config.default_mode == Destination::Http
+                    || config.rules.iter().any(|rule| {
+                        rule.mode == Destination::Http && rule.upload_profile.is_none()
+                    })))
+            {
+                return Err("此上传配置正在使用，请先更改默认方式或相关文件夹规则。".into());
+            }
+            if config.default_upload.as_ref() == Some(id) {
+                config.default_upload = None;
+            }
+            config.uploads.remove(index);
         } else {
-            return Ok(false);
+            return Err("找不到图片上传配置。".into());
         }
         state.save(config)?;
-        Ok::<_, String>(true)
+        Ok::<_, String>(state.view(None))
     })?;
-    if !changed {
-        return Ok(());
+    notify_image_settings(window.app_handle());
+    Ok(view)
+}
+
+#[tauri::command]
+pub fn preview_image_route(
+    window: WebviewWindow,
+    folder: PathBuf,
+    rule: Option<FolderRule>,
+    id: Option<NoteId>,
+) -> Result<ImageRoutePreview, String> {
+    let path = settings_folder(&window, Some(&folder))?.ok_or("请选择已有的目录")?;
+    let (mut config, document) = window.library(|data| {
+        let config = data.images.saved.config.clone();
+        let document = id
+            .and_then(|id| data.notes.disk_path(id))
+            .map(Path::to_owned);
+        (config, document)
+    });
+    let previous = config.clone();
+    config.set_rule(&path, rule);
+    config.validate(&previous)?;
+    let matches_scope = |doc: &Path| {
+        doc.parent().is_some_and(|parent| parent.starts_with(&path))
+            && config
+                .rule_for(doc)
+                .is_none_or(|rule| !rule.path.starts_with(&path) || rule.path == path)
+    };
+    let document = document.filter(|doc| matches_scope(doc));
+    let has_document = document.is_some();
+    let document = document.unwrap_or_else(|| path.join("example.md"));
+    let mode = config.mode_for(&document);
+    if mode == Destination::Http {
+        let profile = config
+            .upload_for(&document)
+            .ok_or("请选择有效的图片上传配置。")?;
+        let data = &profile.settings;
+        let link = (data.method == UploadMethod::Put)
+            .then(|| upload::filename_url(&data.public_url, "diagram.png"))
+            .transpose()?
+            .map(Into::into);
+        return Ok(ImageRoutePreview {
+            location: Some(data.name.clone()),
+            link,
+        });
     }
-    let _ = window.emit_to(windows::SETTINGS, events::IMAGE_SETTINGS_CHANGED, ());
-    Ok(())
+    let route = local::route(&document, &config, mode)?;
+    let directory = route.base.join(&route.parts);
+    let link = route.link(&directory.join("diagram.png"))?;
+    let location = if mode == Destination::Relative && !has_document {
+        None
+    } else {
+        let location = if config.group_by_document {
+            directory.parent().unwrap_or(&directory)
+        } else {
+            &directory
+        };
+        Some(location.to_string_lossy().into_owned())
+    };
+    Ok(ImageRoutePreview {
+        location,
+        link: Some(link),
+    })
 }
 
 #[tauri::command]
 pub async fn image_key(
     window: WebviewWindow,
-    folder: Option<PathBuf>,
     address: String,
+    method: UploadMethod,
     action: KeyAction,
 ) -> Result<bool, String> {
-    settings_folder(&window, folder.as_deref())?;
-    let url = http_endpoint(&address)?;
+    settings_folder(&window, None)?;
+    let url = upload::credential_address(method, &address)?;
     let service = format!("{}.images", window.config().identifier);
     tauri::async_runtime::spawn_blocking(move || {
         action
@@ -379,14 +509,19 @@ pub async fn store_note_image(app: AppHandle, request: Request<'_>) -> Result<St
     let bytes = bytes.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if mode == Destination::Http {
+            let settings = &config
+                .upload_for(&path)
+                .ok_or("请选择有效的图片上传配置。")?
+                .settings;
             let service = format!("{}.images", app.config().identifier);
-            let key = if config.bearer {
-                Some(upload::credential(&service, &config.endpoint)?)
+            let key = if settings.bearer {
+                let url = upload::credential_address(settings.method, &settings.endpoint)?;
+                Some(upload::credential(&service, url.as_str())?)
             } else {
                 None
             };
             upload::send(
-                &config,
+                settings,
                 &format!("{stem}-{}.{}", uuid::Uuid::new_v4(), ext),
                 mime,
                 bytes,

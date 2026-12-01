@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Appearance } from "./settings";
 import type { LocalBindings } from "./settings";
 import type { QuickView } from "./notes";
-import type { Section, Status } from "./settings";
+import type { SettingsTarget, Status } from "./settings";
 
 export const events = {
   appearanceChanged: "desktop:appearance-changed",
@@ -41,7 +41,7 @@ interface Payloads {
   [events.notesRemoved]: number[];
   [events.dockShortcutChanged]: string | null;
   [events.quickView]: QuickView;
-  [events.settingsSection]: Section;
+  [events.settingsSection]: SettingsTarget;
   [events.shortcutRecorded]: string;
   [events.shortcutsChanged]: LocalBindings;
   [events.sidebarToggle]: null;

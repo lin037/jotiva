@@ -119,6 +119,8 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         images::read_image_settings,
         images::save_image_settings,
         images::save_image_folder,
+        images::preview_image_route,
+        images::save_image_upload_profile,
         images::image_key,
         images::image_options,
         images::store_note_image,

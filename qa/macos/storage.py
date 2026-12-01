@@ -12,7 +12,7 @@ from .harness import TARGET, build_test_app, launch, stage
 
 class ImageUpload(BaseHTTPRequestHandler):
     def do_POST(self):
-        self.server.uploads.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+        self.server.uploads.append(("POST", self.path, self.rfile.read(int(self.headers["Content-Length"]))))
         result = json.dumps({"url": f"http://127.0.0.1:{self.server.server_port}/fixture.png"}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -20,11 +20,18 @@ class ImageUpload(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(result)
 
+    def do_PUT(self):
+        self.server.uploads.append(("PUT", self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+        self.send_response(201)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
-        if self.path != "/fixture.png":
+        body = next((body for method, path, body in reversed(self.server.uploads)
+                     if (method == "POST" and self.path == "/fixture.png") or (method == "PUT" and self.path == path)), None)
+        if body is None:
             self.send_error(404)
             return
-        body = self.server.uploads[-1][1]
         start = body.index(b"\x89PNG")
         end = body.index(b"IEND", start) + 8
         self.send_response(200)
@@ -86,14 +93,20 @@ def exercise(work, server):
         assert str(root.resolve() / "access") in image_settings["directories"]
         assert any(rule["path"] == str(blog.resolve()) and rule["directory"] == "${ruleDir}/../access"
                    for rule in image_settings["config"]["rules"])
+        assert sorted(profile["method"] for profile in image_settings["config"]["uploads"]) == ["multipart", "put"]
+        assert "endpoint" not in image_settings["config"]
         disk.write_text("preserve-this-disk-version")
         (root / "changed.md").touch()
-        original = Path(stage(data, app, "storage-archive")["path"])
+        uploaded = stage(data, app, "storage-archive")
+        original = Path(uploaded["path"])
         assert original.parent.samefile(data / "notes/inbox")
         assert f"http://127.0.0.1:{server.server_port}/fixture.png" in (archive / "review.md").read_text()
-        assert len(server.uploads) == 1
-        route, body = server.uploads[0]
-        assert route == "/upload" and b'name="file"' in body and b'\x89PNG\r\n\x1a\n' in body
+        assert len(server.uploads) == 2
+        method, route, body = server.uploads[0]
+        assert method == "POST" and route == "/upload" and b'name="file"' in body and b'\x89PNG\r\n\x1a\n' in body
+        method, route, body = server.uploads[1]
+        assert method == "PUT" and route.startswith("/objects/") and body.startswith(b'\x89PNG\r\n\x1a\n')
+        assert uploaded["putLink"] == f"http://127.0.0.1:{server.server_port}{route}"
         (archive / "review.md").unlink()
         archive.rmdir()
         stage(data, app, "storage-saved")

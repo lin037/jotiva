@@ -117,17 +117,24 @@ When you paste a screenshot or insert an image from the toolbar, Jotiva stores i
 
 | Storage method | Best for | Example setup |
 | --- | --- | --- |
-| **Beside the document** (default) | Keeping images portable alongside each Markdown file (default `_assets` subfolder). Move or copy the images along with the document. | Use `images` for lab notes and `media/screenshots` for meeting notes. |
-| **Shared directory** | Sharing one asset folder across an entire project or blog, optionally using **Relative to this folder**. | On a blog root, open **Image settings…**, select **Shared directory → Relative to this folder**, and enter `../assets` to generate relative links across posts. |
-| **HTTP upload** | Uploading pasted images to your image host or upload gateway and inserting the returned URL directly. | Ideal for published blog posts or shared documents. |
+| **Save to a folder** (default) | Enter a path or use **Choose folder…**. | With the global default `_assets`, images go next to each document. Setting `../assets` for `blog/posts` puts images in `blog/assets/`. Choosing a local folder fills in its absolute path and Markdown uses `file:///…` links. |
+| **Upload to an image host** | Insert an online link in Markdown. | Select a saved profile or use **New upload profile…** to add one in Settings. |
 
-- **Automatic folder inheritance**: Subfolders inherit the nearest parent folder rule, falling back to the global default. In the folder's **Image settings…**, choose **Folder rules → Restore inheritance** and apply it to remove a folder-specific override.
+The rule dialog shows the absolute image directory and link type. Relative Markdown links start in each document’s own folder. **Save** applies the rule immediately. **Save settings** in Settings applies the global settings.
+
+A global relative path starts in the folder containing each document. To start from a specific folder for a project, add a rule under **Folder rules**. You can edit both the image directory and the default upload profile at any time, then choose which to use under **Default storage method**.
+
+- **Automatic folder inheritance**: Subfolders use the nearest parent rule. A relative image folder is calculated from the folder that defines the rule. **Remove rule** restores the nearest parent rule or the global default.
 - **Deduplication & size compression**: Local modes can group images into subfolders by document name and append a suffix to duplicate filenames. Optional **Automatically compress still images** optimizes static PNG/JPEG files without resizing when smaller, while preserving animated images (32 MiB limit per file).
 
 <details>
-<summary>HTTP upload configuration & macOS local picker tip</summary>
+<summary>Upload protocols and endpoint examples</summary>
 
-- **HTTP upload fields**: The endpoint must accept `POST multipart/form-data` and return JSON. For example, if the form field is `file` and the response is `{"data":{"url":"https://cdn.example.com/photo.png"}}`, set **Form file field** to `file` and **Image URL JSON Pointer** to `/data/url`. If authentication is required, enable **Use a bearer token** and set up the token in your system credential store.
+Save multiple profiles under **Settings → Images → Upload profile**. The global default and each folder can choose their own profile. The request example updates as you edit.
+
+- **POST · multipart/form-data** sends one file field. The default field is `file`, and you can change it. The endpoint must return 2xx and a JSON response containing an HTTP(S) image URL. For `{"data":{"url":"https://cdn.example.com/photo.png"}}`, use `/data/url` as the JSON Pointer.
+- **PUT · raw image bytes** uses an upload URL such as `https://upload.example.com/images/{filename}` and a public URL such as `https://cdn.example.com/images/{filename}`. Both placeholders receive the same filename. The request uses the image's MIME type for `Content-Type` and sends the file as the body. On a 2xx response, Markdown uses the configured public URL.
+- Both protocols can send `Authorization: Bearer <token>`. The system credential store holds the token. For providers that require OSS/S3 request signing, temporary credentials, presigned upload URLs with query parameters, or extra form fields, handle those requirements in your own upload endpoint.
 
 </details>
 
