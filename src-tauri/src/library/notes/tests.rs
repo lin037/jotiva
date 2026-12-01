@@ -228,6 +228,54 @@ fn closing_notes_and_sources_keeps_documents_and_removes_empty_sources() {
 }
 
 #[test]
+fn relaunch_restores_only_a_unique_documentless_title() {
+    let path = std::env::temp_dir().join(format!("jot-host-relaunch-{}", uuid::Uuid::new_v4()));
+    let mut notes = Notes::load(path.clone()).unwrap();
+    let first = notes
+        .create_window_note(Some(11), "聊天 · 项目".into())
+        .unwrap();
+    let origin = notes.origin_for_host(11).unwrap();
+    let mut candidate = WindowIdentity {
+        app: "example.chat".into(),
+        instance: Some("old".into()),
+        session: Some("old/1".into()),
+        document: None,
+        ambiguous: false,
+        title: None,
+    };
+    notes.remember(11, candidate.clone()).unwrap();
+    let mut notes = Notes::load(path.clone()).unwrap();
+    assert_eq!(
+        notes.pending_bindings()[&origin].title.as_deref(),
+        Some("项目")
+    );
+    candidate.title = Some("项目".into());
+    candidate.session = Some("new/2".into());
+    assert!(!notes.restore(origin, 22, &candidate)); // A sibling in the old process.
+    candidate.instance = Some("new".into());
+    candidate.ambiguous = true;
+    assert!(!notes.restore(origin, 22, &candidate));
+    candidate.ambiguous = false;
+    candidate.document = Some("different document".into());
+    assert!(!notes.restore(origin, 22, &candidate));
+    candidate.document = None;
+    candidate.app = "other.chat".into();
+    assert!(!notes.restore(origin, 22, &candidate));
+    candidate.app = "example.chat".into();
+    assert!(notes.restore(origin, 22, &candidate));
+    assert_eq!(notes.host(first), Some(22));
+    notes.remember(22, candidate.clone()).unwrap();
+    notes.return_to_main(22);
+    notes.register_source(33, "聊天 · 项目".into()).unwrap();
+    notes.remember(33, candidate.clone()).unwrap();
+    assert!(notes.pending_bindings()[&origin].title.is_none());
+    candidate.instance = Some("third".into());
+    candidate.session = Some("third/4".into());
+    assert!(!notes.restore(origin, 44, &candidate));
+    fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
 fn sources_restore_after_restart_without_crossing_same_title_windows() {
     let data = std::env::temp_dir().join(format!(
         "jot-recovery-{}-{}",
@@ -246,6 +294,7 @@ fn sources_restore_after_restart_without_crossing_same_title_windows() {
         instance: Some("owner".into()),
         session: Some(session.into()),
         document: Some("same-document".into()),
+        title: None,
         ambiguous: false,
     };
     notes.remember(11, identity("old-1")).unwrap();
@@ -287,6 +336,7 @@ fn unique_document_restores_all_its_notes_and_never_binds_another_application() 
         instance: Some("first-launch".into()),
         session: Some("original".into()),
         document: Some("document".into()),
+        title: None,
         ambiguous: false,
     };
     notes.remember(11, identity.clone()).unwrap();

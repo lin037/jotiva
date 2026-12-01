@@ -415,11 +415,12 @@ export async function mount() {
     void Promise.all([library.refresh(sourcesChanged), refreshCard(), finder.refresh()]).catch(report);
   }
   const notesListener = onDesktopEvent(events.notesChanged, ({ payload }) => {
-    if (!document.hasFocus()) void references.refresh().catch(report);
     if (document.hasFocus()) refresh(payload === null);
     else {
       dirty = true;
-      // A second window can be frontmost while the workspace is still visible beside it.
+      void references.refresh().catch(report);
+      // The source tree can be visible beside the external app that just relaunched.
+      if (payload === null && !document.hidden) void library.refresh().catch(report);
       if (editor && (payload === null || payload === editor.id)) void refreshCard().catch(report);
     }
   });

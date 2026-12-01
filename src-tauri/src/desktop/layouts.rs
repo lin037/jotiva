@@ -221,6 +221,7 @@ mod tests {
             ambiguous: false,
             session: Some("window".into()),
             document: None,
+            title: None,
         };
         library.remember(4, identity.clone()).unwrap();
         let screen = host::Rect {

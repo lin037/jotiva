@@ -219,7 +219,7 @@ async function checkReferences() {
     return notes.every(note => rows.some(row => Number(row.dataset.note) === note.id)) && rows;
   }, "both attached notes present");
   cards.find(row => Number(row.dataset.note) === notes[0].id).click();
-  pane.querySelector(".reference-actions button").click();
+  pane.querySelector(".reference-actions .reference-insert").click();
   await wait(async () => (await run("read_note", {id})).markdown.includes("Decision from Fixture A"), "reference inserted and saved");
   await record("references-focus-key", {});
   await wait(() => document.activeElement === pane.querySelector('input[type="search"]'), "reference search refocused");
@@ -232,6 +232,40 @@ async function checkReferences() {
 }
 
 async function check() {
+  if (options.has("host-relaunch")) {
+    if (label === "main") {
+      await record("main-ready", {});
+      const host = await wait(async () => (await run("source_choices")).find(row => row.title === "Fixture A"), "external window");
+      const key = await run("register_source", {choice:host.choice});
+      const id = await run("create_from_text", {text:"relaunch fixture", source:key});
+      const missingSection = document.querySelector('[aria-controls="source-tree-missing"][aria-expanded="false"]');
+      missingSection?.click();
+      const attached = async state => {
+        const windows = (await run("list_sources")).flatMap(group => group.windows);
+        const lane = state ? "live" : "missing";
+        return windows.some(row => row.key === key && row.attached === state) && (await run("read_card", {id})).attached === state &&
+          document.querySelector(`#source-tree-${lane} [data-source="${key}"]`);
+      };
+      await wait(() => attached(true), "initial live source");
+      await record("host-live", {});
+      await wait(() => attached(false), "missing while host stopped");
+      await record("host-missing", {});
+      await wait(() => attached(true), "original source restored after host relaunch");
+      await record("host-restored", {});
+      await run("show_find", {tiled:true});
+    } else if (label === "quick") {
+      const bar = await wait(() => document.querySelector(".overview-titlebar"), "overview title bar", 90000);
+      const position = () => run("plugin:window|outer_position", {label});
+      await wait(() => document.hasFocus(), "overview focused");
+      const start = await position();
+      const scale = await run("plugin:window|scale_factor", {label});
+      const rect = bar.getBoundingClientRect();
+      await record("overview-drag", {x:start.x/scale + rect.width/2, y:start.y/scale + rect.height/2});
+      await wait(async () => Math.abs((await position()).x - start.x) > 10, "overview moved");
+      await record("overview-moved", {});
+    }
+    return;
+  }
   if (options.has("references")) return checkReferences();
   if (options.has("dock")) return checkDock();
   if (options.has("restart")) return checkRestart();

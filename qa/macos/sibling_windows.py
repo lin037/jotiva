@@ -10,7 +10,7 @@ import time
 from .harness import HERE, TARGET, build_test_app
 
 
-def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, references):
+def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, references, host_relaunch):
     subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wno-deprecated-declarations", str(HERE / "fixture.m"),
                     "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "Carbon",
                     "-o", str(work / "fixture")], check=True)
@@ -47,6 +47,21 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, referen
             fixture.stdin.flush()
         ready = response()
         assert ready.startswith("ready "), ready
+        if host_relaunch:
+            stage("host-live")
+            fixture.terminate()
+            fixture.wait(timeout=5)
+            stage("host-missing")
+            fixture = subprocess.Popen([work / "fixture", str(app.pid), "u"], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, text=True)
+            assert response().startswith("ready ")
+            stage("host-restored")
+            point = stage("overview-drag")
+            send(f"movecard {point['x']} {point['y']}")
+            assert response() == "drag sent"
+            stage("overview-moved")
+            print("Host relaunched with a new PID. The original source returned to the live lane, and the overview moved by its title bar.", flush=True)
+            return
         if references:
             send("A")
             for marker in ("references-open-key", "references-focus-key", "references-close-key"):
@@ -142,6 +157,7 @@ if __name__ == "__main__":
     cli.add_argument("--main-open", action="store_true", help="Also check that Jotiva's main window stays behind the host")
     cli.add_argument("--repeat-shortcut", action="store_true", help="Create both notes with the default global shortcut")
     cli.add_argument("--restart", action="store_true", help="Verify both attached windows return after restarting Jotiva")
+    cli.add_argument("--host-relaunch", action="store_true", help="Relaunch a documentless host and drag the overview title bar")
     cli.add_argument("--dock", action="store_true", help="Check folded picker, individual dock rows and group restoration")
     cli.add_argument("--references", action="store_true", help="Toggle the reference panel with two attached notes and insert into the focused editor")
     options = cli.parse_args()
@@ -155,10 +171,12 @@ if __name__ == "__main__":
             query += "&repeat=1"
         if options.restart:
             query += "&restart=1"
+        if options.host_relaunch:
+            query += "&host-relaunch=1"
         if options.references:
             query += "&references=1"
         if options.dock:
             query += "&dock=1"
         data = work / "data"
         binary = build_test_app(work, identifier, 1, probe=HERE / "sibling-windows.js", query=query, data=data)
-        check(work, data, binary, keep_main, options.repeat_shortcut, options.restart, options.dock, options.references)
+        check(work, data, binary, keep_main, options.repeat_shortcut, options.restart, options.dock, options.references, options.host_relaunch)

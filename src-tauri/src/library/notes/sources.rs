@@ -57,15 +57,37 @@ impl Notes {
         Ok(())
     }
 
+    fn binding_title<'a>(&'a self, key: &NoteId, identity: &'a WindowIdentity) -> Option<&'a str> {
+        identity
+            .title
+            .as_deref()
+            .or_else(|| {
+                let source = self.saved_sources.get(key).or_else(|| {
+                    let (_, id) = self.by_origin.get(key)?.last()?;
+                    Some(&self.records.get(id)?.note.source)
+                })?;
+                let (_, title) = source.split_once(" · ")?;
+                Some(title)
+            })
+            .filter(|title| {
+                !title.trim().is_empty() && !matches!(*title, "未命名窗口" | "未指定窗口")
+            })
+    }
+
     pub fn pending_bindings(&self) -> BTreeMap<NoteId, WindowIdentity> {
         let origins = self.origins();
         let live: BTreeSet<_> = self.source_hosts.values().copied().collect();
         let mut documents = HashMap::new();
+        let mut titles = HashMap::new();
         for (key, identity) in &self.bindings {
-            if origins.contains(key)
-                && let Some(doc) = &identity.document
-            {
+            if !origins.contains(key) {
+                continue;
+            }
+            if let Some(doc) = &identity.document {
                 *documents.entry((&identity.app, doc)).or_insert(0) += 1;
+            }
+            if let Some(title) = self.binding_title(key, identity) {
+                *titles.entry((&identity.app, title)).or_insert(0) += 1;
             }
         }
         self.bindings
@@ -73,6 +95,15 @@ impl Notes {
             .filter(|(key, _)| origins.contains(key) && !live.contains(key))
             .filter_map(|(key, original)| {
                 let mut identity = original.clone();
+                identity.title = self
+                    .binding_title(key, original)
+                    .filter(|title| {
+                        original.document.is_none()
+                            && !original.ambiguous
+                            && original.instance.is_some()
+                            && titles.get(&(&original.app, *title)) == Some(&1)
+                    })
+                    .map(str::to_owned);
                 if original.ambiguous
                     || original
                         .document
@@ -81,8 +112,10 @@ impl Notes {
                 {
                     identity.document = None;
                 }
-                (identity.session.is_some() || identity.document.is_some())
-                    .then_some((*key, identity))
+                (identity.session.is_some()
+                    || identity.document.is_some()
+                    || identity.title.is_some())
+                .then_some((*key, identity))
             })
             .collect()
     }
@@ -112,7 +145,17 @@ impl Notes {
                     && (self.saved_sources.contains_key(other)
                         || self.by_origin.contains_key(other))
             });
-        if !exact && !same_document {
+        let relaunched_title = || {
+            !identity.ambiguous
+                && identity.document.is_none()
+                && identity.title.is_some()
+                && identity.instance.is_some()
+                && identity.instance != wanted.instance
+                && self.pending_bindings().get(&origin).is_some_and(|pending| {
+                    pending.title.is_some() && pending.title == identity.title
+                })
+        };
+        if !exact && !same_document && !relaunched_title() {
             return false;
         }
         self.source_hosts.insert(host, origin);
