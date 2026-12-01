@@ -7,9 +7,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "check": "tsc",
+    "check": "tsc && node --test --test-name-pattern=\"desktop event names|registered Tauri commands\" qa/unit/architecture.test.mjs",
     "build": "pnpm check && vite build",
-    "test:unit": "node --test qa/unit/appearance.test.mjs",
+    "test:unit": "node --test qa/unit/*.test.mjs",
     "test:rust": "cargo test --locked --manifest-path src-tauri/Cargo.toml",
     "test:web": "pnpm build && pnpm test:web:editor && pnpm test:web:ui",
     "test:web:editor": "python3 qa/web/document-windows.py",

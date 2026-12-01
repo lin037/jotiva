@@ -1,11 +1,5 @@
-use std::ffi::{CStr, c_char, c_void};
-unsafe extern "C" {
-    fn jot_choose_markdown() -> *mut c_char;
-    fn jot_choose_css() -> *mut c_char;
-    fn jot_file_error(message: *const c_char);
-    fn jot_choose_folder() -> *mut c_char;
-    fn free(pointer: *mut c_void);
-}
+use super::ffi::{free, jot_choose_css, jot_choose_folder, jot_choose_markdown, jot_file_error};
+use std::ffi::{CStr, c_char};
 
 fn pick_folder() -> Result<Option<String>, String> {
     chosen_text(unsafe { jot_choose_folder() })
@@ -16,7 +10,9 @@ fn pick_markdown() -> Result<Option<String>, String> {
 }
 
 pub fn show_error(message: &str) {
-    let message = std::ffi::CString::new(message).expect("file error contains no NUL");
+    let Ok(message) = super::ffi::to_cstring(message) else {
+        return;
+    };
     unsafe { jot_file_error(message.as_ptr()) }
 }
 

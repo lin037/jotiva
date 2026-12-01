@@ -1,11 +1,14 @@
+import { createTaskQueue } from "../lib/async";
+import { onDesktopEvent } from "../api/events";
+import * as api from "../api";
 import { t, bindLabel, language, localized, message } from "../i18n";
 import { primaryPressed } from "../desktop/platform";
 import type { MarkdownEditor, MarkdownEditorOptions } from "@jot-md/editor";
 import { normalizeInsertedText } from "@jot-md/editor/adapter";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { Channel } from "@tauri-apps/api/core";
 import { currentAppearance, onAppearanceChange } from "../appearance/preferences";
-import { events, notes, type Card, type EditorCursor as Cursor, type Note, type NoteId } from "../desktop/ipc";
+import { events, notes, type Card, type EditorCursor as Cursor, type Note, type NoteId } from "../api";
 import { commands, matchesShortcut } from "../desktop/shortcuts";
 import { button, report } from "../ui/dom";
 import { fileDialog } from "../ui/file-dialog";
@@ -79,7 +82,7 @@ const colors = {
 export class NoteEditor {
   #timer = 0;
   #keptCopy?: { id: NoteId; markdown: string };
-  #tail = Promise.resolve();
+  #queue = createTaskQueue();
   #closing = false;
   #afterComposition?: number;
   #removed = false;
@@ -135,7 +138,7 @@ export class NoteEditor {
         { createMermaidPlugin },
         { createLazyKaTeXRenderer },
       ] = await Promise.all([
-        invoke<Note>("open_editor_note", { id }),
+        api.openEditorNote({ id }),
         import("@jot-md/editor/component"),
         import("@jot-md/editor/toolbar"),
         import("@jot-md/editor/mermaid"),
@@ -156,7 +159,7 @@ export class NoteEditor {
       const openLink = (destination: string) => {
         void (async () => {
           if (!/^(https?|mailto|tel):/i.test(destination)) await session?.save();
-          await invoke("open_note_link", { id, destination });
+          await api.openNoteLink({ id, destination });
         })().catch(report);
       };
       const livePreview = {
@@ -171,7 +174,7 @@ export class NoteEditor {
         history,
         locale: language,
         ...noteImages(id),
-        openShortcutSettings: () => { void invoke("show_settings", { section: "shortcuts" }).catch(report); },
+        openShortcutSettings: () => { void api.showSettings({ section: "shortcuts" }).catch(report); },
         plugins: [
           createHeadingFoldPlugin({ enabled: preferences.foldHeadings }),
           createMermaidPlugin(mermaidOptions),
@@ -274,7 +277,7 @@ export class NoteEditor {
           window.setTimeout(() => { void opened.synchronize(version).catch(report); }, 0);
         }
       }, { signal: session.#keys.signal });
-      session.#unlisten = await listen<number | null>(events.notesChanged, ({ payload }) => {
+      session.#unlisten = await onDesktopEvent(events.notesChanged, ({ payload }) => {
         if (payload === null || payload === id) void opened.synchronize().catch(report);
       });
       // An embedded card consumer needs an initial snapshot after subscribing. Document
@@ -318,7 +321,7 @@ export class NoteEditor {
     this.#filing = undefined;
     this.#fileButton.disabled = false;
     if (this.#openedFiling) {
-      void invoke("cancel_filing", { id: this.id, ...this.#openedFiling }).catch(report);
+      void api.cancelFiling({ id: this.id, ...this.#openedFiling }).catch(report);
       this.#openedFiling = undefined;
     }
     if (this.status.textContent !== t("正在编辑")) bindLabel(this.status, "text", localized("正在编辑"));
@@ -347,10 +350,10 @@ export class NoteEditor {
 
   synchronize(knownVersion?: number | "disk") {
     if (this.#closing || this.#removed) return Promise.resolve();
-    const synced = this.#tail.catch(() => {}).then(async () => {
+    const synced = this.#queue.run(async () => {
       if (this.#closing || this.#removed) return;
       if (knownVersion === "disk") {
-        const disk = await invoke<Note | null>("refresh_editor_note", { id: this.id, version: this.version });
+        const disk = await api.refreshEditorNote({ id: this.id, version: this.version });
         if (disk) await this.applyDisk(disk);
         return;
       }
@@ -363,7 +366,7 @@ export class NoteEditor {
       }
       if (version > this.version) await this.applyDisk(await notes.read(this.id));
     });
-    this.#tail = synced;
+
     return synced.catch(error => {
       this.showRecovery();
       throw error;
@@ -372,7 +375,7 @@ export class NoteEditor {
 
   save(): Promise<void> {
     window.clearTimeout(this.#timer);
-    const save = this.#tail.catch(() => {}).then(async () => {
+    const save = this.#queue.run(async () => {
       await this.editor.input.settled();
       if (this.#removed || this.editor.confirmedValue === this.markdown) return;
       let markdown = this.editor.confirmedValue;
@@ -393,7 +396,7 @@ export class NoteEditor {
       this.markdown = markdown;
       bindLabel(this.status, "text", () => this.editor.value === markdown ? t("已保存") : t("正在编辑"));
     });
-    this.#tail = save;
+
     return save.catch(error => {
       this.showRecovery();
       throw error;
@@ -404,8 +407,8 @@ export class NoteEditor {
     this.status.textContent = message;
     const recover = button(localized("另存副本并重新加载"), () => {
       recover.disabled = true;
-      const task = this.#tail.catch(() => {}).then(() => this.keepEdits());
-      this.#tail = task;
+      const task = this.#queue.run(() => this.keepEdits());
+
       return task.finally(() => { recover.disabled = false; });
     });
     bindLabel(recover, "title", localized("把当前修改另存到「收件箱」，然后重新读取原文档"));
@@ -430,7 +433,7 @@ export class NoteEditor {
     this.#removed = true;
     window.clearTimeout(this.#timer);
     this.editor.setReadOnly(true);
-    await this.#tail.catch(() => {});
+    await this.#queue.idle();
     await this.editor.input.settled();
     if (this.editor.value !== this.markdown) await this.preserveCopy(this.editor.value);
   }
@@ -448,7 +451,7 @@ export class NoteEditor {
         // The snapshot is durable. Leaving this editor can now succeed even on a disconnected volume.
         this.markdown = draft;
         localStorage.setItem("jot:recovered-note", String(copy));
-        await invoke("show_main", { id: copy });
+        await api.showMain({ id: copy });
         return;
       }
       this.version = disk.version;
@@ -462,6 +465,8 @@ export class NoteEditor {
       this.editor.focus();
     }
   }
+
+  get canFile() { return this.storage === "draft" && !this.#removed && !this.#closing; }
 
   async file() {
     await this.save();
@@ -477,32 +482,32 @@ export class NoteEditor {
     bindLabel(this.status, "text", localized("AI 正在分析归档目录…"));
     let ticket: number | undefined;
     const cancel = () => {
-      if (ticket !== undefined) void invoke("cancel_filing", { id: this.id, version, ticket }).catch(report);
+      if (ticket !== undefined) void api.cancelFiling({ id: this.id, version, ticket }).catch(report);
     };
     request.signal.addEventListener("abort", cancel, { once: true });
     const started = new Channel<number>(value => {
       ticket = value;
       if (request.signal.aborted) cancel();
     });
-    type Reply = { kind: "setup" } | { kind: "message"; message: string } | { kind: "suggestion"; folder: string; ticket: number };
+
     try {
-      const reply = await invoke<Reply | null>("file_note", { id: this.id, version, manual: true, started });
+      const reply = await api.fileNote({ id: this.id, version, started });
       if (request.signal.aborted || !reply) return;
       if (reply.kind === "setup") {
-        this.status.replaceChildren(button(localized("打开 AI 归档设置"), () => invoke("show_settings", { section: "filing" })));
+        this.status.replaceChildren(button(localized("打开 AI 归档设置"), () => api.showSettings({ section: "filing" })));
       } else if (reply.kind === "message") {
         bindLabel(this.status, "text", () => message(reply.message));
       } else {
         ticket = reply.ticket;
         bindLabel(this.status, "text", localized("请确认归档目录"));
-        const confirmed = await fileDialog(t("AI 建议归入「{folder}」", { folder: reply.folder }), t("移到「{folder}」", { folder: reply.folder }), { signal: request.signal });
+        const confirmed = await fileDialog(t("AI 建议归入「{folder}」", { folder: reply.folder }), t("移到「{folder}」", { folder: reply.folder }), { signal: request.signal, detail: reply.reason ?? undefined });
         if (request.signal.aborted) return;
         if (confirmed === undefined) {
           cancel();
           bindLabel(this.status, "text", localized("便签已保留在「收件箱」"));
           return;
         }
-        const message = await invoke<string>("confirm_filing", { id: this.id, version, ticket });
+        const message = await api.confirmFiling({ id: this.id, version, ticket });
         if (!request.signal.aborted) this.status.textContent = message;
       }
     } catch (error) {
@@ -515,8 +520,10 @@ export class NoteEditor {
     }
   }
 
+  get canInsertReference() { return this.editor.canEdit && !this.#removed && !this.#closing; }
+
   insertReference(text:string, point?:{x:number;y:number}) {
-    if (!this.editor.canEdit || this.#removed || this.#closing) return;
+    if (!this.canInsertReference) return;
     const view = this.editor.input.view;
     const drop = point && view.posAtCoords(point);
     const {from,to} = view.state.selection.main;
@@ -583,11 +590,11 @@ export class NoteEditor {
   command(id: string) {
     if (id === "mode.cycle") { void this.cycleMode().catch(report); return true; }
     if (id === "tile") {
-      void this.save().then(() => invoke("tile_document", { id: this.id })).catch(report);
+      void this.save().then(() => api.tileDocument({ id: this.id })).catch(report);
       return true;
     }
     if (id === "open-window") {
-      void this.save().then(() => invoke("open_document_window", { id: this.id })).catch(report);
+      void this.save().then(() => api.openDocumentWindow({ id: this.id })).catch(report);
       return true;
     }
     return this.editor.executeCommand(id, undefined, { preserveViewport: true });
@@ -603,7 +610,7 @@ export class NoteEditor {
   }
 
   private publishMenu() {
-    void invoke("document_menu", {
+    void api.documentMenu({
       exists: this.#menuActive,
       storage: this.storage,
       mode: this.editor.mode,

@@ -129,7 +129,7 @@ def check_filename_menus(main, document):
         visible(peer, text)
         assert records[1]["file"] == path
     del records[1]["file"]
-    archive = "/tmp/Jotiva/其他/" + "长目录/" * 20 + "会议.md"
+    archive = "/tmp/Jotiva/inbox/" + "长目录/" * 20 + "会议.md"
     records[1]["archivePath"] = archive
     for page in (main, document):
         page.bring_to_front()
@@ -597,10 +597,10 @@ def check_filing_triggers(page):
     action.click()
     expect(status).to_have_text("保留在其他")
     assert page.evaluate("filingDecisions") == []
-    page.evaluate("window.filingReply = {kind:'suggestion',folder:'研发'}")
+    page.evaluate("window.filingReply = {kind:'suggestion',folder:'研发',reason:'正文主要讨论研发评审。'}")
     action.click()
     prompt = page.get_by_role("dialog", name="AI 建议归入「研发」")
-    expect(prompt).to_be_visible()
+    expect(prompt).to_contain_text("正文主要讨论研发评审。")
     assert page.evaluate("filingDecisions") == []
     prompt.get_by_role("button", name="取消").click()
     expect(status).to_have_text("便签已保留在「收件箱」")
@@ -620,7 +620,7 @@ def check_filing_triggers(page):
     expect(action).to_be_enabled()
     expect(prompt).not_to_be_visible()
     assert page.evaluate("filingDecisions.at(-1)") == {"command":"cancel_filing", "id":1, "version":2, "ticket":6}
-    assert page.evaluate("filingRequests") == [{"id":1, "version":2, "manual":True}] * 6
+    assert page.evaluate("filingRequests") == [{"id":1, "version":2}] * 6
     page.evaluate("notify('tauri://close-requested')")
     page.wait_for_function("window.wasClosed")
     assert page.evaluate("filingRequests.length") == 6

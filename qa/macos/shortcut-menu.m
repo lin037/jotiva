@@ -2,10 +2,32 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 
+static NSView *webView(NSView *parent) {
+    if ([parent isKindOfClass:NSClassFromString(@"WKWebView")]) return parent;
+    for (NSView *child in parent.subviews) {
+        NSView *found = webView(child);
+        if (found) return found;
+    }
+    return nil;
+}
+
 int jot_qa_menu(void *pointer, const char *request) {
     NSWindow *window = (__bridge NSWindow *)pointer;
     if (!NSThread.isMainThread || !window) return -1;
     NSString *action = [NSString stringWithUTF8String:request];
+    if ([action hasPrefix:@"down "] || [action hasPrefix:@"up "]) {
+        NSView *view = webView(window.contentView);
+        double x, y;
+        if (!view || sscanf(request, "%*s %lf %lf", &x, &y) != 2) return -3;
+        BOOL down = [action hasPrefix:@"down "];
+        NSPoint point = [view convertPoint:NSMakePoint(x, view.isFlipped ? y : NSHeight(view.bounds) - y) toView:nil];
+        if (!window.isKeyWindow) [window makeKeyAndOrderFront:nil];
+        NSEvent *event = [NSEvent mouseEventWithType:down ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseUp
+            location:point modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+            context:nil eventNumber:0 clickCount:1 pressure:down ? 1 : 0];
+        [NSApp postEvent:event atStart:NO];
+        return 1;
+    }
     static EventHotKeyRef reserved;
     if ([action isEqualToString:@"reserve"]) {
         EventHotKeyID identifier = {'JTQA', 1};

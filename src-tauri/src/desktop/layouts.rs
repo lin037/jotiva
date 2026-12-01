@@ -1,10 +1,12 @@
+use crate::library::LibraryAccess;
+use crate::platform::DesktopIntegration;
 // Host ids belong to the current OS session. Persist the layout under the
 // library's stable source id and only restore documents still on that source.
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::PathBuf};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Placement {
     position: Option<LogicalPosition<f64>>,
     expanded: bool,
@@ -43,6 +45,31 @@ impl Layout {
     }
 }
 
+struct Snapshot {
+    attachments: HashMap<HostId, Attachment>,
+    notes: HashMap<NoteId, Placement>,
+}
+impl From<&Desktop> for Snapshot {
+    fn from(desktop: &Desktop) -> Self {
+        Self {
+            attachments: desktop.attachments.clone(),
+            notes: desktop
+                .note_windows
+                .iter()
+                .map(|(&id, w)| {
+                    (
+                        id,
+                        Placement {
+                            position: Some(w.position),
+                            expanded: w.expanded,
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
 pub struct Layouts {
     file: PathBuf,
     hosts: BTreeMap<NoteId, Layout>,
@@ -58,11 +85,11 @@ impl Layouts {
         Ok(Self { file, hosts })
     }
 
-    fn capture(&mut self, desktop: &Desktop, library: &Notes, host: HostId) {
+    fn capture(&mut self, snapshot: &Snapshot, library: &Notes, host: HostId) {
         let Some(origin) = library.origin_for_host(host) else {
             return;
         };
-        let Some(attachment) = desktop.attachments.get(&host) else {
+        let Some(attachment) = snapshot.attachments.get(&host) else {
             return;
         };
         let Some(screen) = attachment.screen.filter(|s| s.width > 0. && s.height > 0.) else {
@@ -70,9 +97,9 @@ impl Layouts {
         };
         let mut notes = BTreeMap::new();
         for id in library.saved_on_host(host) {
-            let placement = if let Some(window) = desktop.note_windows.get(&id) {
+            let placement = if let Some(window) = snapshot.notes.get(&id) {
                 Placement {
-                    position: Some(window.position),
+                    position: window.position,
                     expanded: window.expanded,
                 }
             } else if attachment.selected == Some(id) {
@@ -129,45 +156,50 @@ impl Layouts {
 // Opening or activating a host never reads a file or writes a snapshot.
 pub(super) fn save(app: &AppHandle, closed: Option<HostId>) -> Result<(), String> {
     let state = app.state::<Mutex<Desktop>>();
-    let mut desktop = state.lock().unwrap();
-    if closed.is_some_and(|host| {
-        !desktop
-            .attachments
-            .get(&host)
-            .is_some_and(|layout| layout.selected.is_some())
-    }) {
-        return Ok(());
-    }
-    if let Some(LayoutOwner::Host(host)) = desktop.dragged_layout
+    let (mut snapshot, dragged, notes) = {
+        let desktop = state.lock().unwrap();
+        if closed.is_some_and(|h| {
+            desktop
+                .attachments
+                .get(&h)
+                .is_none_or(|a| a.selected.is_none())
+        }) {
+            return Ok(());
+        }
+        let notes: Vec<_> = desktop
+            .note_windows
+            .iter()
+            .filter_map(|(&id, w)| w.dragged.then_some(id))
+            .collect();
+        (Snapshot::from(&*desktop), desktop.dragged_layout, notes)
+    };
+    if let Some(LayoutOwner::Host(host)) = dragged
         && let Some(window) = app.get_webview_window(windows::QUICK)
-        && let Some(layout) = desktop.attachments.get_mut(&host)
+        && let Some(layout) = snapshot.attachments.get_mut(&host)
     {
-        layout.position = Some(host::window_origin(&window).map_err(|e| e.to_string())?);
+        layout.position = Some(Native::window_origin(&window).map_err(|e| e.to_string())?);
     }
-    for (&id, note) in &mut desktop.note_windows {
-        if note.dragged
-            && let Some(window) = app.get_webview_window(&windows::note_label(id))
+    for id in notes {
+        if let Some(window) = app.get_webview_window(&windows::note_label(id))
+            && let Some(note) = snapshot.notes.get_mut(&id)
         {
-            note.position = host::window_origin(&window).map_err(|e| e.to_string())?;
+            note.position = Some(Native::window_origin(&window).map_err(|e| e.to_string())?);
         }
     }
-    let library = app.state::<RwLock<Notes>>();
-    let library = library.read().unwrap();
-    let layouts = app.state::<Mutex<Layouts>>();
-    let mut layouts = layouts.lock().unwrap();
-    layouts
-        .hosts
-        .retain(|origin, _| library.has_origin(*origin));
-    if let Some(host) = closed {
-        layouts.capture(&desktop, &library, host);
-    } else {
-        for &host in desktop.attachments.keys() {
-            layouts.capture(&desktop, &library, host);
+    app.library(|data| {
+        let layouts = &mut data.layouts;
+        layouts
+            .hosts
+            .retain(|origin, _| data.notes.has_origin(*origin));
+        if let Some(host) = closed {
+            layouts.capture(&snapshot, &data.notes, host);
+        } else {
+            for &host in snapshot.attachments.keys() {
+                layouts.capture(&snapshot, &data.notes, host);
+            }
         }
-    }
-    drop(library);
-    drop(desktop);
-    crate::storage::write_json(&layouts.file, &layouts.hosts).map_err(|e| e.to_string())
+        crate::storage::write_json(&layouts.file, &layouts.hosts).map_err(|e| e.to_string())
+    })
 }
 
 #[cfg(test)]
@@ -214,7 +246,7 @@ mod tests {
             .note_windows
             .insert(second, note_windows::NoteWindow::new(Some(4), other, false));
         let mut layouts = Layouts::load(file.clone()).unwrap();
-        layouts.capture(&desktop, &library, 4);
+        layouts.capture(&Snapshot::from(&desktop), &library, 4);
         crate::storage::write_json(&file, &layouts.hosts).unwrap();
         // Platforms without durable host identity can still restore one note when
         // its owner explicitly selects a destination after restarting.

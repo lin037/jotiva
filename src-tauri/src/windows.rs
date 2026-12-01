@@ -1,3 +1,6 @@
+use crate::library::LibraryAccess;
+use crate::platform::DesktopIntegration;
+use crate::platform::WindowPlatform;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -8,9 +11,8 @@ use tauri::{
 
 use crate::{
     events,
-    host::{self, Rect, Target},
+    host::{Rect, Target},
     library::notes::NoteId,
-    settings::appearance::Appearance,
 };
 
 pub type Builder<'a> = WebviewWindowBuilder<'a, tauri::Wry, AppHandle>;
@@ -26,7 +28,7 @@ fn builder(app: &AppHandle, label: impl AsRef<str>) -> Builder<'_> {
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::default())
         .on_navigation(|url| url.scheme() != "file")
         .initialization_script(format!("window.__jotPlatform = {platform}"));
-    crate::platform::window::builder(builder, label)
+    crate::platform::Native::configure_window(builder, label)
 }
 
 /// Release the WebView IPC callback before creating another WebView2 controller.
@@ -90,8 +92,6 @@ impl NoteSize {
     }
 }
 
-pub use crate::platform::window::{activating_note, destroy_note, note_spaces, tile};
-
 pub fn main(app: &AppHandle) -> tauri::Result<()> {
     let window = match app.get_webview_window(MAIN) {
         Some(window) => window,
@@ -102,7 +102,7 @@ pub fn main(app: &AppHandle) -> tauri::Result<()> {
             .visible(false)
             .build()?,
     };
-    crate::platform::prepare_caption(&window)?;
+    crate::platform::Native::prepare_caption(&window)?;
     window.show()?;
     window.set_focus()
 }
@@ -124,7 +124,7 @@ pub fn document(app: &AppHandle, id: NoteId, title: &str, name_on_open: bool) ->
             .build()?,
     };
     window.unminimize()?;
-    crate::platform::prepare_caption(&window)?;
+    crate::platform::Native::prepare_caption(&window)?;
     window.show()?;
     window.set_focus()
 }
@@ -162,7 +162,7 @@ pub fn settings(app: &AppHandle, section: Option<SettingsSection>) -> tauri::Res
             .build()?,
     };
 
-    crate::platform::prepare_caption(&window)?;
+    crate::platform::Native::prepare_caption(&window)?;
     if window.is_minimized()? {
         window.unminimize()?;
     }
@@ -170,7 +170,7 @@ pub fn settings(app: &AppHandle, section: Option<SettingsSection>) -> tauri::Res
         && main.is_visible()?
         && !main.is_minimized()?
     {
-        crate::platform::window::center_over(&window, &main)?;
+        crate::platform::Native::center_over(&window, &main)?;
     }
     window.show()?;
 
@@ -195,8 +195,8 @@ pub fn attachment_picker(owner: &WebviewWindow, id: NoteId) -> tauri::Result<()>
                 .parent(owner)?
                 .visible(false)
                 .build()?;
-            crate::platform::prepare_caption(&window)?;
-            crate::platform::window::center_over(&window, owner)?;
+            crate::platform::Native::prepare_caption(&window)?;
+            crate::platform::Native::center_over(&window, owner)?;
             window
         }
     };
@@ -235,7 +235,7 @@ pub fn quick_window(app: &AppHandle, label: &str, id: NoteId) -> tauri::Result<W
                 .focused(false)
                 .visible(false)
                 .build()?;
-            crate::platform::window::configure(&window, id)?;
+            crate::platform::Native::configure(&window, id)?;
             Ok(window)
         }
     }
@@ -253,15 +253,12 @@ pub fn present(
     let is_note = matches!(size, QuickSize::Edit | QuickSize::Summary);
     let saved_origin = saved_origin.filter(|_| is_note);
     let screen = match saved_origin {
-        Some(point) => host::screen_at(point),
-        None => target.map_or_else(host::visible_screen, |target| target.screen),
+        Some(point) => crate::platform::Native::screen_at(point),
+        None => target.map_or_else(crate::platform::Native::visible_screen, |target| {
+            target.screen
+        }),
     };
-    let scale = window
-        .state::<Mutex<Appearance>>()
-        .lock()
-        .unwrap()
-        .scale()
-        .max(1.0);
+    let scale = window.library(|data| data.appearance.scale()).max(1.0);
     let scaled = |width, height| LogicalSize::new(width * scale, height * scale);
     let preferred = match size {
         QuickSize::Summary => note_size.folded(scale),
@@ -332,7 +329,7 @@ pub fn present(
     if !grow_minimum {
         window.set_min_size(Some(minimum))?;
     }
-    crate::platform::window::place(window, origin, width, height, target, focus)?;
+    crate::platform::Native::place(window, origin, width, height, target, focus)?;
     if grow_minimum {
         window.set_min_size(Some(minimum))?;
     }

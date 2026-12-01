@@ -1,17 +1,16 @@
+use crate::library::LibraryAccess;
+use crate::platform::DesktopIntegration;
 use std::{
     collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
-    sync::{Mutex, RwLock},
+    sync::Mutex,
 };
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{
-    folders,
-    notes::{NoteId, Notes},
-};
+use super::{folders, notes::NoteId};
 use crate::{desktop, storage::write_json, windows};
 
 pub struct Workspace {
@@ -115,41 +114,27 @@ fn entries(directory: &Path) -> io::Result<Vec<FileEntry>> {
 
 #[tauri::command]
 pub fn workspace_roots(app: AppHandle) -> Vec<PathBuf> {
-    app.state::<Mutex<Workspace>>()
-        .lock()
-        .unwrap()
-        .roots
-        .clone()
+    app.library(|data| data.workspace.roots.clone())
 }
 
 #[tauri::command]
 pub async fn add_workspace_folder(app: AppHandle) -> Result<bool, String> {
-    let Some(path) = folders::choose().await? else {
+    let Some(path) = crate::platform::Native::choose().await? else {
         return Ok(false);
     };
-    app.state::<Mutex<Workspace>>()
-        .lock()
-        .unwrap()
-        .add(Path::new(&path))?;
+    app.library(|data| data.workspace.add(Path::new(&path)))?;
     Ok(true)
 }
 
 #[tauri::command]
 pub fn remove_workspace_folder(app: AppHandle, path: PathBuf) -> Result<(), String> {
-    app.state::<Mutex<Workspace>>()
-        .lock()
-        .unwrap()
-        .remove(&path)
+    app.library(|data| data.workspace.remove(&path))
 }
 
 #[tauri::command]
 pub async fn workspace_children(app: AppHandle, path: PathBuf) -> Result<Vec<FileEntry>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let directory = app
-            .state::<Mutex<Workspace>>()
-            .lock()
-            .unwrap()
-            .resolve(&path)?;
+        let directory = app.library(|data| data.workspace.resolve(&path))?;
         entries(&directory).map_err(|error| format!("无法读取目录：{error}"))
     })
     .await
@@ -210,19 +195,11 @@ pub async fn search_document_files(
         if workspace_only == Some(true) {
             return document_paths(roots, Vec::new(), &query);
         }
-        let mut archives: Vec<_> = app
-            .state::<Mutex<folders::Folders>>()
-            .lock()
-            .unwrap()
-            .items
-            .iter()
-            .map(|f| f.path.clone())
-            .collect();
-        let notes = app.state::<RwLock<Notes>>();
-        archives.push(notes.read().unwrap().inbox_directory());
+        let mut archives: Vec<_> =
+            app.library(|data| data.folders.items.iter().map(|f| f.path.clone()).collect());
+        archives.push(app.library(|data| data.notes.inbox_directory()));
         let mut files = document_paths(roots, archives, &query);
-        let notes = notes.read().unwrap();
-        files.retain(|path| notes.card_at_path(path).is_none());
+        app.library(|data| files.retain(|path| data.notes.card_at_path(path).is_none()));
         files
     })
     .await
@@ -238,34 +215,25 @@ pub async fn open_library_file(app: AppHandle, path: PathBuf) -> Result<NoteId, 
 
 fn read_library_file(app: &AppHandle, path: &Path) -> Result<NoteId, String> {
     let file = fs::canonicalize(path).map_err(|error| error.to_string())?;
-    let workspace_file = app
-        .state::<Mutex<Workspace>>()
-        .lock()
-        .unwrap()
-        .roots
-        .iter()
-        .any(|root| file.starts_with(root));
-    let inbox = app
-        .state::<RwLock<Notes>>()
-        .read()
-        .unwrap()
-        .inbox_directory();
+    let workspace_file = app.library(|data| {
+        data.workspace
+            .roots
+            .iter()
+            .any(|root| file.starts_with(root))
+    });
+    let inbox = app.library(|data| data.notes.inbox_directory());
     if file.parent() != Some(inbox.as_path())
         && !workspace_file
-        && !app
-            .state::<Mutex<folders::Folders>>()
-            .lock()
-            .unwrap()
-            .items
-            .iter()
-            .any(|folder| Some(folder.path.as_path()) == file.parent())
+        && !app.library(|data| {
+            data.folders
+                .items
+                .iter()
+                .any(|folder| Some(folder.path.as_path()) == file.parent())
+        })
     {
         return Err("文件已移出工作区或归档目录".into());
     }
-    app.state::<RwLock<Notes>>()
-        .write()
-        .unwrap()
-        .open_file(&file)
+    app.library(|data| data.notes.open_file(&file))
 }
 
 fn document_link_path(base: Option<&Path>, destination: &str) -> Result<PathBuf, String> {
@@ -300,10 +268,7 @@ pub async fn open_note_link(app: AppHandle, id: NoteId, destination: String) -> 
             return Ok(None);
         }
         let card = handle
-            .state::<RwLock<Notes>>()
-            .read()
-            .unwrap()
-            .card(id)
+            .library(|data| data.notes.card(id))
             .ok_or_else(|| "当前文档已不存在".to_string())?;
         let path = document_link_path(
             card.file.as_deref().or(card.archive_path.as_deref()),
@@ -321,14 +286,11 @@ pub async fn open_note_link(app: AppHandle, id: NoteId, destination: String) -> 
 
 #[tauri::command]
 pub async fn choose_markdown_file(app: AppHandle) -> Result<Option<NoteId>, String> {
-    let Some(path) = folders::choose_markdown().await? else {
+    let Some(path) = crate::platform::Native::choose_markdown().await? else {
         return Ok(None);
     };
     tauri::async_runtime::spawn_blocking(move || {
-        app.state::<RwLock<Notes>>()
-            .write()
-            .unwrap()
-            .open_file(Path::new(&path))
+        app.library(|data| data.notes.open_file(Path::new(&path)))
             .map(Some)
     })
     .await
@@ -353,18 +315,19 @@ pub fn take_dropped_tabs(queue: tauri::State<'_, DroppedTabs>) -> Vec<DocumentTa
 
 #[tauri::command]
 pub fn read_tab_titles(
-    notes: tauri::State<'_, RwLock<Notes>>,
+    library: tauri::State<'_, crate::library::Library>,
     ids: Vec<NoteId>,
 ) -> Vec<DocumentTab> {
-    let notes = notes.read().unwrap();
-    ids.into_iter()
-        .filter_map(|id| {
-            Some(DocumentTab {
-                id,
-                title: notes.title(id)?.to_owned(),
+    library.with(|data| {
+        ids.into_iter()
+            .filter_map(|id| {
+                Some(DocumentTab {
+                    id,
+                    title: data.notes.title(id)?.to_owned(),
+                })
             })
-        })
-        .collect()
+            .collect()
+    })
 }
 
 pub fn open_drop(app: &AppHandle, paths: Vec<PathBuf>) {
@@ -375,7 +338,7 @@ pub fn open_drop(app: &AppHandle, paths: Vec<PathBuf>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(e) = drop_documents(app, paths, None).await {
-            folders::show_error(&e);
+            crate::platform::Native::show_error(&e);
         }
     });
 }
@@ -390,23 +353,13 @@ pub enum ImportDestination {
 impl ImportDestination {
     fn directory(self, app: &AppHandle) -> Result<PathBuf, String> {
         let directory = match self {
-            Self::Workspace { path } => app
-                .state::<Mutex<Workspace>>()
-                .lock()
-                .unwrap()
-                .resolve(&path)?,
-            Self::Archive { folder: Some(id) } => app
-                .state::<Mutex<folders::Folders>>()
-                .lock()
-                .unwrap()
-                .destination(id)?
-                .path
-                .clone(),
-            Self::Archive { folder: None } => app
-                .state::<RwLock<Notes>>()
-                .read()
-                .unwrap()
-                .inbox_directory(),
+            Self::Workspace { path } => app.library(|data| data.workspace.resolve(&path))?,
+            Self::Archive { folder: Some(id) } => app.library(|data| {
+                data.folders
+                    .destination(id)
+                    .map(|folder| folder.path.clone())
+            })?,
+            Self::Archive { folder: None } => app.library(|data| data.notes.inbox_directory()),
         };
         crate::storage::check_directory(&directory).map_err(|e| e.to_string())?;
         Ok(directory)
@@ -434,7 +387,7 @@ fn import_document(source: &Path, directory: &Path) -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub async fn paste_documents(app: AppHandle, destination: ImportDestination) -> Result<(), String> {
-    let paths = windows::on_main_thread(crate::platform::clipboard_files).await?;
+    let paths = windows::on_main_thread(crate::platform::Native::clipboard_files).await?;
     drop_documents(app, paths, Some(destination)).await
 }
 
@@ -488,16 +441,16 @@ pub async fn drop_documents(
     .await
     .map_err(|e| e.to_string())??;
     if copying && !ids.is_empty() {
-        app.emit_to(windows::MAIN, "desktop:files-changed", ())
+        app.emit_to(windows::MAIN, crate::events::FILES_CHANGED, ())
             .map_err(|e| e.to_string())?;
     }
     if !ids.is_empty() {
-        let tabs = read_tab_titles(app.state::<RwLock<Notes>>(), ids);
+        let tabs = read_tab_titles(app.state::<crate::library::Library>(), ids);
         app.state::<DroppedTabs>().0.lock().unwrap().extend(tabs);
         let handle = app.clone();
         app.run_on_main_thread(move || {
             desktop::report(desktop::open_main(&handle, None));
-            let _ = handle.emit_to(windows::MAIN, "desktop:dropped-tabs", ());
+            let _ = handle.emit_to(windows::MAIN, crate::events::DROPPED_TABS, ());
         })
         .map_err(|e| e.to_string())?;
     }
@@ -531,12 +484,7 @@ fn read_paths(
             },
             None => path,
         };
-        match app
-            .state::<RwLock<Notes>>()
-            .write()
-            .unwrap()
-            .open_file(&path)
-        {
+        match app.library(|data| data.notes.open_file(&path)) {
             Ok(id) if unique.insert(id) => selected.push(id),
             Ok(_) => {}
             Err(error) => errors.push(error),
@@ -555,11 +503,11 @@ pub fn open_paths(app: &AppHandle, paths: Vec<PathBuf>) {
             if let Some((&first, others)) = selected.split_first() {
                 desktop::report(desktop::open_main(&handle, Some(first)));
                 for &id in others {
-                    desktop::report(crate::show_document(&handle, id));
+                    desktop::report(crate::commands::workspace::show_document(&handle, id));
                 }
             }
             if !errors.is_empty() {
-                folders::show_error(&errors.join("\n"));
+                crate::platform::Native::show_error(&errors.join("\n"));
             }
             let _ = handle.emit_to(windows::MAIN, crate::events::NOTES_CHANGED, ());
         });
@@ -569,7 +517,7 @@ pub fn open_paths(app: &AppHandle, paths: Vec<PathBuf>) {
 pub async fn menu_add(app: &AppHandle) -> Result<(), String> {
     if add_workspace_folder(app.clone()).await? {
         desktop::open_main(app, None)?;
-        app.emit_to(windows::MAIN, "desktop:workspace-added", ())
+        app.emit_to(windows::MAIN, crate::events::WORKSPACE_ADDED, ())
             .map_err(|error| error.to_string())?;
     }
     Ok(())
@@ -578,6 +526,7 @@ pub async fn menu_add(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::notes::Notes;
     use crate::platform::test_links::directory as symlink;
 
     #[test]

@@ -1,11 +1,10 @@
+import * as api from "../../api";
 import { t, bindLabel, localized } from "../../i18n";
-import { invoke } from "@tauri-apps/api/core";
 import type { OpenTerminal } from "./terminal";
-import { desktopPlatform } from "../../desktop/platform";
-import { notes, type NoteId } from "../../desktop/ipc";
+import { notes, type NoteId } from "../../api";
 import type { TabSession } from "../../editor/note-editor";
-import { copyText, popupMenu } from "../../ui/context-menu";
-import { noteActions } from "./document-file-menu";
+import { copyText, popupMenu } from "../../desktop/context-menu";
+import { noteActions } from "../../features/document-bar/menu";
 import { button, element, report } from "../../ui/dom";
 
 export type OpenMode = "keep" | "preview" | "select";
@@ -49,7 +48,7 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
     const multiple = tabs.size > 1;
     if (multiple === multi) return;
     multi = multiple;
-    void invoke("workspace_tab_menu", { multiple }).catch(report);
+    void api.workspaceTabMenu({ multiple }).catch(report);
   }
   function add(id: NoteId) {
     const existing = tabs.get(id);
@@ -83,7 +82,7 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
         } },
         duplicate,
         { label: t("在此处新建终端"), run: () => newTerminal({ kind: "document", id }) },
-        { label: t("在新窗口打开"), run: async () => { await save(id); await invoke("open_document_window", { id }); } },
+        { label: t("在新窗口打开"), run: async () => { await save(id); await api.openDocumentWindow({ id }); } },
         null, { label: t("关闭标签"), run: () => close([id]) },
         ...(left.length ? [{ label: t("关闭左侧标签"), run: () => close(left) }] : []),
         ...(right.length ? [{ label: t("关闭右侧标签"), run: () => close(right) }] : []),
@@ -104,7 +103,6 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
         void close([id]).then(() => active !== undefined && !bar.hidden && tabs.get(active)?.title.focus()).catch(report);
       }
     });
-    bar.hidden = !desktopPlatform.customCaption && tabs.size < 2;
     return tab;
   }
 
@@ -131,7 +129,7 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
     active = id;
     recent.delete(id);
     recent.add(id);
-    bar.hidden = !desktopPlatform.customCaption && tabs.size < 2 && preview === undefined;
+    bar.hidden = false;
     tab.title.tabIndex = 0;
     tab.title.setAttribute("aria-selected", "true");
     if (!bar.hidden) tab.row.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -144,7 +142,7 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
     syncMenu();
     recent.delete(id);
     if (active === id) active = undefined;
-    bar.hidden = tabs.size === 0 || (!desktopPlatform.customCaption && tabs.size === 1 && active !== undefined && preview === undefined);
+    bar.hidden = tabs.size === 0;
   }
 
   return {

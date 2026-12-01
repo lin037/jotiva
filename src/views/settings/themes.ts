@@ -1,5 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
-import { currentAppearance, setStylesheet, type Appearance, type AppearancePreferences, type Stylesheet, type ThemePreset } from "../../appearance/preferences";
+import { createTaskQueue } from "../../lib/async";
+import * as api from "../../api";
+import type { Appearance, AppearancePreferences, Stylesheet, ThemePreset } from "../../api/settings";
+import { currentAppearance, setStylesheet } from "../../appearance/preferences";
 import { bindLabel, localized, t, type Label } from "../../i18n";
 import { button, element, report } from "../../ui/dom";
 import { fileDialog } from "../../ui/file-dialog";
@@ -65,12 +67,12 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
     importButton.disabled = true;
     status.hidden = true;
     try {
-      const stylesheet = await invoke<Stylesheet | null>("choose_theme_css");
+      const stylesheet = await api.chooseThemeCss();
       if (!stylesheet) return;
       let title: string | null = null;
       let replace: string | null = null;
       while (true) {
-        const conflict: string | null = await invoke("install_theme", { stylesheet, title, replace });
+        const conflict: string | null = await api.installTheme({ stylesheet, title, replace });
         if (!conflict) {
           await load();
           const name = themeName(replace ?? title ?? stylesheet.name);
@@ -103,7 +105,7 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
   let rendered = "";
   async function load() {
     const request = ++requested;
-    const incoming = await invoke<string[]>("list_theme_files");
+    const incoming = await api.listThemeFiles();
     if (request !== requested) return;
     files = incoming;
     refresh(currentAppearance());
@@ -125,14 +127,14 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
           const title = await fileDialog(t("重命名主题"), t("保存"), { initial: file });
           if (title !== undefined && title !== file) {
             status.hidden = true;
-            await invoke("rename_theme", { file, title });
+            await api.renameTheme({ file, title });
             await load();
           }
         });
         bindLabel(rename, "aria-label", () => t("重命名主题「{name}」", { name }));
         const remove = button(localized("删除"), async () => {
           if (await fileDialog(t("确定删除主题「{name}」？", { name }), t("删除")) === undefined) return;
-          await invoke("delete_theme", { file });
+          await api.deleteTheme({ file });
           await load();
         });
         const row = element("div", "settings-field settings-theme-file");
@@ -187,10 +189,10 @@ export function mountGlobalCss(autoSaved:() => void) {
     }
   });
   let timer = 0;
-  let tail = Promise.resolve();
+  const queue = createTaskQueue();
   function commit() {
     clearTimeout(timer);
-    tail = tail.catch(() => {}).then(async () => {
+    const task = queue.run(async () => {
       const css = input.value;
       if (css === saved) return;
       checkSize(css);
@@ -205,7 +207,7 @@ export function mountGlobalCss(autoSaved:() => void) {
       if (input.value === css) input.value = saved;
       autoSaved();
     });
-    void tail.catch(report);
+    void task.catch(report);
   }
   function schedule() { clearTimeout(timer); timer = window.setTimeout(commit,300); sync(); }
   panel.append(heading, detail, input, format);

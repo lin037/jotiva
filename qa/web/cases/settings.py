@@ -155,19 +155,19 @@ def verify_filing_settings(browser, url):
       window.filingSaves = [];
       window.editKeys = [];
       const keys = new Set();
-      let state = {enabled:false, endpoint:'', addressKind:'base', model:'jev-latest'};
+      let state = {enabled:false, endpoint:'', protocol:'jevSystemOne', model:'jev-latest', customInstructions:'', loadError:'missing field protocol'};
       window.__TAURI_INTERNALS__.invoke = async (command, args) => {
         if (command === 'read_filing') return {...state};
         if (command === 'test_filing_connection') { window.probeFields=args; if (window.probeFailure) throw '连接失败：API 密钥无效（401）'; return; }
         if (command === 'save_filing') {
-          if (Object.keys(args).sort().join() !== 'addressKind,enabled,endpoint,model') throw Error('unexpected save fields');
+          if (Object.keys(args).sort().join() !== 'customInstructions,enabled,endpoint,model,protocol') throw Error('unexpected save fields');
           window.filingSaves.push(args);
           state = {...args};
           return state;
         }
         if (command !== 'filing_key') return desktopInvoke(command, args);
-        if (Object.keys(args).sort().join() !== 'action,addressKind,endpoint') throw Error('unexpected key fields');
-        const id = args.addressKind + ':' + args.endpoint;
+        if (Object.keys(args).sort().join() !== 'action,endpoint,protocol') throw Error('unexpected key fields');
+        const id = args.protocol + ':' + args.endpoint;
         if (args.action === 'check') {
           if (window.locked) throw Error('钥匙串已锁定');
           if (args.endpoint === window.delayAddress) {
@@ -185,7 +185,7 @@ def verify_filing_settings(browser, url):
     """)
     page.goto(url + "?view=settings")
     page.get_by_role("button", name="AI 智能归档", exact=True).click()
-    mode = page.locator("#filing-address-kind")
+    mode = page.locator("#filing-protocol")
     address = page.locator("#filing-endpoint")
     model = page.locator("#filing-model")
     allow = page.locator("#filing-enabled")
@@ -195,7 +195,8 @@ def verify_filing_settings(browser, url):
     configure = page.get_by_role("button", name="配置密钥…")
     replace = page.get_by_role("button", name="更换密钥…")
     remove = page.get_by_role("button", name="移除密钥")
-    expect(mode).to_have_value("base")
+    expect(form.get_by_role("alert")).to_contain_text("归档配置无法读取")
+    expect(mode).to_have_value("jevSystemOne")
     expect(model).to_have_value("jev-latest")
     expect(configure).to_be_disabled()
     expect(key_status).to_contain_text("填写接口地址")
@@ -203,13 +204,20 @@ def verify_filing_settings(browser, url):
 
     base = "https://gateway.example.invalid/team"
     custom = "https://gateway.example.invalid/custom/classify"
+    prefs = page.locator("#filing-preferences")
+    expect(prefs).to_be_hidden()
+    mode.select_option("openAiChat")
+    expect(model).to_have_value("")
+    expect(prefs).to_be_visible()
+    mode.select_option("jevSystemOne")
     address.fill(base)
     model.fill("my-choice-model")
     allow.check()
     expect(key_status).to_have_text("此服务尚未配置密钥。")
     save.click()
+    expect(form.get_by_role("alert")).to_be_hidden()
     expect(form.get_by_role("status")).to_have_text("设置已保存。")
-    settings = dict(enabled=True, addressKind="base", endpoint=base, model="my-choice-model")
+    settings = dict(enabled=True, protocol="jevSystemOne", endpoint=base, model="my-choice-model", customInstructions="")
     assert page.evaluate("filingSaves") == [settings]
     assert page.evaluate("editKeys") == []
 
@@ -220,7 +228,7 @@ def verify_filing_settings(browser, url):
     expect(page.get_by_role("status").filter(has_text="已取消配置密钥")).to_be_visible()
     expect(key_status).to_have_text("此服务已配置密钥。")
     page.evaluate("window.cancelKeyEntry = false")
-    mode.select_option("endpoint")
+    mode.select_option("customEndpoint")
     address.fill(custom)
     model.fill("unsaved-model")
     expect(key_status).to_have_text("此服务尚未配置密钥。")
@@ -229,22 +237,22 @@ def verify_filing_settings(browser, url):
     expect(replace).to_be_visible()
     assert page.evaluate("filingSaves") == [settings]
     assert page.evaluate("editKeys") == [
-        dict(action="set", addressKind="base", endpoint=base),
-        dict(action="set", addressKind="base", endpoint=base),
-        dict(action="set", addressKind="endpoint", endpoint=custom),
+        dict(action="set", protocol="jevSystemOne", endpoint=base),
+        dict(action="set", protocol="jevSystemOne", endpoint=base),
+        dict(action="set", protocol="customEndpoint", endpoint=custom),
     ]
 
     remove.click()
     expect(key_status).to_have_text("此服务尚未配置密钥。")
     expect(allow).to_be_checked()
     expect(model).to_have_value("unsaved-model")
-    assert page.evaluate("editKeys.at(-1)") == dict(action="remove", addressKind="endpoint", endpoint=custom)
+    assert page.evaluate("editKeys.at(-1)") == dict(action="remove", protocol="customEndpoint", endpoint=custom)
     assert page.evaluate("filingSaves") == [settings]
-    mode.select_option("base")
+    mode.select_option("jevSystemOne")
     address.fill(base)
     expect(key_status).to_have_text("此服务已配置密钥。")
     page.evaluate("window.locked = true")
-    mode.select_option("endpoint")
+    mode.select_option("customEndpoint")
     expect(key_status).to_contain_text("无法确认此服务的密钥状态")
     expect(remove).to_have_count(0)
     page.evaluate("window.locked = false")
@@ -274,5 +282,11 @@ def verify_filing_settings(browser, url):
     page.get_by_role("button",name="AI 智能归档",exact=True).click()
     expect(address).to_have_value(base)
     assert page.evaluate("filingSaves") == [settings]
+    mode.select_option("customEndpoint")
+    address.fill(custom)
+    prefs.fill("多个目录都匹配时，优先项目记录。")
+    save.click()
+    expect(form.get_by_role("status")).to_have_text("设置已保存。")
+    assert page.evaluate("filingSaves.at(-1).customInstructions") == prefs.input_value()
     page.close()
     print("Filing settings passed: independent settings and native key actions, per-address presence, cancellation and stale checks.")

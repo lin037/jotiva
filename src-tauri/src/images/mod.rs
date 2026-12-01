@@ -1,3 +1,4 @@
+use crate::library::LibraryAccess;
 mod config;
 use config::{Config, Destination, FolderRule, existing_directory};
 mod local;
@@ -5,20 +6,15 @@ mod upload;
 
 use crate::{
     events,
-    library::{
-        folders::Folders,
-        notes::{NoteId, Notes},
-        workspace::Workspace,
-    },
-    platform,
-    settings::filing::{KeyAction, http_endpoint},
+    library::notes::NoteId,
+    net::http_endpoint,
+    platform::{CredentialKind, KeyAction},
     storage, windows,
 };
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::{Mutex, RwLock},
 };
 use tauri::{
     AppHandle, Emitter, Manager, WebviewWindow, http,
@@ -113,25 +109,12 @@ fn settings_folder(
         _ => return Err("请在设置或文件夹菜单中管理图片".into()),
     };
     let app = window.app_handle();
-    if app
-        .state::<Mutex<Workspace>>()
-        .lock()
-        .unwrap()
-        .resolve(&path)
-        .is_ok()
+    if app.library(|data| data.workspace.resolve(&path)).is_ok()
         || app
-            .state::<Mutex<Folders>>()
-            .lock()
-            .unwrap()
-            .list()
+            .library(|data| data.folders.list())
             .iter()
             .any(|folder| path == folder.path)
-        || path
-            == app
-                .state::<RwLock<Notes>>()
-                .read()
-                .unwrap()
-                .inbox_directory()
+        || path == app.library(|data| data.notes.inbox_directory())
     {
         return Ok(Some(path));
     }
@@ -169,7 +152,7 @@ pub fn read_image_settings(
     folder: Option<PathBuf>,
 ) -> Result<SettingsView, String> {
     let folder = settings_folder(&window, folder.as_deref())?;
-    Ok(window.state::<Mutex<Images>>().lock().unwrap().view(folder))
+    Ok(window.library(|data| data.images.view(folder)))
 }
 
 #[tauri::command]
@@ -179,11 +162,12 @@ pub fn save_image_settings(
     revision: u64,
 ) -> Result<SettingsView, String> {
     settings_folder(&window, None)?;
-    let state = window.state::<Mutex<Images>>();
-    let mut state = state.lock().unwrap();
-    state.check_revision(revision)?;
-    state.save(config)?;
-    Ok(state.view(None))
+    window.library(|data| {
+        let state = &mut data.images;
+        state.check_revision(revision)?;
+        state.save(config)?;
+        Ok(state.view(None))
+    })
 }
 
 #[tauri::command]
@@ -195,9 +179,8 @@ pub fn save_image_folder(
     revision: u64,
 ) -> Result<(), String> {
     let path = settings_folder(&window, Some(&folder))?.ok_or("请选择已有的目录")?;
-    {
-        let state = window.state::<Mutex<Images>>();
-        let mut state = state.lock().unwrap();
+    let changed = window.library(|data| {
+        let state = &mut data.images;
         state.check_revision(revision)?;
         let mut config = state.saved.config.clone();
         let index = config.rules.iter().position(|rule| rule.path == path);
@@ -220,9 +203,13 @@ pub fn save_image_folder(
         } else if let Some(index) = index {
             config.rules.remove(index);
         } else {
-            return Ok(());
+            return Ok(false);
         }
         state.save(config)?;
+        Ok::<_, String>(true)
+    })?;
+    if !changed {
+        return Ok(());
     }
     let _ = window.emit_to(windows::SETTINGS, events::IMAGE_SETTINGS_CHANGED, ());
     Ok(())
@@ -239,7 +226,9 @@ pub async fn image_key(
     let url = http_endpoint(&address)?;
     let service = format!("{}.images", window.config().identifier);
     tauri::async_runtime::spawn_blocking(move || {
-        platform::filing::credential(&service, url.as_str(), action)
+        action
+            .apply(&service, CredentialKind::ImageUpload, url.as_str())
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -255,25 +244,27 @@ pub struct Options {
 #[tauri::command]
 pub fn image_options(app: AppHandle, id: NoteId) -> Result<Options, String> {
     let path = document(&app, id)?;
-    let state = app.state::<Mutex<Images>>();
-    let state = state.lock().unwrap();
-    Ok(Options {
-        mode: state.saved.config.mode_for(&path),
-        compress: state.saved.config.compress,
-        revision: state.revision,
-    })
+    Ok(app.library(|data| {
+        let state = &data.images;
+        Options {
+            mode: state.saved.config.mode_for(&path),
+            compress: state.saved.config.compress,
+            revision: state.revision,
+        }
+    }))
 }
 
 fn document(app: &AppHandle, id: NoteId) -> Result<PathBuf, String> {
-    let notes = app.state::<RwLock<Notes>>();
-    let notes = notes.read().unwrap();
-    if let Some(path) = notes.disk_path(id) {
-        return Ok(path.to_owned());
-    }
-    if notes.title(id).is_none() {
-        return Err("找不到图片所属的文档".into());
-    }
-    Ok(notes.inbox_directory().join(format!("{id}.md")))
+    app.library(|data| {
+        let notes = &data.notes;
+        if let Some(path) = notes.disk_path(id) {
+            return Ok(path.to_owned());
+        }
+        if notes.title(id).is_none() {
+            return Err("找不到图片所属的文档".into());
+        }
+        Ok(notes.inbox_directory().join(format!("{id}.md")))
+    })
 }
 
 fn image_format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
@@ -354,9 +345,8 @@ pub async fn store_note_image(app: AppHandle, request: Request<'_>) -> Result<St
     let id = number("x-jot-note")?;
     let revision = number("x-jot-revision")?;
     let path = document(&app, id)?;
-    let (config, mode) = {
-        let state = app.state::<Mutex<Images>>();
-        let state = state.lock().unwrap();
+    let (config, mode) = app.library(|data| {
+        let state = &data.images;
         let mode = state.saved.config.mode_for(&path);
         let expected = request
             .headers()
@@ -365,8 +355,8 @@ pub async fn store_note_image(app: AppHandle, request: Request<'_>) -> Result<St
         if revision != state.revision || expected != Some(mode.as_str()) {
             return Err("图片设置已经改变，请重新插入图片".into());
         }
-        (state.saved.config.clone(), mode)
-    };
+        Ok::<_, String>((state.saved.config.clone(), mode))
+    })?;
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("缺少图片数据".into());
     };
@@ -424,13 +414,7 @@ pub fn serve(
                     .ok()?;
             let (id, dest) = route.split_once('/')?;
             let doc = document(&app, id.parse().ok()?).ok()?;
-            let roots = app
-                .state::<Mutex<Images>>()
-                .lock()
-                .unwrap()
-                .saved
-                .directories
-                .clone();
+            let roots = app.library(|data| data.images.saved.directories.clone());
             local::read(&doc, dest, &roots)
         };
         let (code, mime, bytes) = match read() {

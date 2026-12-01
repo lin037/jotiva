@@ -1,4 +1,4 @@
-"""Verify the native HTTP client against a loopback server with a synthetic note."""
+"""Verify the Rust HTTP client against a loopback server with a synthetic note."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -48,17 +48,20 @@ with tempfile.TemporaryDirectory(prefix="jot-http-qa-") as directory:
         binary = temp / name
         subprocess.run([
             "clang", "-fobjc-arc", "-framework", "AppKit", "-framework", "Security",
-            "-framework", "LocalAuthentication", "-lcurl",
+            "-framework", "LocalAuthentication",
             str(HERE / f"{name}.m"), "-o", str(binary),
         ], check=True)
         return binary
     subprocess.run([compile_probe("filing-key")], check=True, timeout=4)
-    client = compile_probe("filing-http")
+    build = subprocess.run(["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml",
+                            "--no-run", "--message-format=json"], capture_output=True, text=True, check=True)
+    client = next(obj["executable"] for obj in map(json.loads, build.stdout.splitlines())
+                  if obj.get("executable") and obj["profile"]["test"])
     class IPv6Server(ThreadingHTTPServer):
         address_family = socket.AF_INET6
 
-    cases = [("ok", 200), ("401", 401), ("403", 403), ("429", 429), ("503", 503),
-             ("timeout", -2), ("oversize", -3), ("nul", -3), ("redirect", 307)]
+    cases = [("ok", "ok"), ("401", 401), ("403", 403), ("429", 429), ("503", 503),
+             ("timeout", "timeout"), ("oversize", "invalid"), ("nul", "invalid"), ("redirect", 307)]
 
     def check(server, origin, cases, *, tls=False):
         if tls:
@@ -77,11 +80,9 @@ with tempfile.TemporaryDirectory(prefix="jot-http-qa-") as directory:
         try:
             for mode, status in cases:
                 url = f"{origin}:{server.server_port}/v1/systemone/{mode}"
-                result = subprocess.run([client, url, json.dumps(PAYLOAD)], env=env,
-                                        check=True, capture_output=True, timeout=4)
-                code, _, body = result.stdout.partition(b"\n")
-                assert int(code) == status, (mode, result)
-                assert body == (REPLY if status == 200 else b""), mode
+                subprocess.run([client, "net::http::loopback_transport", "--exact", "--ignored"], check=True,
+                               env={**env, "JOT_TEST_HTTP_URL": url, "JOT_TEST_HTTP_EXPECT": str(status),
+                                    "JOT_TEST_HTTP_PAYLOAD": json.dumps(PAYLOAD)}, timeout=8)
         finally:
             server.done.set()
             server.shutdown()
@@ -94,7 +95,7 @@ with tempfile.TemporaryDirectory(prefix="jot-http-qa-") as directory:
     with ThreadingHTTPServer(("127.0.0.1", 0), Mock) as server:
         check(server, "http://127.0.0.1", cases)
     with IPv6Server(("::1", 0), Mock) as server:
-        check(server, "http://[::1]", [("ok", 200)])
+        check(server, "http://[::1]", [("ok", "ok")])
     with ThreadingHTTPServer(("127.0.0.1", 0), Mock) as server:
-        check(server, "https://127.0.0.1", [("ok", -4)], tls=True)
+        check(server, "https://127.0.0.1", [("ok", "tls")], tls=True)
     print("Native client passed credential binding, HTTP errors, timeout, response limits, redirects, IPv4/IPv6 proxy bypass and rejection of an untrusted TLS certificate before POST.")

@@ -1,18 +1,19 @@
+import * as api from "../../api";
+import type { TerminalLocation } from "../../api/windows";
 import { onAppearanceChange } from "../../appearance/preferences";
-import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { localized, bindLabel, t } from "../../i18n";
 import { displayPath, desktopPlatform } from "../../desktop/platform";
-import { notes } from "../../desktop/ipc";
+import { notes } from "../../api";
 import { icon, iconButton } from "../../ui/chrome";
 import { fileDialog } from "../../ui/file-dialog";
-import { popupMenu } from "../../ui/context-menu";
+import { popupMenu } from "../../desktop/context-menu";
 import { button, element, report } from "../../ui/dom";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
 
-export type TerminalLocation = { kind: "document"; id: number | null } | { kind: "workspace"; path: string } | { kind: "archive"; folder: number | null };
+
 export type OpenTerminal = (location?: TerminalLocation) => Promise<void>;
 
 interface Session {
@@ -184,7 +185,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
   async function pump(s: Session) {
     try {
       while (s.live) {
-        const bytes = new Uint8Array(await invoke<ArrayBuffer>("read_terminal", { id: s.id }));
+        const bytes = new Uint8Array(await api.readTerminal({ id: s.id }));
         if (!bytes.length || !s.live) break;
         await new Promise<void>(done => s.client.write(bytes, done));
       }
@@ -194,7 +195,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
         s.live = false;
         s.client.options.disableStdin = true;
         update();
-        await invoke("close_terminal", {id: s.id}).catch(report);
+        await api.closeTerminal({id: s.id}).catch(report);
       }
     }
   }
@@ -208,7 +209,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
         const recent = mostRecent(matching);
         if (recent) { activate(recent); return; }
       }
-      const {id, shell, directory, fileName} = await invoke<{ id: number; shell: string; directory: string; fileName: string | null }>("open_terminal", { location, cols:80, rows:24 });
+      const {id, shell, directory, fileName} = await api.openTerminal({ location, cols:80, rows:24 });
       const screen = element("div", "terminal-screen");
       const client = new Terminal({ ...appearanceOptions(), cursorBlink: true, scrollback: 3000, minimumContrastRatio: 4.5 });
       const fit = new FitAddon();
@@ -243,10 +244,10 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
         client.open(screen);
         let writes = Promise.resolve();
         client.onData(data => {
-          writes = writes.then(async () => { if (s.live) await invoke("write_terminal", {id, data}); })
+          writes = writes.then(async () => { if (s.live) await api.writeTerminal({id, data}); })
             .catch(e => { if (s.live) report(e); });
         });
-        client.onResize(({cols, rows}) => { if (s.live) void invoke("resize_terminal", {id, cols, rows}).catch(e => { if (s.live) report(e); }); });
+        client.onResize(({cols, rows}) => { if (s.live) void api.resizeTerminal({id, cols, rows}).catch(e => { if (s.live) report(e); }); });
         list.append(row);
         sessions.set(id, s);
         activate(s);
@@ -256,7 +257,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
         row.remove();
         screen.remove();
         client.dispose();
-        await invoke("close_terminal", {id});
+        await api.closeTerminal({id});
         throw e;
       }
     });
@@ -277,7 +278,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
       update();
       hide();
     }
-    if (running) await invoke("close_terminal", { id: s.id });
+    if (running) await api.closeTerminal({ id: s.id });
   }
   async function toggle() {
     await opening;

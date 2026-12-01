@@ -1,3 +1,4 @@
+use crate::platform::{Native, StorageBackend};
 use std::{
     fs,
     io::{self, Read},
@@ -5,10 +6,7 @@ use std::{
 };
 
 use super::Stylesheet;
-use crate::{
-    platform::storage::{invalid_name_char, open_options, rename_exclusive, reserved_name},
-    storage::{check_directory, create_file, write_atomic},
-};
+use crate::storage::{check_directory, create_file, write_atomic};
 
 const CSS_LIMIT: usize = 128 * 1024;
 const INVALID_CSS: &str = "请选择不超过 128 KB 的 CSS 文件";
@@ -22,8 +20,10 @@ fn valid_stem(stem: &str) -> bool {
         && !stem.starts_with('.')
         && !stem.ends_with('.')
         && !stem.contains(['/', '\\', ':'])
-        && !stem.chars().any(|c| c.is_control() || invalid_name_char(c))
-        && !reserved_name(stem)
+        && !stem
+            .chars()
+            .any(|c| c.is_control() || Native::invalid_name_char(c))
+        && !Native::reserved_name(stem)
 }
 
 fn stem(name: &str) -> Option<&str> {
@@ -58,7 +58,7 @@ pub(super) fn validate(stylesheet: &Stylesheet) -> Result<(), String> {
 }
 
 fn read_stylesheet(path: &Path, name: String) -> Result<Stylesheet, String> {
-    let file = open_options(0o600)
+    let file = Native::open_options(0o600)
         .read(true)
         .open(path)
         .map_err(|error| error.to_string())?;
@@ -215,6 +215,6 @@ pub(super) fn move_file(directory: &Path, from: &str, to: &str) -> io::Result<()
         // An exclusive rename may reject a casing change on a case-insensitive volume.
         fs::rename(from, to)
     } else {
-        rename_exclusive(&from, &to)
+        Native::rename_exclusive(&from, &to)
     }
 }

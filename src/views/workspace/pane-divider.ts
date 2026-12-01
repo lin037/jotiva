@@ -1,16 +1,15 @@
+import * as api from "../../api";
 import { bindLabel, type Label, localized } from "../../i18n";
-import { invoke } from "@tauri-apps/api/core";
 import { currentAppearance } from "../../appearance/preferences";
 import { element, report } from "../../ui/dom";
 
 const minimumWidth = 144;
 const maximumWidth = 440;
 
-export function workspaceDividers(workspace: HTMLElement, sidebar: HTMLElement, outline: HTMLElement, references: HTMLElement, remeasure: () => void) {
+export function workspaceDividers(workspace: HTMLElement, sidebar: HTMLElement, inspector: HTMLElement, remeasure: () => void) {
   const layout = { ...currentAppearance().workspace };
-  addDivider("references", references, localized("素材便签"));
   addDivider("sidebar", sidebar, localized("调整侧栏宽度"));
-  addDivider("outline", outline, localized("调整大纲宽度"));
+  addDivider("inspector", inspector, localized("调整右侧栏宽度"));
 
   function addDivider(side: keyof typeof layout, pane: HTMLElement, label: Label) {
     const divider = element("div", "workspace-divider");
@@ -38,7 +37,7 @@ export function workspaceDividers(workspace: HTMLElement, sidebar: HTMLElement, 
       if (width === layout[side]) return;
       layout[side] = width;
       remeasure();
-      void invoke("save_workspace", { layout: { ...layout } }).catch(report);
+      void api.saveWorkspace({ layout: { ...layout } }).catch(report);
     }
 
     function bound(width: number) {

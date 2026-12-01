@@ -1,20 +1,11 @@
+use super::ffi::{free, jot_manage_path, jot_reveal_path};
 use crate::platform::{FileManager, Native};
 use std::{
-    ffi::{CStr, CString, c_char, c_void},
+    ffi::{CStr, CString},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     ptr,
 };
-unsafe extern "C" {
-    fn jot_manage_path(
-        action: i32,
-        source: *const c_char,
-        target: *const c_char,
-        trashed: *mut *mut c_char,
-    ) -> *mut c_char;
-    fn jot_reveal_path(path: *const c_char);
-    fn free(pointer: *mut c_void);
-}
 
 fn native_path(
     action: i32,

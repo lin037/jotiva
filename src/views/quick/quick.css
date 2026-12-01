@@ -150,7 +150,9 @@ body:has(.quick-view:not([data-mode="edit"])) > .jot-direct-scrollbar { visibili
 
 @layer jot-ui {
   .quick-note .quick-title { flex:0 1 auto; max-width:calc(100% - 150px); }
-  .quick-status-pill { margin-inline-start:auto; display: inline-flex; align-items: center; gap: 4px; border-radius: 20px; color: var(--jot-color-muted); }
+  .quick-status-pill { margin-inline-start:auto; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; height: 24px; padding: 0 6px; border: 0; border-radius: 6px;
+    background: transparent; color: var(--jot-color-muted); font-size: var(--jot-type-small); }
+  .quick-status-pill::after { content: ""; width: 5px; height: 5px; margin: -2px 1px 0 2px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
   .quick-status-pill span { max-width: 84px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .quick-status-pill.active { color: var(--jot-color-accent); background: var(--jot-color-active); }
   .quick-summary-preview { cursor: pointer; }

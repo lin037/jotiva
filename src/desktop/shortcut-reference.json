@@ -14,6 +14,7 @@
   {"group":"焦点与文件树","label":"移动分隔条 / 恢复默认宽度","key":"← → / Home"},
   {"group":"标签页与便签","label":"在标签栏切到相邻标签 / 首尾标签","key":"← → / Home End"},
   {"group":"标签页与便签","label":"在标签栏关闭所选文档","key":"⌫ / Delete"},
+  {"group":"标签页与便签","label":"插入已选素材并继续选择","key":"⌘↩","desktopKey":"Ctrl+Enter"},
   {"group":"标签页与便签","label":"折叠便签或离开便签查找","key":"Esc"},
   {"group":"标签页与便签","label":"选择查找结果或目标窗口 / 确认","key":"↑ ↓ / ↩"},
   {"group":"标签页与便签","label":"滚动浏览便签查找结果","key":"Page Up / Page Down"},

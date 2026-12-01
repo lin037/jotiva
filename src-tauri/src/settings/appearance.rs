@@ -1,3 +1,5 @@
+use crate::library::LibraryAccess;
+use crate::platform::DesktopIntegration;
 mod themes;
 
 use std::{
@@ -6,7 +8,6 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
 
 use crate::storage::write_json;
 
@@ -78,9 +79,7 @@ impl Default for Editing {
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceLayout {
     pub sidebar: Option<u16>,
-    pub outline: Option<u16>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub references: Option<u16>,
+    pub inspector: Option<u16>,
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -158,7 +157,7 @@ impl Appearance {
         Ok(Self {
             file,
             saved,
-            system_size: crate::platform::system_font_size(),
+            system_size: crate::platform::Native::system_font_size(),
             theme_css,
         })
     }
@@ -236,7 +235,7 @@ impl Appearance {
     }
 
     pub fn save_workspace(&mut self, workspace: WorkspaceLayout) -> Result<(), String> {
-        if [workspace.sidebar, workspace.outline, workspace.references]
+        if [workspace.sidebar, workspace.inspector]
             .into_iter()
             .flatten()
             .any(|width| !(144..=440).contains(&width))
@@ -348,11 +347,7 @@ impl Appearance {
 
 #[tauri::command]
 pub async fn list_theme_files(app: tauri::AppHandle) -> Result<Vec<String>, String> {
-    let directory = app
-        .state::<std::sync::Mutex<Appearance>>()
-        .lock()
-        .unwrap()
-        .theme_directory();
+    let directory = app.library(|data| data.appearance.theme_directory());
     tauri::async_runtime::spawn_blocking(move || themes::files(&directory))
         .await
         .map_err(|error| error.to_string())?
@@ -615,8 +610,7 @@ mod tests {
         appearance
             .save_workspace(WorkspaceLayout {
                 sidebar: Some(253),
-                outline: Some(202),
-                references: None,
+                inspector: Some(202),
             })
             .unwrap();
         preferences.editing.ruled_paper = true;
@@ -633,7 +627,7 @@ mod tests {
         assert!(persisted.preferences.editing.ruled_paper);
         assert!(!persisted.preferences.editing.toolbar);
         assert_eq!(persisted.workspace.sidebar, Some(253));
-        assert_eq!(persisted.workspace.outline, Some(202));
+        assert_eq!(persisted.workspace.inspector, Some(202));
         fs::remove_file(file).unwrap();
     }
 }

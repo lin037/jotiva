@@ -56,8 +56,8 @@ async function verifyNewlineOrigin() {
 }
 
 async function verifyOutline() {
-  const toggle = await waitFor(() => document.querySelector('button[aria-controls="document-outline"]'));
-  if (!toggle.disabled || document.querySelector(".jot-outline-host")) throw new Error("Outline should start closed");
+  const toggle = await waitFor(() => document.querySelector('button[aria-controls="workspace-inspector"]'));
+  if (!document.querySelector('button[aria-controls="document-outline"]').disabled || document.querySelector(".jot-outline-host")) throw new Error("Outline should start closed");
   document.querySelector('button[aria-label="新建文档"]').click();
   const name = await waitFor(() => document.querySelector('input[aria-label="新文档名称"]'));
   name.value = "测试大纲.md";
@@ -113,13 +113,14 @@ async function verifyOutline() {
   if ((await run("read_appearance")).workspace.sidebar !== null) throw new Error("Drag wrote before pointer up");
   pointer("pointerup", 134);
   await waitFor(async () => (await run("read_appearance")).workspace.sidebar === original + 34, "saved sidebar width");
-  const outlineWidth = pane.offsetWidth;
-  press(pane.querySelector('[role="separator"]'), "ArrowLeft", "ArrowLeft");
-  await waitFor(async () => (await run("read_appearance")).workspace.outline === outlineWidth + 16, "saved outline width");
+  const inspector = pane.parentElement;
+  const outlineWidth = inspector.offsetWidth;
+  press(inspector.querySelector('[role="separator"]'), "ArrowRight", "ArrowRight");
+  await waitFor(async () => (await run("read_appearance")).workspace.inspector === outlineWidth - 16, "saved outline width");
 
   await run("plugin:window|set_size", { label, value: { Logical: { width: 580, height: 410 } } });
   await waitFor(() => innerWidth === 580, "narrow window");
-  if (getComputedStyle(pane).position !== "absolute") throw new Error("The narrow outline should overlay the document");
+  if (getComputedStyle(inspector).position !== "absolute") throw new Error("The narrow outline should overlay the document");
   const documentPane = document.querySelector(".document-pane");
   const narrowWidth = documentPane.getBoundingClientRect().width;
   toggle.click();
@@ -213,7 +214,7 @@ async function verifyMissingFileRecovery() {
   const recover = await waitFor(() => [...document.querySelectorAll("button")].find(node => node.textContent === "另存副本并重新加载"));
   recover.click();
   recover.click();
-  await waitFor(() => focusedEditor() && document.querySelector(".workspace-footer")?.textContent.includes("原路径不可用"));
+  await waitFor(() => focusedEditor() && document.querySelector(".workspace-footer")?.textContent.includes("正在编辑「收件箱」中的副本"));
   document.execCommand("insertText", false, "continuing-in-the-copy ");
   const saved = await waitFor(async () => (await run("list_notes", { query: "continuing-in-the-copy", offset: 0, scope: {kind: "folder", id: null} })).items[0]);
   const copies = (await run("list_notes", { query: "local-before-disconnect", offset: 0, scope: {kind: "folder", id: null} })).items;
@@ -256,9 +257,8 @@ async function verifyFolderCreation() {
   await waitFor(() => rowForBlank()?.dataset.file === blank.archivePath, "first save appears in inbox");
   await run("save_note", { id: blankId, version: blankVersion, markdown: "# 次日议程" });
   await waitFor(() => rowForBlank()?.dataset.file.endsWith("/次日议程.md"), "first title updates the visible path");
-  const restored = await run("read_card", { id: 41 });
   await record("folder-create", { file: workspace.file, archive: archive.location.path, existing: existing.dataset.file,
-    inbox: draft.location.path, migrated: restored.archivePath });
+    inbox: draft.location.path });
   document.querySelectorAll(".library-tabs button")[0].click();
 }
 
@@ -420,9 +420,9 @@ if (label.startsWith("document-")) {
 async function verifyStorage() {
   await waitFor(() => document.querySelector(".library-tabs button"));
   const [root] = await run("workspace_roots");
-  const legacy = await run("list_notes", {query:"旧版保留笔记", offset:0, scope:{kind:"folder", id:null}});
-  if (legacy.items.length !== 1 || legacy.items[0].id !== 42 || legacy.items[0].version !== 5) {
-    throw new Error("The archived note saved before renaming did not load");
+  const persisted = await run("list_notes", {query:"持久化测试笔记", offset:0, scope:{kind:"folder", id:null}});
+  if (persisted.items.length !== 1 || persisted.items[0].id !== 42 || persisted.items[0].version !== 5) {
+    throw new Error("The persisted inbox note did not load with its saved revision");
   }
   const previous = (await run("list_notes", {query:"#probe:storage-saved", offset:0})).items[0];
   if (previous) {
@@ -704,8 +704,10 @@ if (label === "quick") {
         }
         if (!(await run("list_notes", { query: "#probe:layout-ready", offset: 0 })).items.length) {
           const handle = document.querySelector(".quick-status-pill[draggable=true]");
-          for (const pinned of [true, false]) {
-            await run("pin_quick", {id:state.id, pinned});
+          for (const pinned of [!state.pinned, state.pinned]) {
+            handle.dispatchEvent(new KeyboardEvent("keydown", {
+              code:"KeyP", key:"p", metaKey:true, altKey:true, bubbles:true, cancelable:true,
+            }));
             await waitFor(async () => (await run("quick_view")).pinned === pinned && handle.dataset.pinned === String(pinned));
           }
           const rect = handle.getBoundingClientRect();

@@ -207,7 +207,7 @@ fn folder_specific_image_paths_and_upload_protocols() {
     });
     let mut config: Config = serde_json::from_value(config_json).unwrap();
     config.validate(&Config::default()).unwrap();
-    assert!(crate::settings::filing::endpoint(&config.endpoint).is_err());
+    assert!(crate::net::endpoint(&config.endpoint).is_err());
     let data = b"GIF89a fixture";
     for (doc, expected, saved) in [
         ("blog/posts/public.md", "../../access/a.gif", "access/a.gif"),

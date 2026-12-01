@@ -1,10 +1,8 @@
+use crate::platform::{Native, StorageBackend};
 // JSON records are authoritative. This disposable read cache amortizes the cost of
 // opening many small files without changing the write, migration or recovery formats.
 use super::{Note, NoteId};
-use crate::{
-    platform::storage::{file_revision, open_options},
-    storage::{check_directory, write_atomic},
-};
+use crate::storage::{check_directory, write_atomic};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -21,7 +19,7 @@ const PAGE_BYTES: u64 = 1024 * 1024;
 const CACHE_BYTES: u64 = 64 * PAGE_BYTES;
 
 fn regular_bytes(path: &Path, limit: u64) -> Option<Vec<u8>> {
-    let file = open_options(0).read(true).open(path).ok()?;
+    let file = Native::open_options(0).read(true).open(path).ok()?;
     let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() > limit {
         return None;
@@ -92,7 +90,7 @@ fn fingerprint(records: &[&Record]) -> Option<(DefaultHasher, u64)> {
     let mut size = 0u64;
     for (id, path) in records {
         id.hash(&mut hash);
-        let (len, revision) = file_revision(path)?;
+        let (len, revision) = Native::file_revision(path)?;
         (len, revision).hash(&mut hash);
         size = size.checked_add(len)?;
         if size > PAGE_BYTES {

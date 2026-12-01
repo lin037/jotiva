@@ -1,21 +1,32 @@
 use super::*;
+use crate::library::folders::Folders;
+use crate::{
+    ai::{provider::send_request, tasks::filing::destination, tool::StructuredMode},
+    net::NetError,
+};
+use serde_json::{Value, json};
 
 mod live;
 
 #[test]
-fn old_or_unusable_preferences_never_enable_a_service() {
+fn invalid_configuration_is_reported_without_rewriting_it() {
     let file =
         std::env::temp_dir().join(format!("jot-disabled-filing-{}.json", std::process::id()));
     for json in [
+        r#"{"enabled":false,"endpoint":"","addressKind":"base","model":"jev-latest"}"#,
         "true",
         "false",
         "{",
         r#"{"enabled":true,"endpoint":"http://insecure.invalid"}"#,
     ] {
         fs::write(&file, json).unwrap();
-        let mut filing = Filing::load(file.clone()).unwrap();
+        let mut filing = Filing::load(file.clone());
+        assert!(filing.load_error.is_some());
         assert!(filing.begin(1, 1).is_none());
         assert_eq!(fs::read_to_string(&file).unwrap(), json);
+        filing.save(Config::default()).unwrap();
+        assert!(filing.load_error.is_none());
+        assert!(Filing::load(file.clone()).load_error.is_none());
     }
     for url in [
         "file:///tmp",
@@ -34,27 +45,38 @@ fn old_or_unusable_preferences_never_enable_a_service() {
         assert!(endpoint(url).is_err());
     }
     let url = "https://example.test/custom/path";
-    write_json(&file, &json!({"enabled":true,"endpoint":url})).unwrap();
-    let mut filing = Filing::load(file.clone()).unwrap();
+    write_json(
+        &file,
+        &json!({"enabled":true,"endpoint":url, "protocol":"customEndpoint"}),
+    )
+    .unwrap();
+    let invalid = Filing::load(file.clone());
+    assert!(invalid.load_error.is_some());
+    assert!(!invalid.config.enabled);
+    write_json(
+        &file,
+        &json!({"enabled":true,"endpoint":url,"protocol":"customEndpoint","model":"chat-fixture"}),
+    )
+    .unwrap();
+    let mut filing = Filing::load(file.clone());
     assert_eq!(filing.config.service_url().unwrap(), url);
-    assert_eq!(filing.config.model, DEFAULT_MODEL);
+    assert_eq!(filing.config.model, "chat-fixture");
     assert!(filing.begin(1, 1).is_some());
     write_json(
         &file,
-        &json!({"enabled":false, "endpoint":"", "model":"local-choice", "addressKind":"base"}),
+        &json!({"enabled":false, "endpoint":"", "model":"local-choice", "protocol":"jevSystemOne"}),
     )
     .unwrap();
-    let filing = Filing::load(file.clone()).unwrap();
+    let filing = Filing::load(file.clone());
     assert!(!filing.config.enabled);
     assert_eq!(filing.config.model, "local-choice");
-    assert!(matches!(filing.config.address_kind, AddressKind::Base));
+    assert!(matches!(filing.config.protocol, AiProtocol::JevSystemOne));
     fs::remove_file(file).unwrap();
 }
 
 #[test]
 fn base_addresses_keep_the_gateway_prefix_and_full_endpoints_remain_exact() {
     for (address, suffix) in [
-        ("https://api.openai.com/v1", "/v1/chat/completions"),
         ("https://gateway.invalid", "/v1/systemone"),
         ("https://gateway.invalid/", "/v1/systemone"),
         (
@@ -76,11 +98,27 @@ fn base_addresses_keep_the_gateway_prefix_and_full_endpoints_remain_exact() {
         assert_eq!(got.path(), suffix);
         assert_eq!(got.origin(), endpoint(address).unwrap().origin());
     }
+    assert_eq!(
+        AiProtocol::OpenAiChat
+            .service_url("https://gateway.invalid/v1")
+            .unwrap(),
+        "https://gateway.invalid/v1/chat/completions"
+    );
     assert!(endpoint("https://example.test/split\npath").is_err());
     assert!(endpoint(r"https://example.test\route").is_err());
-    assert_eq!(model_name("  local-choice ").unwrap(), "local-choice");
-    assert_eq!(model_name(" ").unwrap(), DEFAULT_MODEL);
-    assert!(model_name("local\nname").is_err());
+    assert_eq!(
+        model_name("  local-choice ", AiProtocol::OpenAiChat).unwrap(),
+        "local-choice"
+    );
+    assert_eq!(
+        model_name(" ", AiProtocol::JevSystemOne).unwrap(),
+        DEFAULT_MODEL
+    );
+    assert!(model_name("", AiProtocol::OpenAiChat).is_err());
+    assert!(filing_preferences(&"字".repeat(501)).is_err());
+    assert!(filing_preferences("two\nlines").is_ok());
+    assert!(filing_preferences("nul\0").is_err());
+    assert!(model_name("local\nname", AiProtocol::OpenAiChat).is_err());
 }
 
 fn folder(path: PathBuf) -> Folder {
@@ -99,20 +137,50 @@ fn choice_contract_contains_only_note_and_descriptions() {
     second.name = "会议".into();
     second.id = 8;
     let folders = [folder("/never-send/private-folder".into()), second];
-    let body = request(&"测".repeat(7000), &folders, DEFAULT_MODEL).unwrap();
+    let input_data = request(&"测".repeat(7000), &folders, DEFAULT_MODEL).unwrap();
+    let body = input_data.systemone();
     assert_eq!(body["state"].as_str().unwrap().chars().count(), 6000);
     assert_eq!(body["model"], "jev-latest");
-    assert_eq!(
-        wire_payload("https://gateway.invalid/v1/systemone", &body),
-        body
-    );
-    let chat = wire_payload("https://gateway.invalid/v1/chat/completions", &body);
-    assert_eq!(chat["messages"][1]["content"], body["state"]);
+    let chat = input_data.chat(StructuredMode::NativeTool, "");
+    assert_eq!(chat["tools"][0]["function"]["name"], "destination");
+    let input = chat["messages"][1]["content"].as_str().unwrap();
+    assert!(input.contains(body["state"].as_str().unwrap()));
+    assert!(input.contains(r#""folder_7":"研发：项目设计与代码评审""#));
+    for mode in [
+        StructuredMode::JsonSchema,
+        StructuredMode::NativeTool,
+        StructuredMode::PromptJson,
+    ] {
+        let chat = input_data.chat(mode, "");
+        let system = chat["messages"][0]["content"].as_str().unwrap();
+        assert!(!system.contains(&folders[0].description));
+        assert_eq!(
+            system.contains("JSON Schema"),
+            mode == StructuredMode::PromptJson
+        );
+    }
     assert!(chat.get("questions").is_none());
-    let reply = json!({"choices":[{"message":{"content":"folder_7"}}]});
+    let reply = json!({"choices":[{"message":{"content":"<think>notes</think>
+```json
+{\"choice\":\"folder_7\",\"reason\":\"主要讨论研发\",\"confidence\":\"high\"}
+```"}}]});
     assert_eq!(
-        destination(reply.to_string().as_bytes(), &folders).unwrap(),
+        destination(
+            AiProtocol::OpenAiChat,
+            reply.to_string().as_bytes(),
+            &folders
+        )
+        .unwrap()
+        .map(|s| s.folder.id),
         Some(7)
+    );
+    assert!(
+        destination(
+            AiProtocol::JevSystemOne,
+            reply.to_string().as_bytes(),
+            &folders
+        )
+        .is_err()
     );
     let item = &body["questions"]["destination"];
     assert_eq!(item["type"], "choice");
@@ -126,13 +194,28 @@ fn choice_contract_contains_only_note_and_descriptions() {
         ("other", None),
     ] {
         let reply = json!({"answers":{"destination":{"type":"choice","choice":choice}}});
+        assert!(
+            destination(
+                AiProtocol::OpenAiChat,
+                reply.to_string().as_bytes(),
+                &folders
+            )
+            .is_err()
+        );
         assert_eq!(
-            destination(reply.to_string().as_bytes(), &folders).unwrap(),
+            destination(
+                AiProtocol::JevSystemOne,
+                reply.to_string().as_bytes(),
+                &folders
+            )
+            .unwrap()
+            .map(|s| s.folder.id),
             expected
         );
     }
     assert!(
         destination(
+            AiProtocol::JevSystemOne,
             br#"{"answers":{"destination":{"type":"choice","choice":"/tmp/elsewhere"}}}"#,
             &folders
         )
@@ -140,9 +223,16 @@ fn choice_contract_contains_only_note_and_descriptions() {
     );
     for kind in ["score", "noul", "box"] {
         let reply = json!({"answers":{"destination":{"type":kind,"choice":"folder_7"}}});
-        assert!(destination(reply.to_string().as_bytes(), &folders).is_err());
+        assert!(
+            destination(
+                AiProtocol::JevSystemOne,
+                reply.to_string().as_bytes(),
+                &folders
+            )
+            .is_err()
+        );
     }
-    assert!(destination(b"{", &folders).is_err());
+    assert!(destination(AiProtocol::JevSystemOne, b"{", &folders).is_err());
     assert!(request("文档", &vec![folders[0].clone(); 255], DEFAULT_MODEL).is_err());
     assert!(
         request(
@@ -167,6 +257,7 @@ fn choice_contract_contains_only_note_and_descriptions() {
 fn one_attempt_per_saved_revision_and_manual_override_wins() {
     let mut state = Filing {
         config: Config::default(),
+        load_error: None,
         file: PathBuf::new(),
         sequence: 0,
         attempts: HashMap::new(),
@@ -193,33 +284,46 @@ fn one_attempt_per_saved_revision_and_manual_override_wins() {
 
 #[test]
 fn retries_transient_failure_once_and_respects_cancellation() {
-    for code in [-2, 0, 502, 503, 504] {
+    for code in [
+        NetError::Timeout,
+        NetError::Connection,
+        NetError::Http(502),
+        NetError::Http(503),
+        NetError::Http(504),
+    ] {
         let mut calls = 0;
         let run = send_request(
             || {
                 calls += 1;
-                Ok((if calls == 1 { code } else { 200 }, b"result".to_vec()))
+                Ok(if calls == 1 {
+                    Err(code)
+                } else {
+                    Ok(b"result".to_vec())
+                })
             },
             || {},
         );
         assert_eq!(calls, 2);
         assert_eq!(run.unwrap(), b"result");
     }
-    for code in [-1, -3, -4, 302, 400, 401, 403, 429] {
-        assert!(
-            send_request(
-                || Ok((code, Vec::new())),
-                || panic!("permanent failure retried")
-            )
-            .is_err()
-        );
+    for code in [
+        NetError::MissingKey,
+        NetError::InvalidBody,
+        NetError::Transport,
+        NetError::Http(302),
+        NetError::Http(400),
+        NetError::Http(401),
+        NetError::Http(403),
+        NetError::Http(429),
+    ] {
+        assert!(send_request(|| Ok(Err(code)), || panic!("permanent failure retried")).is_err());
     }
     let mut calls = 0;
     assert!(
         send_request(
             || {
                 calls += 1;
-                Ok((503, Vec::new()))
+                Ok(Err(NetError::Http(503)))
             },
             || {}
         )
@@ -235,7 +339,7 @@ fn retries_transient_failure_once_and_respects_cancellation() {
                     return Err("cancelled".into());
                 }
                 sent += 1;
-                Ok((503, Vec::new()))
+                Ok(Err(NetError::Http(503)))
             },
             || active.set(false)
         )
@@ -285,7 +389,7 @@ fn only_the_current_unfiled_note_creates_a_markdown_file() {
     fs::remove_dir_all(base).unwrap();
 }
 
-use crate::platform::filing::post_fixture;
+use crate::net::send;
 
 #[test]
 #[ignore = "requires a local HTTP listener"]
@@ -363,7 +467,7 @@ fn loopback_choice_requires_confirmation_before_writing() {
     let id = notes.new_note(None, "local source window".into());
     let version = notes.save(id, 0, TEXT.into()).unwrap();
     let source = notes.disk_path(id).unwrap().to_owned();
-    let mut filing = Filing::load(base.join("filing.json")).unwrap();
+    let mut filing = Filing::load(base.join("filing.json"));
     filing.config.enabled = true;
     let ticket = filing.begin(id, version).unwrap();
     verify_saved_note(&notes, id, version).unwrap();
@@ -373,13 +477,20 @@ fn loopback_choice_requires_confirmation_before_writing() {
         &gateway.model,
     )
     .unwrap();
-    let result = query_model(&payload, &candidates, |payload| {
-        Ok(post_fixture(&url, "local-fixture", payload))
-    });
+    let result = query_model(
+        gateway.protocol,
+        &url,
+        &payload,
+        "",
+        &candidates,
+        |payload| Ok(send(&url, "local-fixture", payload)),
+    );
     server.join().unwrap();
-    let proposal = filing.propose(id, version, ticket, result).unwrap();
+    let proposal = filing
+        .propose(id, version, ticket, result.map_err(|e| e.to_string()))
+        .unwrap();
     assert!(
-        matches!(proposal, Some(FilingReply::Suggestion { folder, ticket: expected }) if folder == "研发" && expected == ticket)
+        matches!(proposal, Some(FilingReply::Suggestion { folder, ticket: expected, reason: None }) if folder == "研发" && expected == ticket)
     );
     assert_eq!(fs::read_dir(&archive).unwrap().count(), 0);
     assert_eq!(fs::read_to_string(&source).unwrap(), TEXT);

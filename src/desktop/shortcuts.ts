@@ -1,7 +1,8 @@
+import type { GlobalAction, LocalBindings } from "../api/settings";
+import { onDesktopEvent, events } from "../api/events";
+import * as api from "../api";
 import { t, bindLabel } from "../i18n";
 import { desktopPlatform } from "./platform";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import commandRows from "./shortcut-commands.json";
 import editorRows from "./shortcut-editor.json";
 import referenceRows from "./shortcut-reference.json";
@@ -16,15 +17,11 @@ export const fixedShortcuts = referenceRows.flatMap(row => {
   const key = desktopPlatform.shortcutSymbols ? row.key : "desktopKey" in row ? row.desktopKey : row.key.replace(/⌘/g, "Ctrl+").replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌃/g, "Ctrl+").replace(/↩/g,"Enter");
   return key ? [{...row, key}] : [];
 });
-export const globalActions = [["quick", "新建全局便签"], ["standalone", "为当前应用新建贴靠便签"], ["focusNote", "切到当前应用的便签"], ["search", "查找便签和文档"], ["dock", "靠边收起 / 展开"]] as const;
-export type GlobalAction = typeof globalActions[number][0];
-export type LocalBindings = Record<string, string | null>;
-export type NotePreferences = { capture:"global"|"attach_current"; dockEdge:"left"|"right"; dockHoverExpand:boolean; close:"dismiss"|"collapse" };
-export type GlobalBindings = Record<GlobalAction, string | null> & { notes?:NotePreferences; local?: LocalBindings };
+export const globalActions = [["quick", "新建全局便签"], ["standalone", "为当前应用新建贴靠便签"], ["focusNote", "切到当前应用的便签"], ["search", "查找便签和文档"], ["dock", "靠边收起 / 展开"]] as const satisfies ReadonlyArray<readonly [GlobalAction, string]>;
 const byId = new Map(commands.map(row => [row.id, row]));
 const listeners = new Set<(bindings: LocalBindings) => void>();
 let local: LocalBindings = {};
-let quickShortcut: string | null = "Control+Shift+Space";
+let dockShortcut: string | null = null;
 let actions = new Map<string, string>();
 
 const symbols: Record<string, string> = {
@@ -68,7 +65,7 @@ export function onLocalShortcuts(listener: (bindings: LocalBindings) => void) {
 }
 function updateHint(element: HTMLElement) {
   const id = element.dataset.shortcutAction!;
-  const key = id === "quick" ? quickShortcut : effectiveShortcut(id);
+  const key = id === "dock" ? dockShortcut : effectiveShortcut(id);
   if (element.tagName === "KBD") {
     element.textContent = key ? shortcutLabel(key) : "";
     element.hidden = !key;
@@ -88,20 +85,20 @@ export function shortcutHint<T extends HTMLElement>(element: T, action: string):
 }
 export async function loadLocalShortcuts() {
   let updated = false;
-  let quickUpdated = false;
+  let dockUpdated = false;
   await Promise.all([
-    listen<string>("desktop:quick-shortcut-changed", ({payload}) => {
-      quickUpdated = true;
-      quickShortcut = payload;
-      document.querySelectorAll<HTMLElement>('[data-shortcut-action="quick"]').forEach(updateHint);
+    onDesktopEvent(events.dockShortcutChanged, ({payload}) => {
+      dockUpdated = true;
+      dockShortcut = payload;
+      document.querySelectorAll<HTMLElement>('[data-shortcut-action="dock"]').forEach(updateHint);
     }),
-    listen<LocalBindings>("desktop:shortcuts-changed", ({payload}) => {
+    onDesktopEvent(events.shortcutsChanged, ({payload}) => {
       updated = true;
       applyLocalShortcuts(payload);
     }),
   ]);
-  const {preferences} = await invoke<{preferences: GlobalBindings}>("read_settings");
-  if (!quickUpdated) quickShortcut = preferences.quick;
+  const {preferences} = await api.readSettings();
+  if (!dockUpdated) dockShortcut = preferences.dock;
   if (!updated) applyLocalShortcuts(preferences.local ?? {});
 }
 

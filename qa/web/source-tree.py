@@ -246,13 +246,13 @@ with tempfile.TemporaryDirectory(prefix="jot-source-tree-") as directory:
     entry.write_text(f"""
 import {json.dumps(str(PROJECT / "src/styles/index.css"))};
 import {{ bindFileDrop }} from {json.dumps(str(PROJECT / "src/desktop/file-drop.ts"))};
-import {{ documentPath }} from {json.dumps(str(PROJECT / "src/views/workspace/document-file-menu.ts"))};
+import {{ documentPath }} from {json.dumps(str(PROJECT / "src/features/document-bar/menu.ts"))};
 import {{ documentStatus }} from {json.dumps(str(PROJECT / "src/ui/document-status.ts"))};
 import {{ windowPicker }} from {json.dumps(str(PROJECT / "src/views/workspace/source-dialog.ts"))};
 import {{ attachOnSwitch, documentDrag }} from {json.dumps(str(PROJECT / "src/views/workspace/document-drag.ts"))};
 import {{ librarySidebar }} from {json.dumps(str(PROJECT / "src/views/workspace/library-sidebar.ts"))};
-import {{ folderEditor }} from {json.dumps(str(PROJECT / "src/views/workspace/folder-dialog.ts"))};
-import {json.dumps(str(PROJECT / "src/views/workspace/workspace.css"))};
+import {{ folderEditor }} from {json.dumps(str(PROJECT / "src/features/folder-dialog/dialog.ts"))};
+import {json.dumps(str(PROJECT / "src/styles/workspace.css"))};
 let groups = Array.from({{length:{100 if options.capacity else 2}}}, (_, app) => ({{
   app:'应用 ' + app,
   windows: Array.from({{length:{100 if options.capacity else 2}}}, (_, i) => ({{key:'window/' + (app*100+i), title:'窗口 '+i, attached:i%2===0}}))
@@ -293,7 +293,7 @@ window.__TAURI_INTERNALS__ = {{ metadata:{{currentWindow:{{label:'main'}}, curre
   if(cmd==='request_accessibility') {{ window.permissionRequests++; return !window.permissionMissing; }}
   if(cmd==='finish_accessibility_request') {{ window.permissionFinished=(window.permissionFinished || 0)+1; return; }}
   if(cmd==='list_sources') {{ sourceReads++; return groups; }}
-  if(cmd==='inbox_directory') return '/notes/其他';
+  if(cmd==='inbox_directory') return '/notes/inbox';
   if(cmd==='archive_entries') {{
     archiveReads.push(args.folder);
     return [...(createdArchive.has(args.folder) ? [createdArchive.get(args.folder)] : []), ...(args.folder === null ? [] : [
@@ -382,7 +382,7 @@ window.__TAURI_INTERNALS__ = {{ metadata:{{currentWindow:{{label:'main'}}, curre
   if(cmd==='create_archive_note' || cmd==='new_note') {{
     window.fileCalls.push([cmd,args]);
     const id = args.folder === 9 ? 80 : 81;
-    createdArchive.set(args.folder, {{id, path:(args.folder===9?'/archive/':'/notes/其他/')+'未命名.md', managed:true}});
+    createdArchive.set(args.folder, {{id, path:(args.folder===9?'/archive/':'/notes/inbox/')+'未命名.md', managed:true}});
     return id;
   }}
   if(cmd==='name_created_document') {{
@@ -655,7 +655,7 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
         print("Modified clicks selected a range without opening editors. Bulk copy, cancel trash, drag move and retrying an inline rename all passed.")
         print("Empty-state row filled the panel at both widths. Directory creation targeted in root and nested directories; the active file remained visible beyond the first 80 entries.")
         page.get_by_role("button", name="归档", exact=True).click()
-        image_settings('[data-archive-folder=""]', "/notes/其他")
+        image_settings('[data-archive-folder=""]', "/notes/inbox")
         image_settings('[data-archive-folder="9"]', "/archive")
         page.evaluate("window.pick='归档目录设置…'")
         folder_row = page.locator('[data-archive-folder="9"]')

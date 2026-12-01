@@ -62,9 +62,9 @@ window.__TAURI_INTERNALS__ = {
       case "read_settings": return {preferences:{quick:"Control+Shift+Space",search:null,dock:null,local:{}}};
       case "list_theme_files": return [];
       case "read_appearance": return {baseSize:null, systemSize:13, mode:"light", accent:null,
-        workspace:{sidebar:null,outline:null}, stylesheet:null,
+        workspace:{sidebar:null,inspector:null}, stylesheet:null,
         editing:{font:"system",wrapCode:true,foldHeadings:true,toolbar:true,headingScale:null,ruledPaper:false}};
-      case "inbox_directory": return "/tmp/Jotiva/其他";
+      case "inbox_directory": return "/tmp/Jotiva/inbox";
       case "list_folders": case "list_sources": return [];
       case "workspace_roots": return window.previewIds ? ["/work"] : [];
       case "workspace_children": return previewIds.map(id => ({name:id+".md",path:"/work/"+id+".md",directory:false}));
@@ -110,8 +110,8 @@ window.__TAURI_INTERNALS__ = {
       }
       case "new_note": return fixtureNote("new", {});
       case "file_note": {
-        const {id, version, manual} = args;
-        window.filingRequests.push({id, version, manual});
+        const {id, version} = args;
+        window.filingRequests.push({id, version});
         if (window.filingError) throw Error(window.filingError);
         const ticket = window.filingRequests.length;
         args.started.onmessage(ticket);

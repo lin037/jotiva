@@ -1,37 +1,14 @@
-use crate::host::{DropTarget, Point, Rect, SourceChoice, Target, WindowIdentity};
+use super::ffi::{
+    free, jot_begin_source_choices, jot_capture_window_identity, jot_clear_source_choices,
+    jot_drag_ended, jot_drag_started, jot_focused_choice, jot_host_activate, jot_host_focused,
+    jot_host_permission, jot_host_raise, jot_host_resigned, jot_host_unwatch, jot_host_watch,
+    jot_open_accessibility_settings, jot_pointer_position, jot_recent_choice, jot_register_source,
+    jot_screen_at, jot_set_recovery, jot_show_passive, jot_source_at_drop, jot_source_choices,
+    jot_visible_screen, jot_window_identity, jot_window_origin,
+};
+use crate::host::{DropTarget, Rect, SourceChoice, Target, WindowIdentity};
 use crate::platform::{HostBackend, Native};
-use std::ffi::{CStr, CString, c_char, c_void};
-unsafe extern "C" {
-    fn jot_host_watch(callback: extern "C" fn(u64, bool));
-    fn jot_host_focused(attach: bool) -> Target;
-    fn jot_host_permission(prompt: bool) -> bool;
-    fn jot_open_accessibility_settings() -> bool;
-    fn jot_host_resigned() -> bool;
-    fn jot_host_raise(id: u64) -> Target;
-    fn jot_host_activate(pid: i32);
-    fn jot_host_unwatch(id: u64);
-    fn jot_show_passive(window: *mut c_void);
-    fn jot_visible_screen() -> Rect;
-    fn jot_screen_at(x: f64, y: f64) -> Rect;
-    fn jot_window_origin(window: *mut c_void) -> Point;
-    fn jot_begin_source_choices(owner: *const c_char) -> u64;
-    fn jot_source_choices(owner: *const c_char, generation: u64) -> *mut c_char;
-    fn jot_clear_source_choices(owner: *const c_char);
-    fn jot_register_source(choice: u64) -> Target;
-    fn jot_drag_started();
-    fn jot_drag_ended();
-    fn jot_recent_choice(pid: i32, excluded: u64) -> *mut c_char;
-    fn jot_focused_choice() -> i64;
-    fn jot_source_at_drop() -> i64;
-    fn jot_pointer_position() -> Point;
-    fn jot_window_identity(host: u64) -> *mut c_char;
-    fn jot_capture_window_identity(host: u64, done: extern "C" fn(u64, *const c_char));
-    fn jot_set_recovery(
-        json: *const c_char,
-        callback: extern "C" fn(u64, u64, *const c_char) -> bool,
-    );
-    fn free(pointer: *mut c_void);
-}
+use std::ffi::{CStr, c_char};
 
 fn decode_identity(raw: *const c_char) -> Option<WindowIdentity> {
     if raw.is_null() {
@@ -135,13 +112,17 @@ impl HostBackend for Native {
                 .is_some_and(|identity| CALLBACK.get().unwrap()(origin, host, identity))
         }
         CALLBACK.get_or_init(|| callback);
-        let json = CString::new(serde_json::to_vec(specs).expect("serialize recovery keys"))
-            .expect("JSON has no NUL");
+        let Ok(json) = serde_json::to_string(specs) else {
+            return;
+        };
+        let Ok(json) = super::ffi::to_cstring(&json) else {
+            return;
+        };
         unsafe { jot_set_recovery(json.as_ptr(), restored) };
     }
 
     async fn sources(owner: &str) -> Result<Option<Vec<SourceChoice>>, String> {
-        let owner = CString::new(owner).expect("Tauri window label has no NUL");
+        let owner = super::ffi::to_cstring(owner)?;
         let generation = unsafe { jot_begin_source_choices(owner.as_ptr()) };
         tauri::async_runtime::spawn_blocking(move || {
             let json = unsafe { jot_source_choices(owner.as_ptr(), generation) };
@@ -162,7 +143,9 @@ impl HostBackend for Native {
     }
 
     fn clear_sources(owner: &str) {
-        let owner = CString::new(owner).expect("Tauri window label has no NUL");
+        let Ok(owner) = super::ffi::to_cstring(owner) else {
+            return;
+        };
         unsafe { jot_clear_source_choices(owner.as_ptr()) };
     }
 

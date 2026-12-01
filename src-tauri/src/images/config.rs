@@ -1,5 +1,5 @@
 use super::local;
-use crate::settings::filing::http_endpoint;
+use crate::net::http_endpoint;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,

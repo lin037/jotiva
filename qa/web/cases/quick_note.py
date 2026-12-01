@@ -135,24 +135,24 @@ def verify_folded_actions(browser, url):
     assert controls.evaluate_all("buttons => buttons.every((b, i) => b === titleButtons[i])")
     assert controls.evaluate_all("buttons => buttons.map(b => b.getBoundingClientRect().toJSON())") == before
     title = folded.locator(".quick-summary-title")
-    title.click()
     expect(title).to_be_focused()
     expect(folded.get_by_role("textbox")).to_have_count(0)
     pin = folded.locator(".quick-status-pill")
     expect(pin).to_contain_text("•")
     page.evaluate("window.pickStatus='切换应用时保持显示'")
-    pin.click()
+    page.keyboard.press("Meta+Shift+a")
     expect(pin).not_to_contain_text("•")
     assert page.evaluate("window.savedPin") == {"id": 1, "pinned": False}
     page.get_by_role("button", name="便签操作").click()
-    assert page.evaluate("window.focusOptions?.includes('在主窗口编辑')"), "folded More did not open a native menu"
+    assert page.evaluate("window.focusOptions?.some(label => label?.startsWith('在主窗口编辑'))"), "folded More did not open a native menu"
     page.evaluate("window.pickStatus='选择其他软件窗口…'")
     pin.click()
     page.wait_for_function("window.pickerNote === 1")
     expect(folded).to_be_visible()
     expect(page.locator(".cm-content")).to_be_hidden()
     assert page.evaluate("window.located === undefined")
-    folded.locator(".quick-summary-preview").click()
+    title.focus()
+    title.press("Enter")
     expect(page.locator(".cm-content")).to_be_visible()
     assert controls.evaluate_all("buttons => buttons.every((b, i) => b === titleButtons[i])")
     page.evaluate("window.located = null")

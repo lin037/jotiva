@@ -147,7 +147,7 @@ def check_image_settings_and_picker(browser, url, ipc):
     save.click()
     expect(status).to_have_text("已保存")
     rules = settings.evaluate("JSON.parse(localStorage.imageSettings).config.rules")
-    assert [r["path"] for r in rules] == ["/archive/meetings", "/tmp/Jotiva/其他"]
+    assert [r["path"] for r in rules] == ["/archive/meetings", "/tmp/Jotiva/inbox"]
     page = context.new_page()
     page.goto(url)
     pixels = BytesIO()

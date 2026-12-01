@@ -1,15 +1,12 @@
+import * as api from "../../api";
+import type { ArchiveEntry } from "../../api/notes";
 import type { OpenMode } from "./document-tabs";
 import { localized } from "../../i18n";
-import { afterNaming, fileName } from "../../ui/file-name";
-import { invoke } from "@tauri-apps/api/core";
-import { openLibraryFile, type NoteId } from "../../desktop/ipc";
+import { afterNaming, fileName } from "../../features/document-bar/file-name";
+import { openLibraryFile, type NoteId } from "../../api";
 import { button, element } from "../../ui/dom";
 
-interface ArchiveEntry {
-  path: string;
-  id: NoteId | null;
-  managed: boolean;
-}
+
 
 /** List filenames on expansion; a previously unseen file is opened only when chosen. */
 export function archiveFiles(folder: number | null, open: (id: NoteId, mode?: OpenMode) => unknown, mark: (row: HTMLElement) => void) {
@@ -50,7 +47,7 @@ export function archiveFiles(folder: number | null, open: (id: NoteId, mode?: Op
       const turn = ++request;
       let incoming: ArchiveEntry[];
       try {
-        incoming = await invoke<ArchiveEntry[]>("archive_entries", { folder });
+        incoming = await api.archiveEntries({ folder });
       } catch (error) {
         if (turn !== request) return;
         loaded = false;

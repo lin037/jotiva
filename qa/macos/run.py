@@ -43,10 +43,6 @@ def exercise(work, application, data, quick_key, smoke):
     removed.write_text("document-on-removable-volume")
     data.mkdir(exist_ok=True)
     notes.mkdir()
-    previous_text = "# 旧会议笔记\n\n确认资料完整。"
-    (notes / "41.json").write_text(json.dumps({
-        "id": 41, "version": 1, "source": "Jot", "updated": 1, "markdown": previous_text,
-    }))
     (data / "workspace.json").write_text(json.dumps([str(workspace.resolve())]))
 
     def note_files():
@@ -141,9 +137,8 @@ def exercise(work, application, data, quick_key, smoke):
         assert new_file.parent.samefile(workspace) and archived.parent.samefile(imported)
         assert new_file.read_text() == "目录 A📌" and archived.read_text() == "归档 B📎"
         assert Path(created["existing"]).samefile(imported_note) and imported_note.read_text() == "已有的资料保持在原路径"
-        inbox, migrated = Path(created["inbox"]), Path(created["migrated"])
-        assert inbox.parent.samefile(notes / "收件箱") and migrated.parent.samefile(inbox.parent)
-        assert inbox.read_text() == "草稿 C📃" and migrated.read_text() == previous_text
+        inbox = Path(created["inbox"])
+        assert inbox.parent.samefile(notes / "inbox") and inbox.read_text() == "草稿 C📃"
         destination = wait("receive-files")
         dragged = [work / name for name in ("外部拖入 A.md", "外部拖入 B.markdown")]
         for file in dragged:
@@ -172,8 +167,10 @@ def exercise(work, application, data, quick_key, smoke):
         assert initial["trusted"], "Allow the test application to observe its fixture windows"
         assert initial["shortcutError"] is None, initial["shortcutError"]
         binding = "Control+Shift+KeyU" if quick_key == "u" else "Control+Shift+Space"
-        assert initial["preferences"] == {"quick": binding, "search": None, "dock": None,
-                                          "standalone": None if quick_key == "u" else "Alt+Shift+Space", "focusNote": None, "local": {}}
+        expected = {**initial["defaults"], "quick": binding, "standalone": None,
+                    "search": None, "dock": None, "focusNote": None,
+                    "notes": {**initial["defaults"]["notes"], "capture": "attach_current"}}
+        assert initial["preferences"] == expected, initial["preferences"]
         other_app = subprocess.Popen([work / "host-focus", "host"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         assert select.select([other_app.stdout], [], [], 5)[0] and other_app.stdout.readline().strip() == "ready"
         other_app.stdin.write("I\n")
@@ -319,7 +316,6 @@ def exercise(work, application, data, quick_key, smoke):
             "external_file_drop_opened_two_tabs": True,
             "command_w_closed_only_active_tab": True,
             "existing_markdown_opened_in_place": True,
-            "legacy_draft_restored_as_markdown": True,
             "first_title_updates_visible_inbox_path": True,
             "disk_file_reopened_by_apple_event": True,
             "multi_file_finder_open_and_document_close_saved": True,
@@ -384,9 +380,13 @@ def main():
         data = Path.home() / "Library/Application Support" / identifier
         assert not data.exists()
         try:
-            if options.quick_key == "u":
-                data.mkdir()
-                (data / "settings.json").write_text(json.dumps({"quick": "Control+Shift+KeyU", "search": None, "dock": None, "standalone": None}))
+            # The host-follow replay exercises attached capture. Independent capture has its own probe.
+            data.mkdir()
+            binding = "Control+Shift+KeyU" if options.quick_key == "u" else "Control+Shift+Space"
+            (data / "settings.json").write_text(json.dumps({
+                "quick": binding, "search": None, "dock": None, "standalone": None,
+                "focusNote": None, "notes": {"capture": "attach_current"},
+            }))
             result = exercise(work, application, data, options.quick_key, options.smoke)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         finally:

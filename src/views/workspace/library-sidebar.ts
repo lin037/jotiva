@@ -1,17 +1,17 @@
+import { onDesktopEvent, events } from "../../api/events";
+import * as api from "../../api";
 import { t, bindLabel, localized } from "../../i18n";
 import { desktopPlatform, displayPath } from "../../desktop/platform";
-import { listen } from "@tauri-apps/api/event";
-import { invoke } from "@tauri-apps/api/core";
-import { copyText, popupMenu } from "../../ui/context-menu";
-import { manageFolderImages } from "../../ui/image-dialog";
-import { noteActions } from "./document-file-menu";
+import { copyText, popupMenu } from "../../desktop/context-menu";
+import { manageFolderImages } from "../../features/image-rules/dialog";
+import { noteActions } from "../../features/document-bar/menu";
 import { attachOnSwitch } from "./document-drag";
-import { folders, notes, openLibraryFile, type Folder, type NoteId } from "../../desktop/ipc";
+import { folders, notes, openLibraryFile, type Folder, type NoteId } from "../../api";
 import { iconButton } from "../../ui/chrome";
 import { button, element, report } from "../../ui/dom";
-import { afterNaming, createInline, editFileName, nameCreatedDocument, fileName } from "../../ui/file-name";
+import { afterNaming, createInline, editFileName, nameCreatedDocument, fileName } from "../../features/document-bar/file-name";
 import { fileSelection } from "./file-selection";
-import { containingFolderRow } from "./file-tree";
+import { containingFolderRow } from "../../features/file-tree/rows";
 import type { OpenMode } from "./document-tabs";
 import { archiveFiles } from "./archive-files";
 import { sourceTree, treeRow } from "./source-tree";
@@ -142,7 +142,7 @@ export async function librarySidebar(
       drawFolders();
       row = archive.querySelector<HTMLElement>(`[data-archive-folder="${folder ?? ""}"]`)!;
     }
-    const id = await invoke<NoteId>("create_archive_note", { folder, name: t("未命名") });
+    const id = await api.createArchiveNote({ folder, name: t("未命名") });
     await open(id);
     const list = lists.get(folder);
     await list?.refresh();
@@ -176,7 +176,7 @@ export async function librarySidebar(
         terminal,
         { label: t("图片管理…"), run: () => manageFolderImages(directory, row) },
         ...(group ? [{ label: t("归档目录设置…"), run: () => editFolder(group) }] : []),
-        { label: desktopPlatform.reveal, run: () => invoke("reveal_file", { path: directory }) },
+        { label: desktopPlatform.reveal, run: () => api.revealFile({ path: directory }) },
         { label: t("复制绝对路径"), run: () => copyText(displayPath(directory)) },
       ]);
       return;
@@ -187,12 +187,12 @@ export async function librarySidebar(
     const actions = noteActions(resolveId, name, open, saveOpenNote);
     void popupMenu(event, [
       { label: t("打开"), run: async () => open(await resolveId()) },
-      { label: t("在新窗口打开"), run: async () => invoke("open_document_window", { id: await resolveId() }) },
+      { label: t("在新窗口打开"), run: async () => api.openDocumentWindow({ id: await resolveId() }) },
       ...(desktopPlatform.hostWindows ? [{ label: t("贴靠到应用…"), run: async () => attachOnSwitch(await resolveId()) }] : []), null,
       { label: t("重命名…"), run: () => renameFile(row) },
       ...(row.dataset.archivePath ? [{ label: t("移到归档目录…"), run: async () => moveArchive(await resolveId(), group?.id ?? null) }] : []),
       actions.duplicate, terminal, null,
-      { label: desktopPlatform.reveal, run: () => invoke("reveal_file", { path }) },
+      { label: desktopPlatform.reveal, run: () => api.revealFile({ path }) },
       { label: t("复制绝对路径"), run: () => copyText(displayPath(path)) },
       { label: t("复制相对路径"), run: () => copyText(name) }, null, actions.trash,
     ]);
@@ -214,7 +214,7 @@ export async function librarySidebar(
     if (workspace) await files.refresh();
   }
   const refreshArchive = () => Promise.all(Array.from(lists.values(), list => list.refresh()));
-  await listen("desktop:files-changed", () => {
+  await onDesktopEvent(events.filesChanged, () => {
     if (!inWorkspace && !sidebar.hidden) void refreshArchive().catch(report);
   });
   void switchTo(localStorage.getItem("jot-library-view") !== "archive").catch(report);

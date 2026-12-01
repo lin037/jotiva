@@ -1,3 +1,4 @@
+use crate::platform::ShortcutBackend;
 use global_hotkey::hotkey::{Code, HotKey as Shortcut, Modifiers};
 use serde::Deserialize;
 
@@ -13,6 +14,7 @@ pub enum Action {
     Dock,
 }
 
+#[derive(Clone)]
 pub struct Bindings(Vec<(Action, Shortcut)>);
 
 #[derive(Deserialize)]
@@ -153,43 +155,8 @@ fn reserved(key: Shortcut) -> bool {
         || (key.key == Code::Backspace && mods == Modifiers::SUPER)
 }
 
-pub use crate::platform::shortcuts::{record, watch};
-use crate::platform::shortcuts::{register, unregister};
-
 impl Bindings {
     // A newly introduced default must not claim a key the user already assigned.
-    pub fn preserve_tab_overrides(&self, preferences: &mut Preferences) {
-        for command in commands().iter().filter(|c| {
-            c.key.is_some()
-                && matches!(
-                    c.id.as_str(),
-                    "nextTab"
-                        | "previousTab"
-                        | "returnHost"
-                        | "format.link"
-                        | "search.next"
-                        | "search.previous"
-                        | "search.replace"
-                        | "selection.next-occurrence"
-                        | "command.palette"
-                )
-                || c.id.starts_with("format.heading-")
-        }) {
-            if preferences.local.contains_key(&command.id) {
-                continue;
-            }
-            let default = command.key.as_deref().unwrap().parse::<Shortcut>().unwrap();
-            let taken = self.0.iter().any(|(_, key)| *key == default)
-                || preferences
-                    .local
-                    .values()
-                    .flatten()
-                    .any(|raw| raw.parse::<Shortcut>().ok() == Some(default));
-            if taken {
-                preferences.local.insert(command.id.clone(), None);
-            }
-        }
-    }
 
     pub fn parse(preferences: &Preferences) -> Result<Self, String> {
         let mut bindings = Vec::new();
@@ -242,7 +209,7 @@ impl Bindings {
     }
 
     pub fn remove(&self) -> Result<(), String> {
-        unregister(self.0.iter().map(|(_, key)| *key))
+        crate::platform::Native::unregister(self.0.iter().map(|(_, key)| *key))
     }
 
     fn apply(&self, previous: Option<&Self>) -> Result<(), String> {
@@ -253,8 +220,8 @@ impl Bindings {
             .filter(|key| previous.is_none_or(|old| old.get(key.id()).is_none()));
         let mut installed = Vec::new();
         for key in added {
-            if let Err(error) = register(key) {
-                unregister(installed)
+            if let Err(error) = crate::platform::Native::register(key) {
+                crate::platform::Native::unregister(installed)
                     .map_err(|restore| format!("{error}。撤回注册失败：{restore}"))?;
                 return Err(error);
             }
@@ -266,8 +233,8 @@ impl Bindings {
                 .iter()
                 .map(|(_, key)| *key)
                 .filter(|key| self.get(key.id()).is_none());
-            if let Err(error) = unregister(removed) {
-                unregister(installed)
+            if let Err(error) = crate::platform::Native::unregister(removed) {
+                crate::platform::Native::unregister(installed)
                     .map_err(|restore| format!("{error}。撤回注册失败：{restore}"))?;
                 return Err(error);
             }
@@ -294,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn existing_preferences_and_local_defaults_are_compatible() {
+    fn local_defaults_overrides_and_disabled_bindings_round_trip() {
         let mut preferences: Preferences =
             serde_json::from_str(r#"{"quick":"Control+Shift+Space","search":null,"dock":null}"#)
                 .unwrap();
@@ -322,46 +289,6 @@ mod tests {
         preferences.local.insert(open.id.clone(), None);
         assert_eq!(open.key(&preferences), None);
         assert!(validate_local(&preferences).is_ok());
-    }
-
-    #[test]
-    fn an_older_global_binding_does_not_block_loading_the_library() {
-        let path =
-            std::env::temp_dir().join(format!("jot-shortcuts-legacy-{}.json", std::process::id()));
-        use std::io::Write;
-        std::fs::File::create_new(&path)
-            .unwrap()
-            .write_all(br#"{"quick":"Command+O","search":null,"dock":null}"#)
-            .unwrap();
-        let loaded = crate::settings::Settings::load(path.clone()).unwrap();
-        std::fs::remove_file(path).unwrap();
-        assert_eq!(loaded.preferences.standalone.as_deref(), Some("Command+O"));
-        assert!(loaded.preferences.local.is_empty());
-        assert!(validate_local(&loaded.preferences).is_err());
-    }
-
-    #[test]
-    fn existing_tab_shortcut_overrides_survive_the_switch_to_display_order() {
-        let file = std::env::temp_dir().join(format!("jot-tab-keys-{}.json", uuid::Uuid::new_v4()));
-        for key in [Some("Control+KeyJ"), None] {
-            let mut preferences = Preferences::default();
-            preferences
-                .local
-                .insert("previousDocument".into(), key.map(str::to_owned));
-            preferences
-                .local
-                .insert("search".into(), Some("Ctrl+Shift+Tab".into()));
-            crate::storage::write_json(&file, &preferences).unwrap();
-            let restored = crate::settings::Settings::load(file.clone())
-                .unwrap()
-                .preferences;
-            assert_eq!(restored.local["nextTab"].as_deref(), key);
-            assert_eq!(restored.local["previousTab"], None);
-            assert_eq!(restored.local["search"].as_deref(), Some("Ctrl+Shift+Tab"));
-            assert!(!restored.local.contains_key("previousDocument"));
-            assert!(validate_local(&restored).is_ok());
-        }
-        std::fs::remove_file(file).unwrap();
     }
 
     #[test]
@@ -399,75 +326,6 @@ mod tests {
             bindings.get(independent.id()),
             Some((Action::Standalone, _))
         ));
-    }
-
-    #[test]
-    fn standalone_upgrade_respects_existing_keys() {
-        let file = std::env::temp_dir().join(format!("jot-global-{}.json", uuid::Uuid::new_v4()));
-        for (old, global, attached) in [
-            (
-                r#"{"quick":"Control+Shift+Space"}"#,
-                Some("Control+Shift+Space"),
-                Some("Alt+Shift+Space"),
-            ),
-            (
-                r#"{"quick":"Control+Shift+Space","standalone":null}"#,
-                None,
-                Some("Control+Shift+Space"),
-            ),
-            (
-                r#"{"quick":"Control+Shift+Space","standalone":"Control+KeyJ"}"#,
-                Some("Control+KeyJ"),
-                Some("Control+Shift+Space"),
-            ),
-            (
-                r#"{"quick":"Shift+Alt+Space"}"#,
-                None,
-                Some("Shift+Alt+Space"),
-            ),
-            (
-                r#"{"quick":"Ctrl+KeyJ","local":{"save":"Shift+Alt+Space"}}"#,
-                None,
-                Some("Ctrl+KeyJ"),
-            ),
-        ] {
-            std::fs::write(&file, old).unwrap();
-            let loaded = crate::settings::Settings::load(file.clone()).unwrap();
-            assert_eq!(loaded.preferences.quick.as_deref(), global, "{old}");
-            assert_eq!(loaded.preferences.standalone.as_deref(), attached, "{old}");
-            validate_local(&loaded.preferences).unwrap();
-        }
-        std::fs::remove_file(file).unwrap();
-    }
-
-    #[test]
-    fn new_global_defaults_respect_saved_assignments_and_explicitly_cleared_keys() {
-        let file = std::env::temp_dir().join(format!("jot-keys-{}.json", uuid::Uuid::new_v4()));
-        std::fs::write(
-            &file,
-            r#"{"quick":"Ctrl+Shift+J","local":{"settings":"Ctrl+Shift+K"}}"#,
-        )
-        .unwrap();
-        let loaded = crate::settings::Settings::load(file.clone()).unwrap();
-        assert!(loaded.preferences.search.is_none());
-        assert!(loaded.preferences.focus_note.is_none());
-        assert_eq!(
-            loaded.preferences.dock.as_deref(),
-            Some("Control+Shift+KeyD")
-        );
-        let saved = Preferences {
-            dock: None,
-            ..loaded.preferences
-        };
-        std::fs::write(&file, serde_json::to_vec(&saved).unwrap()).unwrap();
-        assert!(
-            crate::settings::Settings::load(file.clone())
-                .unwrap()
-                .preferences
-                .dock
-                .is_none()
-        );
-        std::fs::remove_file(file).unwrap();
     }
 
     #[test]

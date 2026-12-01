@@ -1,5 +1,5 @@
+import * as api from "../api";
 import { t } from "../i18n";
-import { invoke } from "@tauri-apps/api/core";
 import { report } from "../ui/dom";
 
 // Read semantic regions on demand, so newly mounted tabs, panes and windows participate immediately.
@@ -35,7 +35,7 @@ export function bindFocusRegions() {
     };
     if (event.altKey) {
       const menu = regions.map((region, i) => `${i + 1}  ${name(region)}`);
-      void invoke<number | null>("context_menu", { labels: menu, x: Math.round(innerWidth / 2), y: 40 })
+      void api.contextMenu({ labels: menu, x: Math.round(innerWidth / 2), y: 40 })
         .then(index => { if (index !== null) visit(index); }).catch(report);
       return;
     }

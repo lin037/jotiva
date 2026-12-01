@@ -1,4 +1,4 @@
-import { notes, type Card, type SearchPage } from "./ipc";
+import { notes, type Card, type SearchPage } from "../api";
 import { fileName } from "./platform";
 
 export type SearchHit = Card | {

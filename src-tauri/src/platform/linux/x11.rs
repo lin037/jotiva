@@ -1,8 +1,9 @@
 //! Window-manager operations defined by ICCCM and EWMH. Query the client list,
 //! since a window manager may reparent clients below its own frame windows.
+use crate::platform::tauri_std::Shell;
 use crate::{
     host::{DropTarget, SourceChoice, Target},
-    platform::{geometry, shared::host_registry::Registry},
+    platform::{geometry, tauri_std::host_registry::Registry},
 };
 use std::sync::{LazyLock, Mutex};
 use x11rb::{
@@ -35,7 +36,7 @@ pub(super) struct Desktop {
 
 pub(super) fn desktop() -> Option<&'static Desktop> {
     static INSTANCE: LazyLock<Option<Desktop>> = LazyLock::new(|| {
-        if !super::can_position_windows() {
+        if !super::Native::can_position_windows() {
             return None;
         }
         let (conn, screen) = x11rb::connect(None).ok()?;

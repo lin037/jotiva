@@ -1,14 +1,13 @@
 use super::Config;
-use reqwest::blocking::{Client, multipart};
+use reqwest::blocking::multipart;
 use std::{io::Read, time::Duration};
 
-use crate::settings::filing::http_endpoint;
+use crate::net::http_endpoint;
 
 pub(super) fn credential(service: &str, address: &str) -> Result<String, String> {
-    #[cfg(target_os = "macos")]
-    let token = crate::platform::filing::read_token(service, address)?;
-    #[cfg(not(target_os = "macos"))]
-    let token = crate::platform::credentials::read(service, address)?;
+    use crate::platform::{CredentialKind, CredentialStore, Native};
+    let token = Native::read_key(service, CredentialKind::ImageUpload, address)
+        .map_err(|e| e.to_string())?;
     token.ok_or_else(|| "请先为此上传地址设置密钥".into())
 }
 
@@ -20,22 +19,13 @@ pub(super) fn send(
     key: Option<&str>,
 ) -> Result<String, String> {
     let url = http_endpoint(&config.endpoint)?;
-    let mut builder = Client::builder()
-        .timeout(Duration::from_secs(45))
-        .redirect(reqwest::redirect::Policy::none());
-    if matches!(url.host_str(), Some("127.0.0.1" | "[::1]")) {
-        builder = builder.no_proxy();
-    }
+    let client = crate::net::client(&url, Duration::from_secs(45)).map_err(|e| e.to_string())?;
     let part = multipart::Part::bytes(bytes)
         .file_name(name.to_owned())
         .mime_str(mime)
         .map_err(|e| e.to_string())?;
     let form = multipart::Form::new().part(config.field.clone(), part);
-    let mut request = builder
-        .build()
-        .map_err(|e| e.to_string())?
-        .post(url)
-        .multipart(form);
+    let mut request = client.post(url).multipart(form);
     if let Some(key) = key {
         request = request.bearer_auth(key);
     }

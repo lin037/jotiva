@@ -16,8 +16,9 @@ def check_outline(page, url):
     for width, height, target in ((940, 640, 1), (940, 640, -1), (890, 600, -1)):
         page.set_viewport_size({"width": width, "height": height})
         page.goto(url)
-        page.add_style_tag(content=".workspace { --workspace-preferred-sidebar: 232px; --workspace-preferred-outline: 305px; }")
-        page.get_by_role("button", name="文档大纲").click()
+        page.add_style_tag(content=".workspace { --workspace-preferred-sidebar: 232px; --workspace-preferred-inspector: 305px; }")
+        page.locator(".cm-content").wait_for()
+        page.get_by_role("button", name="显示或隐藏右侧栏").click()
         rows = page.locator(".jot-outline__row")
         rows.nth(1).wait_for()
         rows.first.click()

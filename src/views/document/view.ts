@@ -1,21 +1,21 @@
+import { onWindowEvent, onDesktopEvent } from "../../api/events";
+import * as api from "../../api";
 import { t, bindLabel, localized } from "../../i18n";
 import { environment } from "../../desktop/environment";
-import { createInline, nameCreatedDocument } from "../../ui/file-name";
-import { openCenter } from "../../ui/note-center";
-import { secondaryTitlebar } from "../../ui/titlebar";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { createInline, nameCreatedDocument } from "../../features/document-bar/file-name";
+import { openCenter } from "../../features/note-center/center";
+import { secondaryTitlebar } from "../../desktop/titlebar";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { events, notes, type NoteId } from "../../desktop/ipc";
+import { events, notes, type NoteId } from "../../api";
 import { bindWindowShortcuts } from "../../desktop/shortcuts";
 import { saveBeforeClose } from "../../desktop/window-actions";
 import { NoteEditor } from "../../editor/note-editor";
 import { iconButton } from "../../ui/chrome";
 import { element, report, root } from "../../ui/dom";
 import { documentStatus } from "../../ui/document-status";
-import { documentPath } from "../workspace/document-file-menu";
-import { folderEditor, moveDocument } from "../workspace/folder-dialog";
-import "../workspace/workspace.css";
+import { documentPath } from "../../features/document-bar/menu";
+import { folderEditor, moveDocument } from "../../features/folder-dialog/dialog";
+import "../../styles/workspace.css";
 
 export async function mount(id: NoteId) {
   secondaryTitlebar(document.title);
@@ -25,7 +25,7 @@ export async function mount(id: NoteId) {
   let move: ReturnType<typeof moveDocument> | undefined;
   const filePath = documentPath({
     current: () => editor,
-    openCopy: copy => invoke("open_document_window", { id: copy }),
+    openCopy: copy => api.openDocumentWindow({ id: copy }),
     move: async (note, folder) => {
       move ??= moveDocument(result => {
         bindLabel(status, "text", () => result.warning ?? t("已移动"));
@@ -67,8 +67,8 @@ export async function mount(id: NoteId) {
     }
     if (card.version > editor.savedVersion) await editor.synchronize(card.version);
   }
-  const create = () => createInline(() => invoke("open_document_window", { id: null }));
-  const find = (tiled: boolean) => invoke("show_find", { tiled });
+  const create = () => createInline(() => api.openDocumentWindow({ id: null }));
+  const find = (tiled: boolean) => api.showFind({ tiled });
   const start = NoteEditor.open(paper, id, status, { counter }).then(opened => {
     editor = opened;
     if (!gone && !closing) { editor.setMenuContext(true); editor.focus(); }
@@ -80,26 +80,26 @@ export async function mount(id: NoteId) {
       if (gone) await editor?.removed();
       await editor?.close();
       editor = undefined;
-      await invoke("close_editor_window");
+      await api.closeEditorWindow();
     } finally { closing = false; }
   });
-  await listen<number[]>("desktop:notes-removed", ({ payload }) => {
+  await onDesktopEvent(events.notesRemoved, ({ payload }) => {
     if (payload.includes(id)) {
       gone = true;
       void getCurrentWindow().close().catch(report);
     }
   });
-  await listen<number | null>(events.notesChanged, ({ payload }) => {
+  await onDesktopEvent(events.notesChanged, ({ payload }) => {
     if (payload == null || payload === id) void refresh().catch(report);
   });
-  const palette = () => openCenter({command:id => editor?.command(id), file:() => editor?.file(), terminal:() => invoke("workspace_request",{action:"terminal"})},true);
+  const palette = () => openCenter({command:id => editor?.command(id), file:() => editor?.file(), terminal:() => api.workspaceRequest({action:"terminal"})},true);
   bindWindowShortcuts({
     "command.palette":palette,
-    main: () => invoke("show_main"), pin: () => pin.click(), tile: () => editor?.command("tile"),
-    newDocument: create, save: () => editor?.save(), search: () => find(false),
-    overview: () => find(true), settings: () => invoke("show_settings"), quit: () => invoke("quit"),
+    main: () => api.showMain(), pin: () => pin.click(), tile: () => editor?.command("tile"),
+    fileNote: () => editor?.file(), newDocument: create, save: () => editor?.save(), search: () => find(false),
+    overview: () => find(true), settings: () => api.showSettings(), quit: () => api.quit(),
   });
-  await getCurrentWindow().listen<string>(events.editorAction, ({ payload }) => {
+  await onWindowEvent(events.editorAction, ({ payload }) => {
     const actions: Record<string, () => unknown> = {
       pin: () => pin.click(), new: create, save: () => editor?.save(), file: () => editor?.file(),
       "command.palette":palette, find: () => find(false), overview: () => find(true),

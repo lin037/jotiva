@@ -47,7 +47,7 @@ static OSStatus fixtureErase(CFDictionaryRef query) {
 #define SecItemAdd fixtureAdd
 #define SecItemUpdate fixtureUpdate
 #define SecItemDelete fixtureErase
-#import "../../../src-tauri/src/platform/macos/objc/filing.m"
+#import "../../../src-tauri/src/platform/macos/objc/credentials.m"
 
 int main(void) {
     @autoreleasepool {
@@ -55,51 +55,24 @@ int main(void) {
         const char *service = "test.jot.example";
         const char *original = "https://one.invalid/classify";
         const char *other = "https://two.invalid/classify";
-        assert(jot_filing_credential(service, original, 0, NULL) == 0);
-        assert(jot_filing_key(service, original, "bad\r\nvalue") == -3);
-        assert(jot_filing_credential(service, original, 0, NULL) == 0);
-        assert(jot_filing_key(service, original, "fixture-only") == 1);
-        assert(jot_filing_key(service, original, NULL) == 1);
-        assert(jot_filing_key("different.app", original, NULL) == 0);
-        char *reply = NULL;
-        assert(allowedTransport("http://127.0.0.1:8000/gateway/v1/systemone"));
-        assert(allowedTransport("http://[::1]:8000/v1/systemone"));
-        assert(!allowedTransport("http://localhost:8000/v1/systemone"));
-        assert(!allowedTransport("http://127.0.0.1:8000@host.invalid/classify"));
-        assert(jot_filing_post(service, other, "{}", &reply) == -1 && !reply);
-        assert(jot_filing_key(service, "https://one.invalid/other-path", NULL) == 0);
-        assert(jot_filing_key(service, other, "replacement-fixture") == 1);
-        assert(jot_filing_key(service, original, NULL) == 1);
-        assert(jot_filing_key(service, other, NULL) == 1);
+        assert(jot_filing_credential(service, "AI", original, 0, NULL) == 0);
+        assert(jot_filing_key(service, "AI", original, "bad\r\nvalue") == -3);
+        assert(jot_filing_credential(service, "AI", original, 0, NULL) == 0);
+        assert(jot_filing_key(service, "AI", original, "fixture-only") == 1);
+        assert(jot_filing_key(service, "AI", original, NULL) == 1);
+        assert(jot_filing_key("different.app", "AI", original, NULL) == 0);
+        assert(jot_filing_key(service, "AI", "https://one.invalid/other-path", NULL) == 0);
+        assert(jot_filing_key(service, "AI", other, "replacement-fixture") == 1);
+        assert(jot_filing_key(service, "AI", original, NULL) == 1);
+        assert(jot_filing_key(service, "AI", other, NULL) == 1);
         locked = YES;
-        assert(jot_filing_credential(service, original, 0, NULL) == -1);
+        assert(jot_filing_credential(service, "AI", original, 0, NULL) == -1);
         locked = NO;
-        assert(jot_filing_post(service, "http://two.invalid/classify", "{}", &reply) == -4 && !reply);
-        assert(jot_filing_credential(service, original, 2, NULL) == 0);
-        assert(jot_filing_credential(service, other, 0, NULL) == 1);
+        assert(jot_filing_credential(service, "AI", original, 2, NULL) == 0);
+        assert(jot_filing_credential(service, "AI", other, 0, NULL) == 1);
 
-        // Earlier builds kept one endpoint-bound record under the account "Jev".
-        NSMutableDictionary *legacy = [keyQuery(service, nil) mutableCopy];
-        NSDictionary *record = @{@"endpoint":@(original), @"key":@"legacy-fixture"};
-        legacy[(__bridge id)kSecValueData] = [NSJSONSerialization dataWithJSONObject:record options:0 error:NULL];
-        items[identity(legacy)] = legacy;
-        assert(jot_filing_key(service, original, NULL) == 1);
-        assert(jot_filing_credential(service, other, 2, NULL) == 0);
-        assert(jot_filing_key(service, other, NULL) == 0);
-        assert(jot_filing_key(service, original, NULL) == 1);
-        assert(jot_filing_key(service, original, "new-fixture") == 1);
-        assert(!items[identity(keyQuery(service, nil))]);
-        NSString *resolved = nil;
-        assert(lookupKey(service, @(original), NO, &resolved) == errSecSuccess);
-        assert([resolved isEqual:@"new-fixture"]);
-        assert(jot_filing_credential(service, original, 2, NULL) == 0);
-        assert(jot_filing_key(service, original, NULL) == 0);
+        assert(jot_filing_key(service, "Images", other, NULL) == 0);
+        assert(jot_filing_credential(service, "AI", other, 2, NULL) == 0);
         assert(!items.count);
-
-        // The oldest format has no endpoint. Never use it for a network request.
-        legacy = [keyQuery(service, nil) mutableCopy];
-        legacy[(__bridge id)kSecValueData] = [@"legacy-fixture" dataUsingEncoding:NSUTF8StringEncoding];
-        items[identity(legacy)] = legacy;
-        assert(jot_filing_post(service, original, "{}", &reply) == -1 && !reply);
     }
 }

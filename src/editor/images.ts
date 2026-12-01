@@ -1,4 +1,5 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import * as api from "../api";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import type { MarkdownEditorOptions } from "@jot-md/editor";
 import { t } from "../i18n";
 
@@ -44,11 +45,11 @@ export function noteImages(id: number): Pick<MarkdownEditorOptions, "saveImage" 
   return {
     async saveImage(file, { signal }) {
       if (file.size > 32 * 1024 * 1024) throw new Error(t("图片超过 32 MiB"));
-      const { compress, revision, mode } = await invoke<{compress: boolean; revision: number; mode: string}>("image_options", { id });
+      const { compress, revision, mode } = await api.imageOptions({ id });
       const original = await file.arrayBuffer();
       const bytes = compress ? await compressImage(file, original) : original;
       signal.throwIfAborted();
-      const destination = await invoke<string>("store_note_image", bytes, { headers: {
+      const destination = await api.storeNoteImage(bytes, { headers: {
         "x-jot-mode": mode, "x-jot-note": String(id), "x-jot-name": encodeURIComponent(file.name), "x-jot-revision": String(revision),
       } });
       return { destination, alt: file.name.replace(/\.[^.]+$/, "") };

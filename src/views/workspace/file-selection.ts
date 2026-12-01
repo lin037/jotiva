@@ -1,10 +1,10 @@
+import * as api from "../../api";
 import { t } from "../../i18n";
 import { desktopPlatform, displayPath } from "../../desktop/platform";
 import { deleteSelectionPressed } from "../../desktop/platform";
-import { invoke } from "@tauri-apps/api/core";
-import { copyText, popupMenu } from "../../ui/context-menu";
+import { copyText, popupMenu } from "../../desktop/context-menu";
 import { report } from "../../ui/dom";
-import { fileName } from "../../ui/file-name";
+import { fileName } from "../../features/document-bar/file-name";
 import { fileDialog } from "../../ui/file-dialog";
 import "./file-selection.css";
 
@@ -76,7 +76,7 @@ export function fileSelection(panel: HTMLElement, rename: (row: HTMLElement) => 
       if (await fileDialog(t("将选中的 {count} 个文件移到{trash}？", { count: files.length, trash: desktopPlatform.trash }), t("移到{trash}", { trash: desktopPlatform.trash }), { detail: sample }) === undefined) return;
     }
     await flush(files);
-    await invoke("file_selection_action", { paths: files, action: directory ? { kind: "move", directory } : { kind: "trash" } });
+    await api.fileSelectionAction({ paths: files, action: directory ? { kind: "move", directory } : { kind: "trash" } });
     clear();
   }
   panel.addEventListener("contextmenu", event => {

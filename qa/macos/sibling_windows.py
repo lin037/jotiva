@@ -10,7 +10,7 @@ import time
 from .harness import HERE, TARGET, build_test_app
 
 
-def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, gather):
+def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, references):
     subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wno-deprecated-declarations", str(HERE / "fixture.m"),
                     "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "Carbon",
                     "-o", str(work / "fixture")], check=True)
@@ -26,13 +26,13 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, gather)
                 text = json.loads(path.read_bytes()).get("markdown", "")
                 tag, _, payload = text.partition("\n")
                 if tag == "#probe:error":
-                    raise AssertionError((payload, [p.name for p in (data / "notes" / "收件箱").glob("probe-*.md")]) if dock else payload)
+                    raise AssertionError((payload, [p.name for p in (data / "notes" / "inbox").glob("probe-*.md")]) if dock else payload)
                 if tag == "#probe:" + kind:
                     return json.loads(payload)
             if app.poll() is not None:
                 break
             time.sleep(.07)
-        raise TimeoutError((kind, [p.name for p in (data / "notes" / "收件箱").glob("probe-*.md")]))
+        raise TimeoutError((kind, [p.name for p in (data / "notes" / "inbox").glob("probe-*.md")]))
 
     try:
         stage("main-ready")
@@ -47,13 +47,13 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, gather)
             fixture.stdin.flush()
         ready = response()
         assert ready.startswith("ready "), ready
-        if gather:
+        if references:
             send("A")
-            for marker in ("gather-open-key", "gather-close-key"):
+            for marker in ("references-open-key", "references-focus-key", "references-close-key"):
                 stage(marker)
                 send(f"key 16 {(1 << 20) | (1 << 17)}")  # macOS virtual Y with Command and Shift
                 assert response() == "posted"
-            print("Native reference panel shortcut and insertion passed.", stage("gather-verified"), flush=True)
+            print("Native reference panel shortcut and insertion passed.", stage("references-verified"), flush=True)
             return
         if dock:
             send("A")
@@ -143,7 +143,7 @@ if __name__ == "__main__":
     cli.add_argument("--repeat-shortcut", action="store_true", help="Create both notes with the default global shortcut")
     cli.add_argument("--restart", action="store_true", help="Verify both attached windows return after restarting Jotiva")
     cli.add_argument("--dock", action="store_true", help="Check folded picker, individual dock rows and group restoration")
-    cli.add_argument("--gather", action="store_true", help="Toggle the reference panel with two attached notes and insert into the focused editor")
+    cli.add_argument("--references", action="store_true", help="Toggle the reference panel with two attached notes and insert into the focused editor")
     options = cli.parse_args()
     keep_main = options.main_open
     identifier = f"io.github.lin037.jot.qa.siblings{time.time_ns():x}"
@@ -155,10 +155,10 @@ if __name__ == "__main__":
             query += "&repeat=1"
         if options.restart:
             query += "&restart=1"
-        if options.gather:
-            query += "&gather=1"
+        if options.references:
+            query += "&references=1"
         if options.dock:
             query += "&dock=1"
         data = work / "data"
         binary = build_test_app(work, identifier, 1, probe=HERE / "sibling-windows.js", query=query, data=data)
-        check(work, data, binary, keep_main, options.repeat_shortcut, options.restart, options.dock, options.gather)
+        check(work, data, binary, keep_main, options.repeat_shortcut, options.restart, options.dock, options.references)

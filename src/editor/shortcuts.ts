@@ -1,6 +1,7 @@
 import { desktopPlatform } from "../desktop/platform";
 import type { MarkdownEditor } from "@jot-md/editor";
-import { commands, onLocalShortcuts, type LocalBindings } from "../desktop/shortcuts";
+import type { LocalBindings } from "../api/settings";
+import { commands, onLocalShortcuts } from "../desktop/shortcuts";
 
 const componentKeys: Record<string, string> = {
   Control: "Ctrl", Super: "Meta", Space: "Space", Comma: ",", Period: ".",

@@ -104,7 +104,7 @@ try {
   try { process.kill(shellPid, 0); throw Error("Closed terminal shell is still running"); }
   catch (error) { if (error.code !== "ESRCH") throw error; }
   const context = readFileSync(path.join(work, "terminal-context.txt"), "utf8").trimEnd().split(/\r?\n/);
-  if (JSON.stringify(context) !== JSON.stringify([work, path.join(data, "notes", "收件箱")])) throw Error("Wrong terminal context: " + context);
+  if (JSON.stringify(context) !== JSON.stringify([work, path.join(data, "notes", "inbox")])) throw Error("Wrong terminal context: " + context);
   const saved = readFileSync(doc, "utf8");
   const edits = ["Desktop edit", "quick-sync", "main-sync"];
   if (!edits.every(edit => saved.includes(edit)) || edits.reduce((body, edit) => body.replace(edit, ""), saved) !== original) {

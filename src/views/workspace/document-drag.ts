@@ -1,8 +1,8 @@
+import { onWindowEvent, events } from "../../api/events";
+import * as api from "../../api";
 import { t, bindLabel, localized } from "../../i18n";
 import { desktopPlatform } from "../../desktop/platform";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { invoke } from "@tauri-apps/api/core";
-import { notes, openLibraryFile, sources, type NoteId } from "../../desktop/ipc";
+import { notes, openLibraryFile, sources, type NoteId } from "../../api";
 import { allowWindowAccess } from "../../desktop/window-access";
 import { button, element, report } from "../../ui/dom";
 
@@ -30,13 +30,13 @@ export async function attachOnSwitch(id: NoteId) {
   message.setAttribute("role", "status");
   const actions = element("div", "sheet-actions");
   let waiting = true;
-  const unlisten = await getCurrentWindow().listen<{ Ok: string } | { Err: string }>("desktop:attachment-finished", ({ payload }) => {
+  const unlisten = await onWindowEvent(events.attachmentFinished, ({ payload }) => {
     waiting = false;
     if ("Ok" in payload) dialog.close();
     else message.textContent = payload.Err;
   });
   async function cancel() {
-    if (waiting) await invoke("cancel_attachment");
+    if (waiting) await api.cancelAttachment();
     waiting = false;
   }
   actions.append(button(localized("从列表选择…"), async () => {
@@ -52,7 +52,7 @@ export async function attachOnSwitch(id: NoteId) {
   dialog.append(title, message, actions);
   document.body.append(dialog);
   dialog.showModal();
-  try { await invoke("attach_on_activation", { id }); }
+  try { await api.attachOnActivation({ id }); }
   catch (error) { waiting = false; message.textContent = String(error); }
 }
 
@@ -78,11 +78,11 @@ export function documentDrag(
   }
   async function place(item: Payload, target?: Target) {
     if (item.kind === "text") {
-      return invoke<NoteId>("create_from_text", { text: item.text, ...target });
+      return api.createFromText({ text: item.text, ...target });
     }
     const id = item.kind === "file" ? await openLibraryFile(item.path) : item.id;
     await flush(id);
-    if (target) await invoke("attach_note", { id, ...target });
+    if (target) await api.attachNote({ id, ...target });
     return id;
   }
   document.addEventListener("dragstart", event => {
@@ -100,7 +100,7 @@ export function documentDrag(
       const selected = document.getSelection()?.toString();
       if (selected?.trim()) outgoing = { kind: "text", text: selected };
     }
-    if (desktopPlatform.hostWindows && outgoing) void invoke("observe_document_drag", { started: true }).catch(report);
+    if (desktopPlatform.hostWindows && outgoing) void api.observeDocumentDrag({ started: true }).catch(report);
   });
   if (!desktopPlatform.hostWindows) return;
   document.addEventListener("drop", event => {
@@ -146,19 +146,19 @@ export function documentDrag(
     clearHighlight();
     const item = outgoing;
     outgoing = undefined;
-    if (!item) { void invoke("observe_document_drag", { started: false }).catch(report); return; }
+    if (!item) { void api.observeDocumentDrag({ started: false }).catch(report); return; }
     void (async () => {
-      const hit = await invoke<{ outside: boolean; choice: number | null }>("source_at_drop").catch(() => {
+      const hit = await api.sourceAtDrop().catch(() => {
         pick(async choice => {
           const id = await place(item, { choice });
-          await invoke("float_note", { id, standalone: false });
+          await api.floatNote({ id, standalone: false });
         });
         return null;
       });
       if (!hit?.outside) return;
       const { choice } = hit;
       const id = await place(item, choice === null ? undefined : { choice });
-      await invoke("float_note", { id, standalone: choice === null });
+      await api.floatNote({ id, standalone: choice === null });
     })().catch(report);
   });
 }

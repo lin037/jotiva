@@ -1,7 +1,7 @@
 const note = { id:1, source:'Jotiva', version:1, markdown:'# 项目记录\n\n正文\n\n## 会议纪要\n\n计划\n\n# 下一章\n\n尾段' };
 const card = {...note, title:'项目记录', excerpt:'正文', folder:null, attached:false};
 const appearance = { baseSize:null, systemSize:13, mode:'system', accent:null,
-  workspace:{sidebar:null, outline:null}, stylesheet:null,
+  workspace:{sidebar:null, inspector:null}, stylesheet:null,
   editing:{font:'system', wrapCode:false, foldHeadings:true, toolbar:true, headingScale:null, ruledPaper:false} };
 const label = new URL(location.href).searchParams.get('view') ?? 'main';
 let serial = 0;
@@ -58,8 +58,8 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
       if (window.failCardRead) throw Error('读取文档失败');
       return label==='quick' ? {...card, archivePath:window.quickFilePath} : card;
     }
-    if (cmd==='inbox_directory') return '/tmp/Jotiva/其他';
-    if (cmd==='archive_entries') return [{path:'/tmp/Jotiva/其他/1.md', id:null, managed:false}];
+    if (cmd==='inbox_directory') return '/tmp/Jotiva/inbox';
+    if (cmd==='archive_entries') return [{path:'/tmp/Jotiva/inbox/1.md', id:null, managed:false}];
     if (cmd==='list_folders' || cmd==='list_sources' || cmd==='source_choices') return [];
     if (cmd==='workspace_roots') return ['/work'];
     if (cmd==='workspace_children') return [{name:'会议.md',path:'/work/会议.md',directory:false}];

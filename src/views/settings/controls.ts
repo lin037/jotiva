@@ -20,5 +20,5 @@ export function select<T extends string>(id: string, options: readonly (readonly
     input.append(option);
   }
   if (changed) input.addEventListener("change", () => { void Promise.resolve().then(() => changed(input.value as T)).catch(report); });
-  return input;
+  return input as HTMLSelectElement & { value: T };
 }

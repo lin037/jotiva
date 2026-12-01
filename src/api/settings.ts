@@ -1,0 +1,178 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type ThemePreset = "default" | "ink" | "material" | "blueprint";
+export type ThemeMode = "system" | "light" | "dark";
+export type WritingFont = "system" | "serif" | "mono";
+export type HeadingScale = [number, number, number, number, number, number];
+
+export interface EditingPreferences {
+  font: WritingFont;
+  wrapCode: boolean;
+  foldHeadings: boolean;
+  toolbar: boolean;
+  previewTabs: boolean;
+  headingScale: HeadingScale | null;
+  ruledPaper: boolean;
+}
+
+export interface AppearancePreferences {
+  language: import("../i18n").Language;
+  baseSize: number | null;
+  mode: ThemeMode;
+  accent: string | null;
+  themePreset: ThemePreset;
+  themeFile: string | null;
+  editing: EditingPreferences;
+}
+
+export interface Stylesheet {
+  name: string;
+  css: string;
+}
+
+export interface WorkspaceLayout {
+  sidebar: number | null;
+  inspector: number | null;
+}
+
+export interface Appearance extends AppearancePreferences {
+  systemSize: number;
+  stylesheet: Stylesheet | null;
+  themeCss: string | null;
+  workspace: WorkspaceLayout;
+}
+
+export type GlobalAction = "quick" | "standalone" | "focusNote" | "search" | "dock";
+export type LocalBindings = Record<string, string | null>;
+export type NotePreferences = { capture: "global" | "attach_current"; dockEdge: "left" | "right"; dockHoverExpand: boolean; close: "dismiss" | "collapse" };
+export type GlobalBindings = Record<GlobalAction, string | null> & { notes?: NotePreferences; local?: LocalBindings };
+
+export type ImageMode = "relative" | "fixed" | "http";
+export interface ImageRule { path: string; mode: ImageMode; subfolder: string; directory: string }
+export interface ImageUpload {
+  endpoint: string;
+  field: string;
+  responsePointer: string;
+  bearer: boolean;
+}
+export interface ImageConfig extends ImageUpload {
+  defaultMode: ImageMode;
+  rules: ImageRule[];
+  subfolder: string;
+  directory: string;
+  groupByDocument: boolean;
+  compress: boolean;
+}
+interface ImageFolder {
+  path: string;
+  effectiveRule: ImageRule | null;
+  inheritedRule: ImageRule | null;
+}
+interface ImageSettings {
+  config: ImageConfig;
+  revision: number;
+  folder: ImageFolder | null;
+}
+
+export const imageSettings = {
+  read: (folder?: string) => invoke<ImageSettings>("read_image_settings", { folder }),
+  save: (config: ImageConfig, revision: number) => invoke<ImageSettings>("save_image_settings", { config, revision }),
+  saveFolder: (folder: string, rule: ImageRule | null, upload: ImageUpload | null, revision: number) =>
+    invoke<void>("save_image_folder", { folder, rule, upload, revision }),
+  key: (address: string, action: "check" | "set" | "remove", folder?: string) =>
+    invoke<boolean>("image_key", { address, action, folder }),
+};
+
+export type Section = "appearance" | "editor" | "images" | "filing" | "shortcuts" | "windows" | "updates";
+
+export interface SettingsView {
+  preferences: GlobalBindings;
+  defaults: GlobalBindings;
+  trusted: boolean;
+  shortcutError: string | null;
+  windows: { webviews: number; main: boolean; settings: boolean; quick: boolean };
+}
+
+export type FilingState = { enabled: boolean; endpoint: string; protocol: "openAiChat" | "jevSystemOne" | "customEndpoint"; model: string; customInstructions: string };
+
+export type Status = { kind: "idle" | "manual" | "checking" | "current" | "downloading" | "ready" }
+  | { kind: "available"; version: string }
+  | { kind: "failed"; message: string };
+
+export const accessibilityTrusted = () =>
+  invoke<boolean>("accessibility_trusted");
+
+export const cancelFiling = (args: { id: number; version: number; ticket: number }) =>
+  invoke<void>("cancel_filing", args);
+
+export const checkUpdate = () =>
+  invoke<void>("check_update");
+
+export const chooseThemeCss = () =>
+  invoke<Stylesheet | null>("choose_theme_css");
+
+export const confirmFiling = (args: { id: number; version: number; ticket: number }) =>
+  invoke<string>("confirm_filing", args);
+
+export const deleteTheme = (args: { file: string }) =>
+  invoke<void>("delete_theme", args);
+
+export const filingKey = (args: { endpoint: string; protocol: FilingState["protocol"]; action: "check" | "set" | "remove" }) =>
+  invoke<boolean>("filing_key", args);
+
+export const finishAccessibilityRequest = () =>
+  invoke<void>("finish_accessibility_request");
+
+export const installTheme = (args: { stylesheet: Stylesheet; title?: string | null; replace?: string | null }) =>
+  invoke<string | null>("install_theme", args);
+
+export const installUpdate = () =>
+  invoke<void>("install_update");
+
+export const listThemeFiles = () =>
+  invoke<string[]>("list_theme_files");
+
+export const paletteTheme = (args: { dark: boolean }) =>
+  invoke<void>("palette_theme", args);
+
+export const readAppearance = () =>
+  invoke<Appearance>("read_appearance");
+
+export const readFiling = () =>
+  invoke<FilingState & { loadError: string | null }>("read_filing");
+
+export const readSettings = () =>
+  invoke<SettingsView>("read_settings");
+
+export const readUpdate = () =>
+  invoke<Status>("read_update");
+
+export const recordShortcut = (args: { active: boolean }) =>
+  invoke<void>("record_shortcut", args);
+
+export const renameTheme = (args: { file: string; title: string }) =>
+  invoke<void>("rename_theme", args);
+
+export const requestAccessibility = () =>
+  invoke<boolean>("request_accessibility");
+
+export const runningAppPath = () =>
+  invoke<string>("running_app_path");
+
+export const saveAppearance = (args: { preferences: AppearancePreferences }) =>
+  invoke<void>("save_appearance", args);
+
+export const saveFiling = (args: FilingState) =>
+  invoke<FilingState>("save_filing", args);
+
+export const saveSettings = (args: { preferences: GlobalBindings }) =>
+  invoke<void>("save_settings", args);
+
+export const setStylesheet = (args: { stylesheet?: Stylesheet | null } = {}) =>
+  invoke<void>("set_stylesheet", args);
+
+export const showSettings = (args: { section?: Section | null } = {}) =>
+  invoke<void>("show_settings", args);
+
+export const testFilingConnection = (args: { endpoint: string; protocol: FilingState["protocol"]; model: string }) =>
+  invoke<void>("test_filing_connection", args);

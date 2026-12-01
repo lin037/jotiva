@@ -199,7 +199,7 @@ async function checkDock() {
   restore();
 }
 
-async function checkGather() {
+async function checkReferences() {
   if (label !== "main") return;
   await record("main-ready", {});
   const notes = [];
@@ -212,24 +212,27 @@ async function checkGather() {
   await run("show_main", {id});
   const input = await wait(editor, "main editor");
   input.focus();
-  await record("gather-open-key", {});
+  await record("references-open-key", {});
   const pane = await wait(() => document.querySelector(".reference-panel:not([hidden])"), "reference panel opened by shortcut");
   const cards = await wait(() => {
     const rows = [...pane.querySelectorAll(".reference-card")];
     return notes.every(note => rows.some(row => Number(row.dataset.note) === note.id)) && rows;
   }, "both attached notes present");
-  cards.find(row => Number(row.dataset.note) === notes[0].id).querySelector(".card-tools button").click();
+  cards.find(row => Number(row.dataset.note) === notes[0].id).click();
+  pane.querySelector(".reference-actions button").click();
   await wait(async () => (await run("read_note", {id})).markdown.includes("Decision from Fixture A"), "reference inserted and saved");
-  await record("gather-close-key", {});
+  await record("references-focus-key", {});
+  await wait(() => document.activeElement === pane.querySelector('input[type="search"]'), "reference search refocused");
+  await record("references-close-key", {});
   await wait(() => pane.hidden, "reference panel closed by shortcut");
   for (const note of notes) {
     if (!(await run("read_card", {id:note.id})).attached) throw Error("Lost attachment " + note.title);
   }
-  await record("gather-verified", {attached:notes.length});
+  await record("references-verified", {attached:notes.length});
 }
 
 async function check() {
-  if (options.has("gather")) return checkGather();
+  if (options.has("references")) return checkReferences();
   if (options.has("dock")) return checkDock();
   if (options.has("restart")) return checkRestart();
   if (label === "main") {

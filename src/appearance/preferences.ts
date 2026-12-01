@@ -1,6 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { events } from "../desktop/ipc";
+import type { Appearance, AppearancePreferences, HeadingScale, Stylesheet, ThemePreset, WritingFont } from "../api/settings";
+import { onDesktopEvent } from "../api/events";
+import * as api from "../api";
+import { events } from "../api";
 import { setLanguage } from "../i18n";
 import { accentColors } from "./accent";
 
@@ -8,50 +9,8 @@ import ink from "../../docs/assets/ink-and-steel.css?inline";
 import material from "./material.css?inline";
 import blueprint from "../../docs/assets/blueprint.css?inline";
 
-const presets = { default: "", ink, material, blueprint };
-export type ThemePreset = keyof typeof presets;
-export type ThemeMode = "system" | "light" | "dark";
-export type WritingFont = "system" | "serif" | "mono";
-export type HeadingScale = [number, number, number, number, number, number];
+const presets: Record<ThemePreset, string> = { default: "", ink, material, blueprint };
 export const defaultHeadingScale: HeadingScale = [28 / 17, 22 / 17, 20 / 17, 18 / 17, 1, 1];
-
-export interface EditingPreferences {
-  font: WritingFont;
-  wrapCode: boolean;
-  foldHeadings: boolean;
-  toolbar: boolean;
-  previewTabs: boolean;
-  headingScale: HeadingScale | null;
-  ruledPaper: boolean;
-}
-
-export interface AppearancePreferences {
-  language: import("../i18n").Language;
-  baseSize: number | null;
-  mode: ThemeMode;
-  accent: string | null;
-  themePreset: ThemePreset;
-  themeFile: string | null;
-  editing: EditingPreferences;
-}
-
-export interface Stylesheet {
-  name: string;
-  css: string;
-}
-
-export interface WorkspaceLayout {
-  sidebar: number | null;
-  outline: number | null;
-  references?:number | null;
-}
-
-export interface Appearance extends AppearancePreferences {
-  systemSize: number;
-  stylesheet: Stylesheet | null;
-  themeCss: string | null;
-  workspace: WorkspaceLayout;
-}
 
 const media = matchMedia("(prefers-color-scheme: dark)");
 const subscribers = new Set<(value: Appearance, themeChanged: boolean) => void>();
@@ -115,11 +74,11 @@ function apply(value: Appearance) {
 
 export async function bindAppearance() {
   let updated = false;
-  await listen<Appearance>(events.appearanceChanged, ({ payload }) => {
+  await onDesktopEvent(events.appearanceChanged, ({ payload }) => {
     updated = true;
     apply(payload);
   });
-  const initial = await invoke<Appearance>("read_appearance");
+  const initial = await api.readAppearance();
   if (!updated) apply(initial);
   media.addEventListener("change", () => apply(appearance));
 }
@@ -134,9 +93,9 @@ export function onAppearanceChange(callback: (value: Appearance, themeChanged: b
 }
 
 export function saveAppearance(preferences: AppearancePreferences) {
-  return invoke("save_appearance", { preferences });
+  return api.saveAppearance({ preferences });
 }
 
 export function setStylesheet(stylesheet: Stylesheet | null) {
-  return invoke("set_stylesheet", { stylesheet });
+  return api.setStylesheet({ stylesheet });
 }

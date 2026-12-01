@@ -30,6 +30,7 @@ portable-pty = "0.9"
 quick-xml = "0.42"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
+rayon-core = "1.13"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "2.1"

@@ -11,14 +11,13 @@ fn build_macos() {
     ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
-    println!("cargo:rustc-link-lib=curl");
     cc::Build::new()
         .files(
             [
                 "host.m",
                 "identity.m",
                 "hotkeys.m",
-                "filing.m",
+                "credentials.m",
                 "native_ui.m",
             ]
             .map(|file| native.join(file)),

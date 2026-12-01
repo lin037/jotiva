@@ -73,8 +73,6 @@ pub struct DropTarget {
     pub(crate) choice: Option<u64>,
 }
 
-pub(crate) use crate::platform::{pointer, screen_at, visible_screen, window_origin};
-
 #[cfg(not(target_os = "macos"))]
 impl Default for Target {
     fn default() -> Self {

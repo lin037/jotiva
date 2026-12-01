@@ -1,11 +1,11 @@
+import * as api from "../../api";
 import { t, bindLabel, type Label, localized } from "../../i18n";
-import { invoke } from "@tauri-apps/api/core";
-import { popupMenu } from "../../ui/context-menu";
+import { popupMenu } from "../../desktop/context-menu";
 import { attachOnSwitch } from "./document-drag";
-import { sources, type NoteId, type SourceGroup } from "../../desktop/ipc";
+import { sources, type NoteId, type SourceGroup } from "../../api";
 import { iconButton } from "../../ui/chrome";
 import { button, chevron, element, report } from "../../ui/dom";
-import { noteList } from "../../ui/note-list";
+import { noteList } from "../../features/note-list/list";
 import { sidebarSplitter } from "./sidebar-splitter";
 
 export function treeRow(title: Label, expanded: boolean, toggle: () => void) {
@@ -51,14 +51,14 @@ export function sourceTree(open: (id: NoteId) => unknown, add: () => void) {
       const id = Number(row.dataset.note);
       void popupMenu(event, [
         { label: t("在主窗口编辑"), run: () => open(id) },
-        ...(live ? [{ label: t("显示这张便签"), run: () => invoke("locate", { id }) }] : []),
+        ...(live ? [{ label: t("显示这张便签"), run: () => api.locate({ id }) }] : []),
         { label: t("切换到目标软件以贴靠…"), run: () => attachOnSwitch(id) },
-        null, { label: t("取消贴靠（转为全局便签）"), run: () => invoke("detach_note", { id }) },
+        null, { label: t("取消贴靠（转为全局便签）"), run: () => api.detachNote({ id }) },
       ]);
     } else {
       void popupMenu(event, [
-        ...(live ? [{ label: t("显示关联的应用窗口"), run: () => invoke("locate_source", { key }) }] : []),
-        { label: live ? t("取消该应用的全部贴靠") : t("移除该应用记录"), run: () => invoke("close_source", { key }) },
+        ...(live ? [{ label: t("显示关联的应用窗口"), run: () => api.locateSource({ key }) }] : []),
+        { label: live ? t("取消该应用的全部贴靠") : t("移除该应用记录"), run: () => api.closeSource({ key }) },
       ]);
     }
   });
@@ -154,7 +154,7 @@ export function sourceTree(open: (id: NoteId) => unknown, add: () => void) {
           visible.add(item.key);
           let list = lists.get(item.key);
           if (!list) {
-            list = noteList((id, card) => card.attached ? invoke("locate", { id }) : open(id), { source: { kind: "source", key: item.key } });
+            list = noteList((id, card) => card.attached ? api.locate({ id }) : open(id), { source: { kind: "source", key: item.key } });
             if (current !== undefined) list.setActive(current);
             lists.set(item.key, list);
           }

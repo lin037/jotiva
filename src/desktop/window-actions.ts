@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import * as api from "../api";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { finishDocumentNames } from "../ui/file-name";
+import { finishDocumentNames } from "../features/document-bar/file-name";
 import { report, root } from "../ui/dom";
 
 export function saveBeforeClose(confirm: () => Promise<void>) {
@@ -14,7 +14,7 @@ export function saveBeforeClose(confirm: () => Promise<void>) {
       await finishDocumentNames();
       await confirm();
     } catch (error) {
-      await invoke("cancel_quit");
+      await api.cancelQuit();
       report(error);
     } finally {
       root.inert = false;

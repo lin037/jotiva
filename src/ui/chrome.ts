@@ -1,6 +1,5 @@
 import { t, bindLabel, type Label } from "../i18n";
-import { invoke } from "@tauri-apps/api/core";
-import { button, report } from "./dom";
+import { button } from "./dom";
 
 const glyphs = {
   trash: "M3 4.5h10M6 4.5v-2h4v2M4.5 5l.6 8h5.8l.6-8M7 7v4m2-4v4",
@@ -20,6 +19,7 @@ const glyphs = {
   folderAdd: "M2 5V3.5h4L7.5 5h5A1.5 1.5 0 0 1 14 6.5v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5ZM8 7v4M6 9h4",
   search: "M10.8 10.8l2.7 2.7M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z",
   open: "M8.5 2.5h5v5m0-5-6 6m-1-4h-4v9h9v-4",
+  inspector: "M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12ZM10 2.5v11",
   sidebar: "M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12ZM6 2.5v11",
   file: "M4 1.5h5l3 3v10H4zM9 1.5v3h3",
   folder: "M2 5V4h4l2 2h5.5l-1 6.5H2z",
@@ -99,26 +99,5 @@ export function bindWindowMenu(toggle: HTMLButtonElement, menu: HTMLElement, onE
   menu.addEventListener("focusout", event => {
     if (menu.matches(":popover-open") && event.relatedTarget instanceof Node && event.relatedTarget !== toggle
       && !menu.contains(event.relatedTarget)) menu.hidePopover();
-  });
-}
-
-export function dragOnMouseDown(region: HTMLElement) {
-  region.addEventListener("mousedown", event => {
-    if (event.button !== 0 || (event.target as Element).closest("button, input, select, [data-no-drag]")) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const start = {x:event.clientX, y:event.clientY};
-    const stop = () => {
-      window.removeEventListener("mousemove",move);
-      window.removeEventListener("mouseup",stop);
-    };
-    const move = (next:MouseEvent) => {
-      if (!next.buttons) return stop();
-      if (Math.hypot(next.clientX-start.x,next.clientY-start.y) < 3) return;
-      stop();
-      void invoke("drag_window").catch(report);
-    };
-    window.addEventListener("mousemove",move);
-    window.addEventListener("mouseup",stop,{once:true});
   });
 }

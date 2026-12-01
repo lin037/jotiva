@@ -49,7 +49,11 @@ def build_test_app(work, identifier, samples, probe=HERE / "probe.js", query=Non
         shutil.copyfile(observer, native / "src/qa_observer.rs")
         main = native / "src/main.rs"
         program = main.read_text().replace("mod desktop;", "mod qa_observer;\nmod desktop;")
-        main.write_text(program.replace("tauri::generate_handler![", "tauri::generate_handler![qa_observer::qa_frame,"))
+        main.write_text(program)
+        registry = native / "src/commands/mod.rs"
+        handlers = registry.read_text()
+        assert handlers.count("tauri::generate_handler![") == 1
+        registry.write_text(handlers.replace("tauri::generate_handler![", "tauri::generate_handler![crate::qa_observer::qa_frame,"))
     # These files differ between probes. copytree preserves their source mtimes,
     # so a shared Cargo target could otherwise reuse the previous probe's build script.
     (native / "build.rs").touch()

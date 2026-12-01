@@ -2,10 +2,7 @@ use crate::library::workspace::{ImportDestination, drop_documents, is_document};
 use std::path::PathBuf;
 use tauri::AppHandle;
 
-unsafe extern "C" {
-    fn jot_pasteboard_file_paths(dragging: bool) -> *mut std::ffi::c_char;
-    fn free(pointer: *mut std::ffi::c_void);
-}
+use super::ffi::{free, jot_pasteboard_file_paths};
 
 pub(super) fn pasteboard_paths(dragging: bool) -> Result<Vec<PathBuf>, String> {
     let raw = unsafe { jot_pasteboard_file_paths(dragging) };
@@ -18,7 +15,6 @@ pub(super) fn pasteboard_paths(dragging: bool) -> Result<Vec<PathBuf>, String> {
     paths.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub async fn open_dropped_markdown(
     app: AppHandle,
     names: Vec<String>,

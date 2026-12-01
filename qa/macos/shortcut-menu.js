@@ -14,6 +14,49 @@ async function wait(check, description) {
   throw Error(description);
 }
 
+async function clickMainControl(button) {
+  // Wait for WKWebView to commit layout before sending window coordinates to AppKit.
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const { x, y, width, height } = button.getBoundingClientRect();
+  const name = button.getAttribute("aria-label") ?? button.textContent;
+  const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+  if (!button.contains(hit)) throw Error(name + " is obscured by " + hit?.outerHTML.slice(0, 150));
+  let pressed, released;
+  document.addEventListener("pointerdown", event => { pressed = event.target; }, {once:true, capture:true});
+  document.addEventListener("pointerup", event => { released = event.target; }, {once:true, capture:true});
+  let clicked = false;
+  button.addEventListener("click", event => { clicked = event.isTrusted; }, { once: true });
+  const point = `${x + width / 2} ${y + height / 2}`;
+  await key("down " + point);
+  try { await wait(() => pressed, "WKWebView did not receive pointerdown for " + name); }
+  finally { await key("up " + point); }
+  await wait(() => clicked, "AppKit click did not reach " + name).catch(error => {
+    throw Error(error + " at " + [x,y,width,height] + "; down on " + pressed?.outerHTML.slice(0,140) + "; up on " + released?.outerHTML.slice(0,140));
+  });
+}
+
+async function openSettingsFromMain() {
+  await wait(() => document.querySelector(".workspace-leading button"), "workspace did not mount");
+  const toggle = document.querySelector(".workspace-leading button");
+  const library = document.querySelector("#workspace-library");
+  const hidden = library.hidden;
+  await clickMainControl(toggle);
+  await wait(() => library.hidden !== hidden, "sidebar did not toggle");
+  if (library.hidden) await clickMainControl(toggle);
+  const inspector = document.getElementById("workspace-inspector");
+  const showInspector = document.querySelector('button[aria-controls="workspace-inspector"]');
+  await clickMainControl(showInspector);
+  await wait(() => !inspector.hidden, "native inspector button did not open");
+  await clickMainControl(inspector.querySelector('button[aria-controls="reference-notes"]'));
+  await wait(() => document.activeElement === inspector.querySelector('input[type=search]'), "reference search did not receive focus");
+  await clickMainControl(showInspector);
+  await wait(() => inspector.hidden, "native inspector button did not close");
+  const archive = document.querySelector(".library-tabs button:nth-child(2)");
+  await clickMainControl(archive);
+  await wait(() => archive.getAttribute("aria-pressed") === "true", "archive tab did not select");
+  await clickMainControl(document.querySelector(".workspace-trailing button[aria-label='设置']"));
+}
+
 async function expectIndependentNote() {
   await wait(async () => {
     const floating = (await run("plugin:window|get_all_windows")).find(label => label.startsWith("quick-"));
@@ -73,6 +116,6 @@ async function verify() {
   await record("remapped");
 }
 try {
-  if (api.metadata.currentWindow.label === "main") await run("show_settings", {section:"shortcuts"});
+  if (api.metadata.currentWindow.label === "main") await openSettingsFromMain();
   if (api.metadata.currentWindow.label === "settings") await verify();
 } catch (error) { await record("error", String(error)); }

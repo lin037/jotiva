@@ -30,10 +30,18 @@ struct State {
     pending: Option<(Update, Vec<u8>)>,
 }
 
-#[derive(Default)]
 pub struct Updates {
     state: Mutex<State>,
-    operation: tokio::sync::Mutex<()>,
+    operation: tokio::sync::Semaphore,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self {
+            state: Mutex::default(),
+            operation: tokio::sync::Semaphore::new(1),
+        }
+    }
 }
 
 pub fn enabled(app: &AppHandle) -> bool {
@@ -52,7 +60,7 @@ pub fn enabled(app: &AppHandle) -> bool {
 
 fn publish(app: &AppHandle, status: Status) {
     app.state::<Updates>().state.lock().unwrap().status = status.clone();
-    let _ = app.emit("desktop:update-status", status);
+    let _ = app.emit(crate::events::UPDATE_STATUS, status);
 }
 
 #[tauri::command]
@@ -78,7 +86,7 @@ pub fn start(app: &AppHandle) {
 
 async fn check(app: &AppHandle) {
     let updates = app.state::<Updates>();
-    let Ok(_operation) = updates.operation.try_lock() else {
+    let Ok(_operation) = updates.operation.try_acquire() else {
         return;
     };
     if updates.state.lock().unwrap().pending.is_some() || desktop::quitting(app) {
@@ -129,7 +137,7 @@ pub async fn install_update(window: WebviewWindow) -> Result<(), String> {
         return Ok(());
     }
     let updates = app.state::<Updates>();
-    let Ok(_operation) = updates.operation.try_lock() else {
+    let Ok(_operation) = updates.operation.try_acquire() else {
         return Ok(());
     };
     if desktop::quitting(app) {

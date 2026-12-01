@@ -1,11 +1,13 @@
-import { invoke } from "@tauri-apps/api/core";
-import { folders, imageSettings, type ImageConfig, type ImageMode, type ImageRule, type ImageUpload } from "../../desktop/ipc";
+import * as api from "../../api";
+import { folders, imageSettings, type ImageConfig, type ImageMode, type ImageRule, type ImageUpload } from "../../api";
 import { bindLabel, localized, message, t, type Label } from "../../i18n";
 import { button, disclosureSummary, element, report } from "../../ui/dom";
-import { imageCheck, imageField, imageFolderLabel, imageFolderName, imageInput, imageModeDetail, imageModeName, imageModes,
-  imagePreview } from "../../ui/image-controls";
-import { manageFolderImages } from "../../ui/image-dialog";
-import { isDescendant } from "../../ui/file-name";
+import {
+imageCheck,imageField,imageFolderLabel,imageFolderName,imageInput,imageModeDetail,imageModeName,imageModes,
+imagePreview
+} from "../../features/image-rules/controls";
+import { manageFolderImages } from "../../features/image-rules/dialog";
+import { isDescendant } from "../../features/document-bar/file-name";
 
 export function mountImageSettings(page: HTMLElement) {
   const form = element("form", "image-settings-form");
@@ -192,7 +194,7 @@ export function mountImageSettings(page: HTMLElement) {
   return { isDirty:() => !!saved && dirty(), discard:() => { if (saved) setDraft(saved); }, load:async () => {
     const turn = ++loadNumber;
     const [value, roots, archives, inbox] = await Promise.all([
-      imageSettings.read(), invoke<string[]>("workspace_roots"), folders.list(), folders.inbox(),
+      imageSettings.read(), api.workspaceRoots(), folders.list(), folders.inbox(),
     ]);
     if (turn !== loadNumber || saving || (saved && value.revision < saved.revision)) return;
     inboxPath = inbox;

@@ -13,6 +13,26 @@ pub const SETTINGS_SECTION: &str = "desktop:settings-section";
 pub const SIDEBAR_TOGGLE: &str = "desktop:sidebar-toggle";
 pub const EDITOR_ACTION: &str = "desktop:editor-action";
 
+pub const UPDATE_STATUS: &str = "desktop:update-status";
+
+pub const ATTACHMENT_FINISHED: &str = "desktop:attachment-finished";
+
+pub const WORKSPACE_REQUESTS: &str = "desktop:workspace-requests";
+
+pub const FILES_CHANGED: &str = "desktop:files-changed";
+
+pub const SOURCE_ATTACHED: &str = "desktop:source-attached";
+
+pub const DOCK_SHORTCUT_CHANGED: &str = "desktop:dock-shortcut-changed";
+
+pub const SHORTCUTS_CHANGED: &str = "desktop:shortcuts-changed";
+
+pub const NOTES_REMOVED: &str = "desktop:notes-removed";
+
+pub const DROPPED_TABS: &str = "desktop:dropped-tabs";
+
+pub const WORKSPACE_ADDED: &str = "desktop:workspace-added";
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Cursor {
     pub anchor: usize,

@@ -1,11 +1,11 @@
+import { createTaskQueue, createLatestGuard } from "../../lib/async";
+import { onWindowEvent, onDesktopEvent } from "../../api/events";
+import * as api from "../../api";
 import { t, bindLabel, localized } from "../../i18n";
-import { titlebar as configureTitlebar } from "../../ui/titlebar";
+import { titlebar as configureTitlebar } from "../../desktop/titlebar";
 import { desktopPlatform } from "../../desktop/platform";
 import { environment } from "../../desktop/environment";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { events, notes, sources, type Card, type NoteId } from "../../desktop/ipc";
+import { events, notes, sources, type Card, type NoteId } from "../../api";
 import { bindWindowShortcuts, shortcutHint } from "../../desktop/shortcuts";
 import { watchUpdates } from "../../desktop/updates";
 import { saveBeforeClose } from "../../desktop/window-actions";
@@ -13,27 +13,32 @@ import { NoteEditor } from "../../editor/note-editor";
 import { bindWindowMenu, icon, iconButton } from "../../ui/chrome";
 import { button, element, report, root } from "../../ui/dom";
 import { documentStatus } from "../../ui/document-status";
-import { openCenter } from "../../ui/note-center";
+import { openCenter } from "../../features/note-center/center";
 import { referencePanel } from "./reference-panel";
-import { noteList } from "../../ui/note-list";
+import { noteList } from "../../features/note-list/list";
 import { currentAppearance, onAppearanceChange } from "../../appearance/preferences";
+import { tabNavigation } from "./navigation";
 import { documentTabs, type OpenMode } from "./document-tabs";
 import { documentDrag } from "./document-drag";
-import { documentPath } from "./document-file-menu";
-import { folderEditor, moveDocument } from "./folder-dialog";
+import { documentPath } from "../../features/document-bar/menu";
+import { folderEditor, moveDocument } from "../../features/folder-dialog/dialog";
 import { librarySidebar } from "./library-sidebar";
-import type { TerminalLocation } from "./terminal";
+import type { TerminalLocation } from "../../api/windows";
+
 import { fileDialog } from "../../ui/file-dialog";
 import { workspaceDividers } from "./pane-divider";
 import { windowPicker } from "./source-dialog";
-import "./workspace.css";
+import "../../styles/workspace.css";
 
 export async function mount() {
   root.className = "main-view jot-workspace";
   const titlebar = element("header", "workspace-titlebar jot-titlebar");
   const workspace = element("div", "workspace");
   const documentPane = element("main", "document-pane");
-  const tabs = documentTabs(open, closeTabs, saveOpenNote, openTerminal);
+  const tabs = documentTabs((id, mode): Promise<void> => open(id, mode),
+    (ids): Promise<void> => closeTabs(ids), saveOpenNote, openTerminal);
+  const { open, openTabs, closeActive, closeTabs, navigateTab, enqueue, idle } =
+    tabNavigation(tabs, () => editor?.id, present);
   onAppearanceChange(({ editing }) => { if (editing.previewTabs === false) tabs.pin(); });
   const editorRoot = element("div", "editor-root");
   editorRoot.id = "workspace-editor-panel";
@@ -57,7 +62,7 @@ export async function mount() {
   const empty = element("div", "document-empty");
   const startActions = element("div", "workspace-start-actions");
   startActions.append(button(localized("打开文档…"), async () => {
-    const id = await invoke<NoteId | null>("choose_markdown_file");
+    const id = await api.chooseMarkdownFile();
     if (id !== null) await open(id);
   }), button(localized("新建文档"), create));
   empty.append(startActions);
@@ -73,8 +78,6 @@ export async function mount() {
   documentPane.append(tabs.bar, editorRoot, empty, footer);
   let editor: NoteEditor | undefined;
   let card: Card | undefined;
-  let tail = Promise.resolve();
-  let pendingTab: { id?: NoteId; offset: number } | undefined;
   let dirty = false;
   let cardRead = 0;
   let resumeMove = false;
@@ -98,7 +101,7 @@ export async function mount() {
     resumeMove = false;
     editFolder(folder);
   }, addSource, (id, folder) => move(id, folder), saveOpenNote, openTerminal);
-  await getCurrentWindow().listen<string>("desktop:source-attached", ({ payload }) => {
+  await onWindowEvent(events.sourceAttached, ({ payload }) => {
     void Promise.all([library.showSource(payload), refreshCard()]).catch(report);
   });
   const move = moveDocument((result, folder) => {
@@ -120,17 +123,39 @@ export async function mount() {
     void editor?.remeasure().catch(report);
   }
 
-  async function toggleOutline() {
-    if (!editor) return;
-    const current = editor;
-    outline.hidden = !outline.hidden;
-    outlineButton.setAttribute("aria-expanded", String(!outline.hidden));
+  let inspectorTab: "outline" | "references" = "outline";
+  function returnFocus() { if (editor) editor.focus(); else inspectorButton.focus(); }
+
+  async function showInspector(tab: typeof inspectorTab, focus = true) {
+    inspectorTab = tab;
+    inspector.hidden = false;
+    outline.hidden = tab !== "outline";
+    references.pane.hidden = !outline.hidden;
+    inspectorButton.setAttribute("aria-expanded", "true");
+    outlineTab.setAttribute("aria-pressed", String(!outline.hidden));
+    referencesTab.setAttribute("aria-pressed", String(outline.hidden));
     if (outline.hidden) {
-      current.hideOutline();
+      editor?.hideOutline();
+      if (focus) references.focus();
+      await references.refresh();
     } else {
-      await current.showOutline(outline);
+      await editor?.showOutline(outline);
+      if (focus && !outline.hidden) (outline.querySelector<HTMLElement>(".jot-outline__row") ?? outlineTab).focus();
     }
-    if (editor === current) await current.remeasure();
+    await editor?.remeasure();
+  }
+
+  function closeInspector() {
+    editor?.hideOutline();
+    inspector.hidden = references.pane.hidden = outline.hidden = true;
+    inspectorButton.setAttribute("aria-expanded", "false");
+    returnFocus();
+    return editor?.remeasure();
+  }
+  function jumpTo(tab: typeof inspectorTab) {
+    if (tab === "outline" && !editor) return;
+    if (!inspector.hidden && inspectorTab === tab && inspector.contains(document.activeElement)) return closeInspector();
+    return showInspector(tab);
   }
 
   async function refreshCard() {
@@ -172,62 +197,6 @@ export async function mount() {
     await notes.pickAttachment(current.id);
   }
 
-  function enqueue(action: () => Promise<void>) {
-    pendingTab = undefined;
-    tail = tail.catch(() => {}).then(action);
-    return tail;
-  }
-
-  function open(id: NoteId, mode: OpenMode = "keep") {
-    if (mode === "select") return navigateTab(id, 0);
-    return enqueue(() => present(id, false, mode));
-  }
-
-  function openTabs(cards: Pick<Card, "id" | "title">[]) {
-    return enqueue(async () => {
-      for (const card of cards) {
-        tabs.pin(card.id);
-        tabs.add(card.id);
-        tabs.rename(card.id, card.title);
-      }
-      if (cards.length) await present(cards[0].id);
-    });
-  }
-
-  // Only consecutive selections may share a queue entry. Opens, closes and removals
-  // retain their position, and an editor already closing still finishes saving.
-  function navigateTab(id: NoteId | undefined, offset: number) {
-    if (pendingTab) {
-      if (id !== undefined) {
-        pendingTab.id = id;
-        pendingTab.offset = offset;
-      } else pendingTab.offset += offset;
-      return tail;
-    }
-    const request = { id, offset };
-    const done = enqueue(async () => {
-      if (pendingTab === request) pendingTab = undefined;
-      const target = tabs.destination(request.id, request.offset);
-      if (target !== undefined) await present(target, false, "select");
-    });
-    pendingTab = request;
-    return done;
-  }
-
-  function closeActive() {
-    if (editor) return closeTabs([editor.id]);
-  }
-
-  function closeTabs(ids: NoteId[]) {
-    return enqueue(async () => {
-      if (editor && ids.includes(editor.id)) {
-        const remaining = tabs.previous(id => !ids.includes(id));
-        await present(remaining, true);
-      }
-      for (const id of ids) tabs.remove(id);
-    });
-  }
-
   async function present(id?: NoteId, dismiss = false, mode: OpenMode = "select") {
     if (editor && editor.id === id) {
       if (mode === "keep") tabs.pin(id);
@@ -244,15 +213,15 @@ export async function mount() {
     editor = undefined;
     card = undefined;
     filePath.update();
-    windowButton.disabled = outlineButton.disabled = true;
+    windowButton.disabled = outlineTab.disabled = true;
+    references.updateActions();
     windowMenu.hidePopover();
     editorRoot.replaceChildren();
     bindLabel(status, "text", localized("正在打开…"));
     editorRoot.hidden = footer.hidden = id === undefined;
     empty.hidden = id !== undefined;
     if (id === undefined) {
-      outline.hidden = true;
-      outlineButton.setAttribute("aria-expanded", "false");
+      if (!outline.hidden) closeInspector();
       return;
     }
     const session = tabs.takeSession(id);
@@ -260,29 +229,29 @@ export async function mount() {
       editor = await NoteEditor.open(editorRoot, id, status, { counter, mode: session?.mode, history: session?.history, onEdit: () => tabs.pin(id) });
     } catch (error) {
       tabs.remove(id);
-      editorRoot.hidden = footer.hidden = outline.hidden = true;
-      outlineButton.setAttribute("aria-expanded", "false");
+      editorRoot.hidden = footer.hidden = true;
+      if (!outline.hidden) closeInspector();
       empty.hidden = false;
       throw error;
     }
     tabs.select(id, currentAppearance().editing.previewTabs === false ? "keep" : mode);
-    windowButton.disabled = outlineButton.disabled = false;
+    windowButton.disabled = outlineTab.disabled = false;
+    references.updateActions();
     if (!outline.hidden) void editor.showOutline(outline).catch(report);
+    // A user can enter the inspector while the editor worker is still opening.
+    const active = document.activeElement;
     editor.focus(session);
+    if (active instanceof HTMLElement && inspector.contains(active)) active.focus({preventScroll:true});
     await refreshCard();
   }
 
   const sidebar = shortcutHint(iconButton("sidebar", localized("显示或隐藏侧栏"), localized("侧栏"), toggleSidebar), "sidebar");
   sidebar.setAttribute("aria-pressed", "true");
   const add = shortcutHint(iconButton("compose", localized("新建文档"), localized("新建文档"), create), "newDocument");
-  const outlineButton = shortcutHint(iconButton("outline", localized("文档大纲"), localized("大纲"), toggleOutline), "outline");
-  outlineButton.disabled = true;
-  outlineButton.setAttribute("aria-controls", outline.id);
-  outlineButton.setAttribute("aria-expanded", "false");
   const finder = noteList(async (id, card) => {
     if (!card.attached) return open(id, "preview");
     await editor?.save();
-    await invoke("locate", { id });
+    await api.locate({ id });
   }, { onDismiss: () => editor?.focus() });
   finder.panel.classList.add("workspace-search", "jot-search");
   finder.panel.setAttribute("role", "search");
@@ -293,7 +262,7 @@ export async function mount() {
   finder.panel.dataset.noDrag = "";
   const center = (commands = false) => openCenter({ command:id => editor?.command(id), file:() => editor?.file(),
     terminal:async () => (await panel()).toggle() }, commands);
-  const showOverview = () => invoke("show_find", { tiled: true });
+  const showOverview = () => api.showFind({ tiled: true });
   let terminal: Promise<ReturnType<typeof import("./terminal").terminalPanel>> | undefined;
   let mountedTerminal: Awaited<NonNullable<typeof terminal>> | undefined;
   function currentLocation(): TerminalLocation {
@@ -316,7 +285,7 @@ export async function mount() {
   const terminalButton = iconButton("terminal", localized("显示或隐藏终端"), localized("终端"), async () => (await panel()).toggle());
   terminalButton.setAttribute("aria-expanded", "false");
   terminalButton.setAttribute("aria-controls", "workspace-terminal");
-  const showSettings = () => invoke("show_settings");
+  const showSettings = () => api.showSettings();
   const windowButton = element("button", "icon-button");
   windowButton.type = "button";
   bindLabel(windowButton, "aria-label", localized("文档窗口操作"));
@@ -333,7 +302,7 @@ export async function mount() {
     await current.save();
     if (current !== editor) return;
     if (!current.savedVersion) throw new Error(t("请先输入便签内容"));
-    await invoke("float_note", { id: current.id, standalone: true });
+    await api.floatNote({ id: current.id, standalone: true });
   }, "jot-window-menu-item", localized("全局便签"));
   sourceButton.hidden = !desktopPlatform.hostWindows;
   windowMenu.append(hostLabel, sourceButton, floatButton);
@@ -341,34 +310,53 @@ export async function mount() {
   const leading = element("div", "workspace-actions workspace-leading");
   const trailing = element("div", "workspace-actions workspace-trailing");
   leading.append(sidebar);
-  const update = button("", () => invoke("show_settings", { section: "updates" }));
+  const update = button("", () => api.showSettings({ section: "updates" }));
   update.hidden = true;
-  const references = referencePanel(() => editor);
-  const refButton = shortcutHint(iconButton("list",localized("素材便签"),localized("素材便签"),() => references.toggle()),"gatherNotes");
+  const references = referencePanel(() => editor, () => {
+    if (matchMedia("(max-width: 760px)").matches) void closeInspector()?.catch(report);
+    else returnFocus();
+  });
+  const inspector = element("aside", "workspace-inspector");
+  inspector.id = "workspace-inspector";
+  inspector.hidden = true;
+  const inspectorButton = iconButton("inspector", localized("显示或隐藏右侧栏"), localized("显示或隐藏右侧栏"),
+    () => inspector.hidden ? showInspector(editor ? inspectorTab : "references") : closeInspector());
+  inspectorButton.setAttribute("aria-controls", inspector.id);
+  inspectorButton.setAttribute("aria-expanded", "false");
+  const segments = element("div", "inspector-segments");
+  const outlineTab = shortcutHint(button(localized("大纲"), () => showInspector("outline")), "outline");
+  const referencesTab = shortcutHint(button(localized("素材便签"), () => showInspector("references")), "toggleReferences");
+  outlineTab.setAttribute("aria-controls", outline.id);
+  referencesTab.setAttribute("aria-controls", references.pane.id);
+  outlineTab.disabled = true;
+  segments.append(outlineTab, referencesTab);
+  inspector.append(segments, outline, references.pane);
   trailing.append(update, terminalButton, shortcutHint(iconButton("grid",localized("便签总览"),localized("便签总览"),showOverview),"overview"));
   void watchUpdates(status => {
     update.hidden = status.kind !== "available";
     if (status.kind === "available") bindLabel(update, "text", () => t("更新到 {version}", { version: status.version }));
   }).catch(report);
+  const documentTools = element("div", "document-tools");
+  documentTools.append(tabs.bar);
+  documentPane.prepend(documentTools);
   if (desktopPlatform.customCaption) {
-    const documentTools = element("div", "document-tools");
     add.replaceChildren(icon("add"));
-    documentTools.append(tabs.bar, add, outlineButton, refButton, windowButton);
-    documentPane.prepend(documentTools);
-    windowMenu.addEventListener("beforetoggle", () => {
-      const rect = windowButton.getBoundingClientRect();
-      windowMenu.style.top = (rect.bottom + 4) + "px";
-      windowMenu.style.right = Math.max(0, innerWidth - rect.right) + "px";
-    });
+    documentTools.append(add, inspectorButton);
   } else {
     leading.append(add);
-    trailing.append(outlineButton, refButton, windowButton, shortcutHint(iconButton("settings", localized("设置"), localized("设置"), showSettings), "settings"));
+    trailing.append(inspectorButton, shortcutHint(iconButton("settings", localized("设置"), localized("设置"), showSettings), "settings"));
   }
+  documentTools.append(windowButton);
+  windowMenu.addEventListener("beforetoggle", () => {
+    const rect = windowButton.getBoundingClientRect();
+    windowMenu.style.top = (rect.bottom + 4) + "px";
+    windowMenu.style.right = Math.max(0, innerWidth - rect.right) + "px";
+  });
   titlebar.append(leading, finder.panel, trailing, windowMenu);
   configureTitlebar(titlebar);
-  workspace.append(library.sidebar, documentPane, outline, references.pane);
+  workspace.append(library.sidebar, documentPane, inspector);
   root.append(titlebar, workspace);
-  workspaceDividers(workspace, library.sidebar, outline, references.pane, () => { void editor?.remeasure().catch(report); });
+  workspaceDividers(workspace, library.sidebar, inspector, () => { void editor?.remeasure().catch(report); });
 
   documentDrag(library.sidebar, saveOpenNote,
     apply => pickWindow(t("贴靠到应用"), t("贴靠"), apply), library.showSource);
@@ -388,21 +376,21 @@ export async function mount() {
     save: () => editor?.save(),
     search: () => center(), "command.palette":() => center(true),
     overview: showOverview,
-    gatherNotes: references.toggle,
+    toggleReferences: () => jumpTo("references"), outline: () => jumpTo("outline"),
+    fileNote: () => editor?.file(),
     sidebar: toggleSidebar,
     settings: showSettings,
-    quit: () => invoke("quit"),
+    quit: () => api.quit(),
   });
-  const currentWindow = getCurrentWindow();
-  const mainNoteListener = currentWindow.listen<NoteId>(events.mainNote, event => { void open(event.payload).catch(report); });
-  const sidebarListener = currentWindow.listen(events.sidebarToggle, toggleSidebar);
-  const workspaceListener = currentWindow.listen("desktop:workspace-added", () => { void library.showWorkspace().catch(report); });
-  const actionListener = currentWindow.listen<string>(events.editorAction, ({ payload }) => {
+  const mainNoteListener = onWindowEvent(events.mainNote, event => { void open(event.payload).catch(report); });
+  const sidebarListener = onWindowEvent(events.sidebarToggle, toggleSidebar);
+  const workspaceListener = onWindowEvent(events.workspaceAdded, () => { void library.showWorkspace().catch(report); });
+  const actionListener = onWindowEvent(events.editorAction, ({ payload }) => {
     const actions: Record<string, () => unknown> = {
       "close-tab": () => !document.querySelector("dialog[open]") && closeActive(),
       "next-tab": () => navigateTab(undefined, 1), "previous-tab": () => navigateTab(undefined, -1),
       new: newDocument, save: () => editor?.save(), file: () => editor?.file(), find: () => center(), "command.palette":() => center(true),
-      overview: showOverview, outline: toggleOutline, move: async () => {
+      overview: showOverview, outline: () => jumpTo("outline"), move: async () => {
         if (!editor || !card || card.file) return;
         const active = card;
         await editor.save();
@@ -412,7 +400,7 @@ export async function mount() {
       locate: async () => {
         if (!editor || !card?.attached) return;
         await editor.save();
-        await invoke("locate", { id: editor.id });
+        await api.locate({ id: editor.id });
       },
     };
     void Promise.resolve().then(() => {
@@ -426,7 +414,7 @@ export async function mount() {
     void references.refresh().catch(report);
     void Promise.all([library.refresh(sourcesChanged), refreshCard(), finder.refresh()]).catch(report);
   }
-  const notesListener = listen<NoteId | null>(events.notesChanged, ({ payload }) => {
+  const notesListener = onDesktopEvent(events.notesChanged, ({ payload }) => {
     if (!document.hasFocus()) void references.refresh().catch(report);
     if (document.hasFocus()) refresh(payload === null);
     else {
@@ -435,16 +423,16 @@ export async function mount() {
       if (editor && (payload === null || payload === editor.id)) void refreshCard().catch(report);
     }
   });
-  let titleRefresh = 0;
-  const filesListener = listen("desktop:files-changed", () => {
+  const nextTitleRefresh = createLatestGuard();
+  const filesListener = onDesktopEvent(events.filesChanged, () => {
     const ids = tabs.ids().filter(id => id !== editor?.id);
     if (!ids.length) return;
-    const turn = ++titleRefresh;
-    void invoke<Pick<Card, "id" | "title">[]>("read_tab_titles", { ids }).then(cards => {
-      if (turn === titleRefresh) for (const card of cards) tabs.rename(card.id, card.title);
+    const current = nextTitleRefresh();
+    void api.readTabTitles({ ids }).then(cards => {
+      if (current()) for (const card of cards) tabs.rename(card.id, card.title);
     }).catch(report);
   });
-  const removedListener = listen<NoteId[]>("desktop:notes-removed", ({ payload }) => {
+  const removedListener = onDesktopEvent(events.notesRemoved, ({ payload }) => {
     void enqueue(async () => {
       for (const id of payload) if (id !== editor?.id) tabs.remove(id);
       if (!editor || !payload.includes(editor.id)) return;
@@ -453,7 +441,7 @@ export async function mount() {
       await library.refresh();
     }).catch(report);
   });
-  const foldersListener = listen(events.foldersChanged, () => {
+  const foldersListener = onDesktopEvent(events.foldersChanged, () => {
     void library.loadFolders().then(refreshCard).catch(report);
   });
   window.addEventListener("focus", () => {
@@ -462,37 +450,37 @@ export async function mount() {
   });
   const closeListener = saveBeforeClose(async () => {
     if (terminal) await (await terminal).ready();
-    if (await invoke<number>("live_terminals") > 0 && await fileDialog(t("结束终端并关闭窗口？"), t("结束并关闭"), {
+    if (await api.liveTerminals() > 0 && await fileDialog(t("结束终端并关闭窗口？"), t("结束并关闭"), {
       detail: t("关闭主窗口会结束所有终端会话及其前台任务。")
-    }) === undefined) { await invoke("cancel_quit"); return; }
-    await tail.catch(() => {});
+    }) === undefined) { await api.cancelQuit(); return; }
+    await idle();
     await editor?.close();
     editor = undefined;
-    await invoke("close_editor_window");
+    await api.closeEditorWindow();
   });
   const receiveDrops = async () => {
-    const cards = await invoke<Pick<Card, "id" | "title">[]>("take_dropped_tabs");
+    const cards = await api.takeDroppedTabs();
     if (cards.length) await openTabs(cards);
   };
-  const dropsListener = currentWindow.listen("desktop:dropped-tabs", () => { void receiveDrops().catch(report); });
+  const dropsListener = onWindowEvent(events.droppedTabs, () => { void receiveDrops().catch(report); });
   // Keep the initial document and drag queue reads behind their subscriptions.
   await Promise.all([mainNoteListener, sidebarListener, workspaceListener, actionListener, notesListener,
     filesListener, removedListener, foldersListener, closeListener, dropsListener]);
-  const initial = await invoke<NoteId | null>("initial_note");
+  const initial = await api.initialNote();
   if (initial !== null) await open(initial);
   await receiveDrops();
   async function takeRequests() {
-    const requests = await invoke<{action:string; id?:number}[]>("take_workspace_requests");
+    const requests = await api.takeWorkspaceRequests();
     for (const {action,id} of requests ?? []) {
       if (id != null) await open(id);
       if (action === "file") await editor?.file();
-      else if (action === "references") await references.toggle();
+      else if (action === "references") await jumpTo("references");
       else if (action === "terminal") await (await panel()).toggle();
       else editor?.command(action);
     }
   }
-  let processing = Promise.resolve();
-  const drain = () => processing = processing.then(takeRequests).catch(report);
-  await currentWindow.listen("desktop:workspace-requests", drain);
+  const requests = createTaskQueue();
+  const drain = () => requests.run(takeRequests).catch(report);
+  await onWindowEvent(events.workspaceRequests, drain);
   await drain();
 }

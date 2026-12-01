@@ -1,7 +1,7 @@
 import { t, bindLabel, localized } from "../../i18n";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { secondaryTitlebar } from "../../ui/titlebar";
-import { notes, sources, type NoteId, type SourceChoice } from "../../desktop/ipc";
+import { secondaryTitlebar } from "../../desktop/titlebar";
+import { notes, sources, type NoteId, type SourceChoice } from "../../api";
 import { allowWindowAccess } from "../../desktop/window-access";
 import { button, element, report, root } from "../../ui/dom";
 import "../../styles/dialog.css";

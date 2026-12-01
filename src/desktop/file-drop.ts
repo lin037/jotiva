@@ -1,11 +1,13 @@
+import * as api from "../api";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { desktopPlatform, primaryPressed } from "./platform";
-import { invoke } from "@tauri-apps/api/core";
 import { report } from "../ui/dom";
-import { containingFolderRow } from "../views/workspace/file-tree";
+import { containingFolderRow } from "../features/file-tree/rows";
 import { environment } from "./environment";
 
-function destinationOf(row: Element | null | undefined) {
+import type { ImportDestination } from "../api/notes";
+
+function destinationOf(row: Element | null | undefined): ImportDestination | null {
   if (!(row instanceof HTMLElement)) return null;
   if (row.dataset.directory) return { kind: "workspace", path: row.dataset.directory };
   if (row.dataset.archiveFolder !== undefined) {
@@ -22,13 +24,13 @@ export function bindFileDrop() {
     const destination = destinationOf(document.activeElement);
     if (!destination) return;
     event.preventDefault();
-    void invoke("paste_documents", { destination }).catch(report);
+    void api.pasteDocuments({ destination }).catch(report);
   });
   document.addEventListener("paste", event => {
     const destination = destinationOf(document.activeElement);
     if (!destination || modal()) return;
     event.preventDefault();
-    void invoke("paste_documents", { destination }).catch(report);
+    void api.pasteDocuments({ destination }).catch(report);
   });
   if (!desktopPlatform.nativePasteboard) {
     const webview = getCurrentWebview();
@@ -38,7 +40,7 @@ export function bindFileDrop() {
       // Wry passes GTK widget coordinates on Linux and physical client pixels on Windows.
       const scale = environment.os === "linux" ? 1 : devicePixelRatio;
       const destination = destinationOf(containingFolderRow(document.elementFromPoint(x / scale, y / scale)));
-      void invoke("finish_document_drop", { paths: payload.paths, destination }).catch(report);
+      void api.finishDocumentDrop({ paths: payload.paths, destination }).catch(report);
     }).catch(report);
     return;
   }
@@ -52,6 +54,6 @@ export function bindFileDrop() {
     event.preventDefault();
     event.stopImmediatePropagation();
     const destination = destinationOf(containingFolderRow(event.target instanceof Element ? event.target : null));
-    void invoke("open_dropped_markdown", { names, destination }).catch(report);
+    void api.openDroppedMarkdown({ names, destination }).catch(report);
   }, true);
 }

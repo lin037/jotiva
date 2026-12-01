@@ -52,18 +52,21 @@ def exercise(work, server):
     disk.write_text("original-file")
     removable = root / "removable.md"
     removable.write_text("offline snapshot")
-    legacy = data / "notes/其他/旧版测试.md"
-    legacy.parent.mkdir(parents=True)
-    legacy_markdown = "# 旧版保留笔记\n\n替换应用后继续读取。"
-    legacy.write_text(legacy_markdown)
-    legacy_record = legacy.parent.parent / "42.json"
-    legacy_record.write_text(json.dumps({
-        "id": 42, "name": legacy.name, "source": "Jot", "markdown": legacy_markdown,
-        "version": 5, "updated": 1, "location": {"folder": None, "path": str(legacy)},
+    persisted = data / "notes/inbox/已保存测试.md"
+    persisted.parent.mkdir(parents=True)
+    persisted_markdown = "# 持久化测试笔记\n\n重启应用后继续读取。"
+    persisted.write_text(persisted_markdown)
+    persisted_record = persisted.parent.parent / "42.json"
+    persisted_record.write_text(json.dumps({
+        "id": 42, "name": persisted.name, "source": "Jot", "markdown": persisted_markdown,
+        "version": 5, "updated": 1, "location": {"folder": None, "path": str(persisted)},
     }))
-    legacy_snapshot = legacy_record.read_bytes()
+    persisted_snapshot = persisted_record.read_bytes()
     (data / "workspace.json").write_text(json.dumps([str(root)]))
     (data / "settings.json").write_text(json.dumps({"quick":"Control+Shift+KeyU", "search":None, "dock":None}))
+    filing_settings = data / "filing.json"
+    existing_filing = b'{"enabled":false,"endpoint":"","addressKind":"base","model":"jev-latest"}'
+    filing_settings.write_bytes(existing_filing)
     shared = work / "shared-images"
     shared.mkdir()
     (data / "images.json").write_text(json.dumps({
@@ -86,7 +89,7 @@ def exercise(work, server):
         disk.write_text("preserve-this-disk-version")
         (root / "changed.md").touch()
         original = Path(stage(data, app, "storage-archive")["path"])
-        assert original.parent.samefile(data / "notes/其他")
+        assert original.parent.samefile(data / "notes/inbox")
         assert f"http://127.0.0.1:{server.server_port}/fixture.png" in (archive / "review.md").read_text()
         assert len(server.uploads) == 1
         route, body = server.uploads[0]
@@ -110,8 +113,9 @@ def exercise(work, server):
     assert not removable.exists()
     assert Path(recovered["offline"]["path"]).parent.samefile(original.parent)
     assert recovered["offline"]["markdown"] == "offline snapshot"
-    assert legacy.read_text() == legacy_markdown and legacy_record.read_bytes() == legacy_snapshot
-    print("Passed settings centering, folder-specific image routing, native screenshot paste, file preview after restart, legacy storage and conflict recovery.")
+    assert persisted.read_text() == persisted_markdown and persisted_record.read_bytes() == persisted_snapshot
+    assert filing_settings.read_bytes() == existing_filing
+    print("Passed settings centering, folder-specific image routing, native screenshot paste, file preview after restart, persisted storage and conflict recovery.")
 
 
 if __name__ == "__main__":
