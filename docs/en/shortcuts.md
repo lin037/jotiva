@@ -6,7 +6,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 
 > [!TIP]
 > **Typical Mouse-Free Workflow**
-> 1. **Capture beside a window**: Press `Control+Shift+Space` beside your active window to jot a note → press `Cmd+Enter` / `Ctrl+Enter` to hand keyboard focus straight back to the host app.
+> 1. **Capture beside a window**: Press `Control+Shift+Space` beside your active window to jot a note → press `Cmd+Shift+R` / `Ctrl+Shift+R` in an attached note to return to its host.
 > 2. **Jump back to context**: Press `Cmd+K` / `Ctrl+K` in Jotiva to search notes, press `Enter` to return to the host window, or choose **Edit in main window** to expand the draft.
 > 3. **Navigate & edit**: Press `F6` (or `Cmd+1` / `2` / `3`) to jump between the editor, file tree, archive, and outline → `Cmd+/` / `Ctrl+/` to toggle Live Preview and full source → `Tab` / `Enter` and table shortcuts to edit tables → `` Ctrl+Shift+` `` to open a terminal in the active document's folder.
 
@@ -17,12 +17,17 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 | Action | macOS | Windows / Linux |
 | --- | --- | --- |
 | Open Quick Note (global) | `Control+Shift+Space` | `Ctrl+Shift+Space` |
-| New independent quick note (global, always on top) | `Option+Shift+Space` | `Alt+Shift+Space` |
+| New note attached to the current app | `Option+Shift+Space` | `Alt+Shift+Space` |
 | Find notes and documents (and jump to host window) | `⌘K` | `Ctrl+K` |
-| Return focus to host window | `⌘Enter` | `Ctrl+Enter` |
+| Return focus to host window | `⇧⌘R` | `Ctrl+Shift+R` |
 | Return to main window | `` ⌘` `` | `` Ctrl+` `` |
 | Tile notes | `⇧⌘O` | `Ctrl+Shift+F8` |
-| Gather or restore note windows | `⇧⌘Y` | `Ctrl+Shift+Y` |
+| Focus reference search / close while inside | `⇧⌘Y` | `Ctrl+Shift+Y` |
+| Select reference / insert and return to document | `↑ ↓` / `Enter` | `↑ ↓` / `Enter` |
+| Insert and keep selecting references | `⌘Enter` | `Ctrl+Enter` |
+| Open note status menu | `⇧⌘A` | `Ctrl+Shift+A` |
+| Request AI filing | `⇧⌘I` | `Ctrl+Alt+Shift+I` |
+| Collapse or expand docked notes | `Control+Shift+D` | `Ctrl+Shift+D` |
 | Toggle always on top | `⌥⌘P` | `Ctrl+Alt+P` |
 | Tile beside main window | `⌘\` | `Ctrl+\` |
 | Open current document in new window | `⌥⌘O` | `Ctrl+Alt+O` |

@@ -6,7 +6,7 @@
 
 > [!TIP]
 > **双手不离键盘的典型工作流**
-> 1. **随窗速记**：在工作窗口旁按 `Control+Shift+Space` 唤出便签记一笔 → 按 `⌘Enter` / `Ctrl+Enter` 立即把焦点交还原窗口。
+> 1. **随窗速记**：在工作窗口旁按 `Control+Shift+Space` 唤出便签记一笔 → 按 `⇧⌘R` / `Ctrl+Shift+R` 将贴靠便签的焦点交还原窗口。
 > 2. **找回现场**：事后在 Jotiva 按 `⌘K` / `Ctrl+K` 搜索便签，回车直接跳回原窗口，或选「在主窗口编辑」继续深写。
 > 3. **面板与长文流转**：按 `F6`（或 `⌘1` / `⌘2` / `⌘3`）在正文、工作区、归档与大纲间跳转 → 按 `⌘/` / `Ctrl+/` 切换即时渲染与完整源码 → 在表格里用 `Tab` / `Enter` 导航并增删行列 → 按 `` ⌃⇧` `` / `` Ctrl+Shift+` `` 调出当前目录终端。
 
@@ -17,12 +17,17 @@
 | 操作 | macOS | Windows / Linux |
 | --- | --- | --- |
 | 新建便签（全局热键） | `Control+Shift+Space` | `Ctrl+Shift+Space` |
-| 独立速记（全局置顶） | `Option+Shift+Space` | `Alt+Shift+Space` |
+| 为当前应用新建贴靠便签 | `Option+Shift+Space` | `Alt+Shift+Space` |
 | 查找便签和文档（并跳回关联窗口） | `⌘K` | `Ctrl+K` |
-| 返回宿主窗口 / 将焦点交还原窗口 | `⌘Enter` | `Ctrl+Enter` |
+| 返回宿主窗口 / 将焦点交还原窗口 | `⇧⌘R` | `Ctrl+Shift+R` |
 | 返回主窗口 | `` ⌘` `` | `` Ctrl+` `` |
 | 平铺便签 | `⇧⌘O` | `Ctrl+Shift+F8` |
-| 汇集或还原便签窗口 | `⇧⌘Y` | `Ctrl+Shift+Y` |
+| 打开素材搜索 / 在素材栏内收起 | `⇧⌘Y` | `Ctrl+Shift+Y` |
+| 选择素材 / 插入并返回正文 | `↑ ↓` / `Enter` | `↑ ↓` / `Enter` |
+| 插入素材并继续选择 | `⌘Enter` | `Ctrl+Enter` |
+| 打开便签状态菜单 | `⇧⌘A` | `Ctrl+Shift+A` |
+| AI 智能归档 | `⇧⌘I` | `Ctrl+Alt+Shift+I` |
+| 靠边收起或展开 | `Control+Shift+D` | `Ctrl+Shift+D` |
 | 切换跨窗置顶 | `⌥⌘P` | `Ctrl+Alt+P` |
 | 与主窗口并排 | `⌘\` | `Ctrl+\` |
 | 在新窗口打开当前文档 | `⌥⌘O` | `Ctrl+Alt+O` |

@@ -36,10 +36,10 @@ pnpm tauri dev
 | `src/main.ts` | Mounts the workspace, quick-note, document, or settings view based on window label. |
 | `src/views/` | Entry views for `workspace` (tree, tabs, terminal), `quick`, `document`, and `settings`. |
 | `src/editor/` | Editing session, worker bridge, save queue, revision merge, images, and outline (`note-editor.ts` is shared across all three editor windows). |
-| `src/desktop/` | Frontend IPC wrappers, shortcut definitions, and focus/window helpers. |
+| `src/api/`, `src/desktop/` | Frontend IPC wrappers, shortcut definitions, and focus/window helpers. |
 | `src/appearance/`, `src/ui/`, `src/styles/` | Theme resolution, shared controls/lists, and CSS design tokens. |
-| `src-tauri/src/main.rs`, `events.rs` | Tauri command registration, shared app state, and frontend/backend events. |
-| `src-tauri/src/desktop.rs`, `desktop/note_windows.rs`, `windows.rs` | Window state transitions, host binding, quick-note panels, and standalone document windows. |
+| `src-tauri/src/startup.rs`, `commands/mod.rs`, `events.rs` | Tauri command registration, shared app state, and frontend/backend events. |
+| `src-tauri/src/desktop/mod.rs`, `desktop/note_windows.rs`, `windows.rs` | Window state transitions, host binding, quick-note panels, and standalone document windows. |
 | `src-tauri/src/library/`, `storage.rs` | Notes library, workspace/archive indexing, file actions, and atomic writes. |
 | `src-tauri/src/images/`, `terminal.rs`, `updates.rs` | Image storage/compression/upload, PTY terminal sessions, and app updates. |
 | `src-tauri/src/host.rs`, `platform/{macos,windows,linux}/`, `menus.rs` | Platform traits, OS adapters, and native application menus. |

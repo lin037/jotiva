@@ -112,7 +112,7 @@ Jotiva separates **color themes** from **personal typography settings** so switc
 ## Contributing & License
 
 Want to build from source, explore the internals, or contribute?
-- [Developer Guide](docs/en/developer-guide.md) · [Architecture](docs/en/architecture.md) · [Verification & Releasing](docs/en/verification.md) · [Contributing](docs/en/contributing.md)
+- [Developer Guide](docs/en/developer-guide.md) · [Architecture](docs/en/architecture.md) · [Source architecture map](ARCHITECTURE.md) · [Verification & Releasing](docs/en/verification.md) · [Contributing](docs/en/contributing.md)
 - If Jotiva helps your workflow, consider giving it a **Star** or sharing ideas in [GitHub Discussions](https://github.com/lin037/jotiva/discussions).
 
 Jotiva is open-source software licensed under the [MIT License](LICENSE).

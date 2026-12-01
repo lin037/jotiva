@@ -36,10 +36,10 @@ pnpm tauri dev
 | `src/main.ts` | 按 Tauri 窗口标签挂载主窗、设置、速记或独立文档视图。 |
 | `src/views/` | `workspace`（主窗、文件树、标签、内置终端）、`quick`（速记）、`document`（独立文档窗）与 `settings`（设置）。 |
 | `src/editor/` | 编辑器生命周期、Worker 通信、保存队列、修订合并、图片处理与大纲（三个编辑入口共用 `note-editor.ts`）。 |
-| `src/desktop/` | 前端 IPC 封装、快捷键清单与窗口焦点控制。 |
+| `src/api/`, `src/desktop/` | 前端 IPC 封装、快捷键清单与窗口焦点控制。 |
 | `src/appearance/`、`src/ui/`、`src/styles/` | 主题与配色计算、通用组件与列表、CSS tokens 与全局样式。 |
-| `src-tauri/src/main.rs`、`events.rs` | 注册 Tauri 命令、应用状态与前后端事件定义。 |
-| `src-tauri/src/desktop.rs`、`desktop/note_windows.rs`、`windows.rs` | 窗口状态流转、宿主绑定、速记面板与独立文档窗口调度。 |
+| `src-tauri/src/startup.rs`, `commands/mod.rs`、`events.rs` | 注册 Tauri 命令、应用状态与前后端事件定义。 |
+| `src-tauri/src/desktop/mod.rs`、`desktop/note_windows.rs`、`windows.rs` | 窗口状态流转、宿主绑定、速记面板与独立文档窗口调度。 |
 | `src-tauri/src/library/`、`storage.rs` | 便签库、工作区与归档索引、文件移动及原子写入替换。 |
 | `src-tauri/src/images/`、`terminal.rs`、`updates.rs` | 图片保存/压缩/上传、PTY 终端会话与软件更新。 |
 | `src-tauri/src/host.rs`、`platform/{macos,windows,linux}/`、`menus.rs` | 跨平台系统契约、宿主窗口适配与应用菜单。 |

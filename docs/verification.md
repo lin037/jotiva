@@ -42,7 +42,7 @@ pnpm test:web
 | `pnpm test:shortcuts` | 窗口键位分派、焦点导航、快捷键搜索/录入/保存与恢复默认。 |
 | `pnpm test:capacity` | 大目录扫描、文件树分页、多标签与长文滚动性能。 |
 | `pnpm test:filing` | 使用本地回环服务校验 Jev 分类、超时、错误、密钥管理与确认移动（无需真实密钥）。 |
-| `pnpm test:filing:live` | 可选的真实接口校验：在 `.env` 配置 `JEV_API_KEY`（自定义端点须设置 `JOT_JEV_ENDPOINT` 与 `JOT_JEV_API_KEY` 两个环境变量）。 |
+| `pnpm test:filing:live` | 可选的真实接口校验：在 `.env` 配置 `JEV_API_KEY` 或 `JEV_API_TOKEN`（自定义端点须设置 `JOT_JEV_ENDPOINT` 与 `JOT_JEV_API_KEY` 两个环境变量）。 |
 | `python3 qa/web/document-windows.py --history-compat` | 升级诊断：模拟缺少历史快照接口时已保存正文的切标签兼容性。 |
 
 ---

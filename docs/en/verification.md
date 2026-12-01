@@ -42,7 +42,7 @@ pnpm test:web
 | `pnpm test:shortcuts` | Window dispatch, focus navigation, shortcut search/recording/save, and reset to defaults. |
 | `pnpm test:capacity` | Large-folder scans, tree pagination, multiple tabs, and long-document scrolling. |
 | `pnpm test:filing` | Loopback HTTP test for Jev filing, timeouts, errors, API key management, and confirmation moves (no live API key required). |
-| `pnpm test:filing:live` | Optional live check: set `JEV_API_KEY` in `.env`, or export `JOT_JEV_ENDPOINT` and `JOT_JEV_API_KEY` for a custom endpoint. |
+| `pnpm test:filing:live` | Optional live check: set `JEV_API_KEY` or `JEV_API_TOKEN` in `.env`, or export `JOT_JEV_ENDPOINT` and `JOT_JEV_API_KEY` for a custom endpoint. |
 | `python3 qa/web/document-windows.py --history-compat` | Upgrade diagnostic checking tab switches when history snapshots are unavailable. |
 
 ---

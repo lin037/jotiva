@@ -94,7 +94,7 @@ Right-click the file tree background to add a folder. Use the context menu or F2
 ### Smart folder suggestions with Jev (optional)
 Jev filing is **off by default**. Even when enabled, data is sent only when you explicitly click **File with Jev**:
 
-1. In **Settings → Filing**, choose **Base URL** or **Endpoint URL**, and enter your service URL and model name (remote endpoints require HTTPS; local development endpoints can use `127.0.0.1` or `[::1]`).
+1. In **Settings → Filing**, choose **Jev SystemOne**, **OpenAI Chat** or a full endpoint URL, and enter your service URL and model name (remote endpoints require HTTPS; local development endpoints can use `127.0.0.1` or `[::1]`).
 2. Click **Set up API key…** to save the token in your system credential store (macOS Keychain, Windows Credential Manager, or Linux system keyring). Enable **Allow Jev filing** and save.
 3. Right-click an imported archive folder in the sidebar, open **Archive folder settings…**, give it a clear display name and **Description** (for example, "Backend incident reports and SQL query debugging notes"), and check **Include in Jev filing**.
 4. Open a saved note in Inbox (with at least 20 letters or digits) and click **File with Jev**. Jotiva trims leading/trailing whitespace and sends up to the first 6,000 characters along with eligible folder names and descriptions. When a folder matches, Jotiva moves the file **only after you confirm**.
@@ -103,9 +103,9 @@ Jev filing is **off by default**. Even when enabled, data is sent only when you 
 <summary>Default Inbox folder paths on disk</summary>
 
 Use the status bar or context menu to reveal an Inbox note in your file manager, or browse directly:
-- **macOS**: `~/Library/Application Support/io.github.lin037.jot.desktop/notes/其他/`
-- **Windows**: `%APPDATA%\io.github.lin037.jot.desktop\notes\其他\`
-- **Linux**: `~/.local/share/io.github.lin037.jot.desktop/notes/其他/` (or replace `~/.local/share` with `$XDG_DATA_HOME`)
+- **macOS**: `~/Library/Application Support/io.github.lin037.jot.desktop/notes/inbox/`
+- **Windows**: `%APPDATA%\io.github.lin037.jot.desktop\notes\inbox\`
+- **Linux**: `~/.local/share/io.github.lin037.jot.desktop/notes/inbox/` (or replace `~/.local/share` with `$XDG_DATA_HOME`)
 
 </details>
 

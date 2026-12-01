@@ -136,9 +136,6 @@
 
 AppKit 菜单键重绑、冲突回滚、重启恢复及全局窗口回放均通过。便签首次唤起 565 ms，之后 12 次中位数 50 ms、P95 为 53.9 ms。文档首标题可见和可编辑分别计时；上面的首键专项仍记录了编辑器解除只读前的输入缺口。
 
+### 素材便签栏
 
-### 便签汇集布局
-
-在同一构建配置下运行 `cargo test --locked --manifest-path src-tauri/Cargo.toml gather_layout_workload -- --ignored --nocapture`。每档重复 100 次，输出 2、16、64 张便签计算一次布局的平均时间。原生窗口创建、编辑器首帧和内存占用需要单独测量。
-
-用 `python3 -m qa.macos.sibling_windows --gather` 验证实际交互。该用例检查汇集后正文段落在视口中可读、主文档可继续输入、空间充足时窗口互不遮挡，以及收回后的宿主和折叠状态。
+运行 `python3 -m qa.macos.sibling_windows --references`，验证两张便签关联到宿主时，可以用快捷键打开和关闭素材栏，并将内容插入当前文档。
