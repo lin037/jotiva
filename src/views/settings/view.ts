@@ -42,7 +42,9 @@ export async function mount() {
     nav.set(id, tab);
     const page = element("section", "settings-page");
     page.hidden = true;
-    page.append(element("h1", undefined, title));
+    const heading = element("header", "settings-page-heading");
+    heading.append(element("h1", undefined, title));
+    page.append(heading);
     content.append(page);
     panels.set(id, page);
   }
@@ -51,7 +53,6 @@ export async function mount() {
 
   const feedback = element("p", "settings-autosave muted");
   feedback.setAttribute("role", "status");
-  content.prepend(feedback);
   const autoSaved = () => toast(feedback, localized("已自动保存"));
   const themes = mountAppearance(panels, autoSaved);
   const bindings = await mountShortcuts(panels.get("shortcuts")!, current, navigation, autoSaved);
@@ -75,6 +76,7 @@ export async function mount() {
     activeSection = id;
     feedback.textContent = "";
     if (!panels.has(id)) return;
+    panels.get(id)!.querySelector(".settings-page-heading")!.append(feedback);
     bindings.stopRecording();
     for (const [key, pane] of panels) {
       const tab = nav.get(key)!;

@@ -144,6 +144,14 @@ def verify_shortcut_settings(browser, url):
     settings.get_by_role("button", name="恢复默认", exact=True).click()
     expect(side).to_have_attribute("aria-keyshortcuts", "Shift+Meta+L")
     expect(quick).to_have_text("⌃⇧空格")
+    settings.get_by_role("button", name="便签与窗口", exact=True).click()
+    settings.locator("#dock-edge").select_option("left")
+    tip = settings.locator(".settings-autosave")
+    expect(tip).to_have_text("已自动保存")
+    rect = tip.bounding_box()
+    group = settings.locator(".settings-page:visible .settings-group").last.bounding_box()
+    assert abs(rect["x"] + rect["width"] - group["x"] - group["width"]) < 2
+    assert settings.evaluate("innerWidth") - rect["x"] - rect["width"] >= 12
     context.close()
     print("Recording, conflicts, filtering, saving, clearing, reopening and reset passed in WebKit.")
 

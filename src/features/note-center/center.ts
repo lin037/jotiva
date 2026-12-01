@@ -1,6 +1,7 @@
 import * as api from "../../api";
 import { commands } from "../../desktop/shortcuts";
 import { desktopPlatform, primaryPressed } from "../../desktop/platform";
+import { titlebar } from "../../desktop/titlebar";
 import { localized, message, t } from "../../i18n";
 import { button, element, report } from "../../ui/dom";
 import { iconButton } from "../../ui/chrome";
@@ -110,11 +111,10 @@ export function openCenter(actions: CenterActions, commandMode = false) {
 export function overview() {
   const panel = element("section", "overview-panel");
   const groups = element("div", "results");
-  panel.append(
-    element("h1", undefined, localized("便签总览")),
-    groups,
-    element("footer", "center-footer", localized("按住 ⌘ + 数字 1–9 快速打开前 9 张便签")),
-  );
+  const header = element("header", "quick-titlebar jot-titlebar overview-titlebar");
+  header.append(element("h1", undefined, localized("便签总览")));
+  titlebar(header, true);
+  panel.append(header, groups);
   let ordered: number[] = [];
   let revision = 0;
   async function refresh() {

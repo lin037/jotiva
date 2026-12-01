@@ -35,7 +35,8 @@
   .settings-tab:hover:not([aria-current]) { background: var(--jot-color-hover); color: var(--jot-color-text); }
   .settings-content { min-width: 0; overflow: auto; }
   .settings-page { padding: var(--jot-space-6); }
-  .settings-page h1 { font-size: var(--jot-type-title); font-weight: var(--jot-weight-semibold); margin: 0 0 var(--jot-space-5); }
+  .settings-page-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--jot-space-3); margin-bottom: var(--jot-space-5); }
+  .settings-page h1 { font-size: var(--jot-type-title); font-weight: var(--jot-weight-semibold); margin: 0; }
   .settings-page h2 { font-size: var(--jot-type-body); font-weight: var(--jot-weight-semibold); margin: 0 0 var(--jot-space-2); }
   .settings-group {
     min-width: 0;
@@ -157,7 +158,7 @@
 }
 
 @layer jot-ui {
-  .settings-autosave { position:sticky; top:0; z-index:1; height:0; overflow:visible; pointer-events:none; text-align:end; margin:0; font-size:var(--jot-type-small); }
+  .settings-autosave { margin:0; text-align:end; font-size:var(--jot-type-small); }
   .settings-page summary { cursor:pointer; }
   .permission-enabled { color:var(--jot-color-success, #29784c); }
 }

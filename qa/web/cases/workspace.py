@@ -564,6 +564,18 @@ def verify_reference_panel(browser, url):
     select.select_option("global")
     expect(cards).to_have_count(1)
     expect(cards).to_contain_text("全局材料")
+    # A single result keeps its actions next to it, even at the narrow pane width.
+    for width in (810, 1100):
+        page.set_viewport_size({"width": width, "height": 680})
+        field, source = search.bounding_box(), select.bounding_box()
+        assert (field["y"], field["height"]) == (source["y"], source["height"])
+        card, actions = cards.first.bounding_box(), pane.locator(".reference-actions").bounding_box()
+        assert 0 <= actions["y"] - card["y"] - card["height"] <= 10
+        tops = pane.locator(".reference-actions button").evaluate_all("buttons => buttons.map(b => b.offsetTop)")
+        assert len(set(tops)) == 1
+    search.fill("没有结果的标题")
+    expect(pane.locator(".reference-actions")).to_be_hidden()
+    search.fill("")
     select.select_option("app:Safari")
     expect(cards).to_have_count(1)
     search.fill("Safari")

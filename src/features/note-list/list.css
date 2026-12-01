@@ -22,7 +22,11 @@
   .command-mode .center-filters,.command-mode .note-browser { display:none; }
   .command-results { overflow:auto; flex:1; }
   .command-results [aria-selected=true] { background:var(--jot-color-active); }
-  .overview-panel { display:flex; flex-direction:column; height:100%; padding:14px; }
+  .overview-panel { display:flex; flex-direction:column; flex:1; min-height:0; }
+  .overview-panel .overview-titlebar { position:relative; justify-content:center; min-height:max(38px, var(--jot-quick-titlebar-height)); padding-inline:40px; }
+  .overview-titlebar h1 { margin:0; font-size:var(--jot-type-body); font-weight:var(--jot-weight-semibold); }
+  .overview-titlebar .caption-controls { position:absolute; inset:0 0 0 auto; }
+  .overview-panel > .results { padding:var(--jot-space-4); }
   .overview-card { position:relative; }
   .card-tools { opacity:0; }
   :is(.reference-card,.overview-card):is(:hover,:focus-within) .card-tools { opacity:1; }

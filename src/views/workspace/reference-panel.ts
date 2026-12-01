@@ -4,6 +4,7 @@ import { primaryPressed } from "../../desktop/platform";
 import type { NoteEditor } from "../../editor/note-editor";
 import { bindLabel, localized } from "../../i18n";
 import { button, element, report } from "../../ui/dom";
+import { iconButton } from "../../ui/chrome";
 
 export function referencePanel(editor: () => NoteEditor | undefined, returnFocus: () => void) {
   const pane = element("section", "reference-panel");
@@ -38,19 +39,18 @@ export function referencePanel(editor: () => NoteEditor | undefined, returnFocus
     if (keepFocus) search.focus();
   }
 
-  const paste = button(localized("插入正文"), () => insert());
-  const float = button(localized("浮窗打开"), () => selected !== undefined && api.floatNote({id:selected, standalone:false}));
-  const remove = button(localized("解除贴靠并收起"), async () => {
+  const paste = button(localized("插入正文"), () => insert(), "reference-insert", localized("↑↓ 选择 · ↵ 插入 · Esc 返回"));
+  const float = iconButton("open", localized("浮窗打开"), localized("浮窗打开"), () => selected !== undefined && api.floatNote({id:selected, standalone:false}));
+  const remove = iconButton("collapse", localized("收起浮窗"), localized("收起浮窗"), async () => {
     if (selected === undefined) return;
     await api.removeReference({id:selected});
     await refresh();
     list.focus();
   });
-  const hint = element("small", "muted", localized("↑↓ 选择 · ↵ 插入 · Esc 返回"));
   actions.append(paste, float, remove);
   const filters = element("div", "reference-filters");
   filters.append(search, filter);
-  pane.append(filters, list, empty, actions, hint);
+  pane.append(filters, list, empty, actions);
 
   function select(id?: NoteId) {
     selected = id;
@@ -60,7 +60,10 @@ export function referencePanel(editor: () => NoteEditor | undefined, returnFocus
     paste.disabled = id === undefined || !editor()?.canInsertReference;
     float.disabled = remove.disabled = id === undefined;
     const attached = visible.find(item => item.note.id === id)?.note.attached;
-    bindLabel(remove, "text", localized(attached ? "解除贴靠并收起" : "收起浮窗"));
+    const label = localized(attached ? "解除贴靠并收起" : "收起浮窗");
+    bindLabel(remove, "aria-label", label);
+    bindLabel(remove, "data-tip", label);
+    actions.hidden = id === undefined;
   }
 
   function draw() {
