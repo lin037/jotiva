@@ -27,6 +27,7 @@
   .overview-titlebar h1 { margin:0; font-size:var(--jot-type-body); font-weight:var(--jot-weight-semibold); }
   .overview-titlebar .caption-controls { position:absolute; inset:0 0 0 auto; }
   .overview-panel > .results { padding:var(--jot-space-4); }
+  .overview-panel > .results > .overview-empty { margin: auto; text-align: center; font-size: var(--jot-type-small); }
   .overview-card { position:relative; }
   .card-tools { opacity:0; }
   :is(.reference-card,.overview-card):is(:hover,:focus-within) .card-tools { opacity:1; }

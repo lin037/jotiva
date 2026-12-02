@@ -438,12 +438,30 @@ def verify_workspace(browser, url):
       input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', code:'Enter', bubbles:true}));
     }""")
     page.wait_for_function("window.located === 8")
-    page.evaluate("window.testEvent('desktop:quick-view',{epoch:7,kind:'search',tiled:true,host:11})")
+    page.evaluate("""async () => {
+      window.activeOverviewFixture = await window.__TAURI_INTERNALS__.invoke('active_notes');
+      window.activeNotes = [];
+      window.testEvent('desktop:quick-view',{epoch:7,kind:'search',tiled:true,host:11});
+    }""")
     overview = page.locator(".overview-panel")
     expect(overview.get_by_role("heading",name="便签总览")).to_be_visible()
+    expect(overview.get_by_role("status")).to_have_text("暂无活跃便签")
+    expect(overview.locator(".overview-card")).to_have_count(0)
+    page.evaluate("window.activeNotes = window.activeOverviewFixture.slice(0, 1); testEvent('desktop:notes-changed', null)")
+    expect(overview.get_by_role("heading", name="桌面全局便签")).to_be_visible()
+    expect(overview.get_by_role("heading", name="已贴靠到应用")).to_have_count(0)
+    expect(overview.locator(".overview-card")).to_have_count(1)
+    expect(overview.get_by_role("status")).to_have_count(0)
+    page.evaluate("window.activeNotes = window.activeOverviewFixture; testEvent('desktop:notes-changed', null)")
     expect(overview.get_by_role("heading",name="已贴靠到应用")).to_be_visible()
+    expect(overview.locator(".overview-card")).to_have_count(2)
+    assert overview.evaluate("""el => el.dispatchEvent(new KeyboardEvent('keydown',
+        {key:'ArrowRight', code:'ArrowRight', altKey:true, bubbles:true, cancelable:true}))""")
     overview.press("Meta+1")
     page.wait_for_function("window.located === 1")
+    page.evaluate("window.activeNotes = []; testEvent('desktop:notes-changed', null)")
+    expect(overview.get_by_role("status")).to_have_text("暂无活跃便签")
+    expect(overview.locator(".overview-card")).to_have_count(0)
 
     page.set_viewport_size({"width": 320, "height": 76})
     page.evaluate("""testEvent('desktop:quick-view', {epoch:8, kind:'summary', docked:false, rail:null,

@@ -10,7 +10,7 @@ import time
 from .harness import HERE, TARGET, build_test_app
 
 
-def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, references, host_relaunch):
+def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, references, host_relaunch, overview):
     subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wno-deprecated-declarations", str(HERE / "fixture.m"),
                     "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "Carbon",
                     "-o", str(work / "fixture")], check=True)
@@ -39,6 +39,10 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, referen
         raise TimeoutError((kind, [p.name for p in (data / "notes" / "inbox").glob("probe-*.md")]))
 
     try:
+        if overview:
+            stage("overview-empty")
+            print("The overview excluded saved inbox notes and tracked the open global note until it closed.", flush=True)
+            return
         stage("main-ready")
         fixture = subprocess.Popen([work / "fixture", str(app.pid), "space" if repeat_shortcut else "u"], stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, text=True)
@@ -163,6 +167,7 @@ if __name__ == "__main__":
     cli.add_argument("--restart", action="store_true", help="Verify both attached windows return after restarting Jotiva")
     cli.add_argument("--host-relaunch", action="store_true", help="Relaunch a documentless host and drag the overview title bar")
     cli.add_argument("--dock", action="store_true", help="Check folded picker, individual dock rows and group restoration")
+    cli.add_argument("--overview", action="store_true", help="Check that the overview excludes saved inbox notes and updates when a global note closes")
     cli.add_argument("--references", action="store_true", help="Toggle the reference panel with two attached notes and insert into the focused editor")
     options = cli.parse_args()
     keep_main = options.main_open
@@ -181,6 +186,9 @@ if __name__ == "__main__":
             query += "&references=1"
         if options.dock:
             query += "&dock=1"
+        if options.overview:
+            query += "&overview=1"
         data = work / "data"
         binary = build_test_app(work, identifier, 1, probe=HERE / "sibling-windows.js", query=query, data=data)
-        check(work, data, binary, keep_main, options.repeat_shortcut, options.restart, options.dock, options.references, options.host_relaunch)
+        check(work, data, binary, keep_main, options.repeat_shortcut, options.restart, options.dock,
+              options.references, options.host_relaunch, options.overview)

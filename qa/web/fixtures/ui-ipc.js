@@ -44,7 +44,7 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
     if (cmd==='plugin:window|close') { window.pickerClosed=true; return; }
     if (cmd==='attach_note') { window.attachedFromQuick = args; return "host"; }
     if (cmd==='recent_attachment') return null;
-    if (cmd==='active_notes' || cmd==='overview_notes') return window.activeNotes ?? [
+    if (cmd==='active_notes') return window.activeNotes ?? [
       {note:{...card,id:1},current:false,pinned:false},
       {note:{...card,id:7,attached:true,source:'会议'},current:true,pinned:false}
     ];

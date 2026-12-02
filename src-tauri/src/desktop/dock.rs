@@ -66,25 +66,6 @@ pub fn take_workspace_requests(window: WebviewWindow) -> Vec<WorkspaceRequest> {
 }
 
 #[tauri::command]
-pub fn overview_notes(app: AppHandle) -> Vec<ActiveNote> {
-    let mut items = active_notes(app.clone());
-    let mut seen: HashSet<_> = items.iter().map(|item| item.note.id).collect();
-    app.library(|data| {
-        items.extend(
-            data.notes
-                .inbox_cards()
-                .filter(|note| seen.insert(note.id))
-                .map(|note| ActiveNote {
-                    note: note.clone(),
-                    current: false,
-                    pinned: false,
-                }),
-        )
-    });
-    items
-}
-
-#[tauri::command]
 pub async fn overview_pin(app: AppHandle, id: NoteId, pinned: bool) -> Result<(), String> {
     windows::on_main_thread(move || {
         let owner = app.library(|data| data.notes.host(id));

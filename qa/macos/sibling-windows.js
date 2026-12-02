@@ -262,7 +262,30 @@ async function checkReferences() {
   await record("references-verified", {attached:notes.length});
 }
 
+async function checkOverview() {
+  if (label === "main") {
+    await run("create_from_text", {text:"saved in the inbox"});
+    await run("show_find", {tiled:true});
+  } else if (label === "quick") {
+    const empty = () => document.querySelector(".overview-empty")?.textContent === "暂无活跃便签" &&
+      !document.querySelector(".overview-card");
+    await wait(empty, "saved inbox notes do not appear in the overview", 6000);
+    await run("new_global_note");
+    await wait(() => document.querySelector(".note-search-heading")?.textContent === "桌面全局便签" &&
+      document.querySelectorAll(".overview-card").length === 1, "overview lists only the new global note");
+    await record("overview-active", {});
+    await wait(empty, "overview clears when the global note closes");
+    await record("overview-empty", {});
+  } else if (label.startsWith("quick-")) {
+    await wait(async () => (await run("list_notes", {query:"#probe:overview-active", offset:0})).items.length,
+      "overview received the global note");
+    const {epoch} = await run("quick_view");
+    await run("close_quick", {epoch});
+  }
+}
+
 async function check() {
+  if (options.has("overview")) return checkOverview();
   if (options.has("host-relaunch")) {
     if (label === "main") {
       await record("main-ready", {});

@@ -44,7 +44,6 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         quick::source_choices,
         desktop::dock::recent_attachment,
         desktop::dock::active_notes,
-        desktop::dock::overview_notes,
         quick::remove_reference,
         desktop::dock::overview_pin,
         desktop::dock::workspace_request,

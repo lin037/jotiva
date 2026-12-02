@@ -64,14 +64,6 @@ impl Notes {
         self.records.get(&id).map(|entry| entry.card.clone())
     }
 
-    pub fn inbox_cards(&self) -> impl Iterator<Item = &Card> {
-        self.recent.iter().rev().filter_map(|(_, id)| {
-            let entry = &self.records[id];
-            (entry.note.version != 0 && entry.matches(Some(&Scope::Folder { id: None })))
-                .then_some(&entry.card)
-        })
-    }
-
     pub fn list(&self, query: &str, offset: usize, scope: Option<&Scope>) -> Page {
         const LIMIT: usize = 40;
         let query = query.trim().to_lowercase();

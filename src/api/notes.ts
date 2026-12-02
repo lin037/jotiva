@@ -203,9 +203,6 @@ export const openEditorNote = (args: { id: number }) =>
 export const openNoteLink = (args: { id: number; destination: string }) =>
   invoke<void>("open_note_link", args);
 
-export const overviewNotes = () =>
-  invoke<ActiveNote[]>("overview_notes");
-
 export const overviewPin = (args: { id: number; pinned: boolean }) =>
   invoke<void>("overview_pin", args);
 

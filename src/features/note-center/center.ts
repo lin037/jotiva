@@ -119,16 +119,22 @@ export function overview() {
   let revision = 0;
   async function refresh() {
     const ticket = ++revision;
-    const items = await api.overviewNotes();
+    const items = await api.activeNotes();
     if (ticket !== revision) return;
     ordered = [];
     groups.replaceChildren();
+    if (!items.length) {
+      const empty = element("p", "overview-empty muted", localized("暂无活跃便签"));
+      empty.setAttribute("role", "status");
+      groups.append(empty);
+      return;
+    }
     for (const attached of [false, true]) {
       const cards = items.filter(({ note }) => note.attached === attached);
       if (!cards.length) continue;
       const grid = element("div", "note-grid");
       groups.append(
-        element("h2", "note-search-heading", localized(attached ? "已贴靠到应用" : "全局便签")),
+        element("h2", "note-search-heading", localized(attached ? "已贴靠到应用" : "桌面全局便签")),
         grid,
       );
       for (const { note, pinned } of cards) {
@@ -170,12 +176,14 @@ export function overview() {
   }
   panel.tabIndex = -1;
   panel.onkeydown = (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
     const digit = /^Digit([1-9])$/.exec(event.code);
     if (primaryPressed(event) && digit && !event.altKey && !event.shiftKey) {
       event.preventDefault();
       const id = ordered[Number(digit[1]) - 1];
       if (id !== undefined) void api.locate({ id }).catch(report);
-    } else if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+    } else if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+      ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)) {
       const rows = [...groups.querySelectorAll<HTMLButtonElement>(".note-row")];
       if (!rows.length) return;
       event.preventDefault();
