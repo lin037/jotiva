@@ -73,6 +73,19 @@ int main(void) {
 
         assert(jot_filing_key(service, "Images", other, NULL) == 0);
         assert(jot_filing_credential(service, "AI", other, 2, NULL) == 0);
+        assert(jot_filing_key(service, "AI-Jev", original, "jev-fixture") == 1);
+        assert(jot_filing_credential(service, "AI-Chat", original, 0, NULL) == 0);
+        assert(jot_filing_key(service, "AI-Chat", original, "chat-fixture") == 1);
+        assert(jot_filing_credential(service, "AI-Jev", original, 2, NULL) == 0);
+        assert(jot_filing_credential(service, "AI-Chat", original, 0, NULL) == 1);
+        assert(jot_filing_credential(service, "AI-Chat", original, 2, NULL) == 0);
+        assert(jot_filing_key(service, "AI-Jev", "filing", "jev-fixture") == 1);
+        assert(jot_filing_key(service, "AI-Jev", original, NULL) == 0);
+        assert(jot_filing_key(service, "AI-Chat", "filing", NULL) == 0);
+        assert(jot_filing_key(service, "AI-Chat", "filing", "chat-fixture") == 1);
+        assert(jot_filing_credential(service, "AI-Jev", "filing", 2, NULL) == 0);
+        assert(jot_filing_credential(service, "AI-Chat", "filing", 0, NULL) == 1);
+        assert(jot_filing_credential(service, "AI-Chat", "filing", 2, NULL) == 0);
         assert(!items.count);
     }
 }

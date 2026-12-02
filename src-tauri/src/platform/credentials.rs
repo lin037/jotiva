@@ -2,16 +2,30 @@ use super::{CredentialStore, Native};
 use serde::Deserialize;
 use std::fmt;
 
+pub(crate) const FILING_KEY_ACCOUNT: &str = "filing";
+
 #[derive(Clone, Copy)]
 pub(crate) enum CredentialKind {
     Ai,
+    AiChat,
+    AiJev,
     ImageUpload,
 }
 impl CredentialKind {
     pub(crate) fn scope(self) -> &'static str {
         match self {
             Self::Ai => "AI",
+            Self::AiChat => "AI-Chat",
+            Self::AiJev => "AI-Jev",
             Self::ImageUpload => "Images",
+        }
+    }
+
+    pub(crate) fn prompt_target(self, account: &str) -> &str {
+        match (self, account) {
+            (Self::AiChat, FILING_KEY_ACCOUNT) => "OpenAI Chat",
+            (Self::AiJev, FILING_KEY_ACCOUNT) => "Jev SystemOne",
+            _ => account,
         }
     }
 }

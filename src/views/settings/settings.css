@@ -83,6 +83,20 @@
   .settings-field input[type="number"] { width: 4rem; }
   .settings-field input[type="checkbox"] { accent-color: var(--jot-color-accent); }
   .settings-detail { font-size: var(--jot-type-small); margin: var(--jot-space-2) 0; overflow-wrap: anywhere; }
+  .settings-filing-disclosure { margin-block: 0 var(--jot-space-2); }
+  .settings-filing-warning {
+    padding: var(--jot-space-2) var(--jot-space-3);
+    border-inline-start: 2px solid var(--jot-color-error);
+    border-radius: var(--jot-radius-small);
+    background: color-mix(in srgb, var(--jot-color-error) 8%, var(--jot-color-chrome));
+  }
+  .settings-filing-error { color: var(--jot-color-error); }
+  .settings-filing :is(#filing-endpoint, #filing-model) { inline-size: 18rem; }
+  .settings-filing-key { display: grid; justify-items: end; gap: var(--jot-space-1); }
+  .settings-filing-key p { margin: 0; text-align: end; }
+  .settings-filing-preferences { display: grid; justify-content: stretch; }
+  .settings-filing-preferences textarea { width: 100%; min-width: 0; resize: vertical; }
+  .settings-filing-actions { justify-content: flex-start; }
   .shortcut-actions { position: sticky; top: 0; z-index: 1; gap: var(--jot-space-2) var(--jot-space-3); }
   .shortcut-actions > select { width: auto; min-width: 0; max-width: 100%; }
   .shortcut-search { position: relative; flex: 1 1 12rem; min-width: 0; }

@@ -106,7 +106,9 @@ export interface SettingsView {
   windows: { webviews: number; main: boolean; settings: boolean; quick: boolean };
 }
 
-export type FilingState = { enabled: boolean; endpoint: string; protocol: "openAiChat" | "jevSystemOne" | "customEndpoint"; model: string; customInstructions: string };
+export type FilingProtocol = "openAiChat" | "jevSystemOne";
+export type FilingConnection = { endpoint: string; model: string; customInstructions: string };
+export type FilingState = { enabled: boolean; protocol: FilingProtocol; profiles: Record<FilingProtocol, FilingConnection> };
 
 export type Status = { kind: "idle" | "manual" | "checking" | "current" | "downloading" | "ready" }
   | { kind: "available"; version: string }
@@ -130,7 +132,7 @@ export const confirmFiling = (args: { id: number; version: number; ticket: numbe
 export const deleteTheme = (args: { file: string }) =>
   invoke<void>("delete_theme", args);
 
-export const filingKey = (args: { endpoint: string; protocol: FilingState["protocol"]; action: "check" | "set" | "remove" }) =>
+export const filingKey = (args: { protocol: FilingProtocol; action: "check" | "set" | "remove" }) =>
   invoke<boolean>("filing_key", args);
 
 export const finishAccessibilityRequest = () =>
@@ -152,7 +154,7 @@ export const readAppearance = () =>
   invoke<Appearance>("read_appearance");
 
 export const readFiling = () =>
-  invoke<FilingState & { loadError: string | null }>("read_filing");
+  invoke<FilingState & { configurationUnreadable: boolean }>("read_filing");
 
 export const readSettings = () =>
   invoke<SettingsView>("read_settings");
@@ -175,8 +177,8 @@ export const runningAppPath = () =>
 export const saveAppearance = (args: { preferences: AppearancePreferences }) =>
   invoke<void>("save_appearance", args);
 
-export const saveFiling = (args: FilingState) =>
-  invoke<FilingState>("save_filing", args);
+export const saveFiling = (config: FilingState) =>
+  invoke<FilingState>("save_filing", { config });
 
 export const saveSettings = (args: { preferences: GlobalBindings }) =>
   invoke<void>("save_settings", args);

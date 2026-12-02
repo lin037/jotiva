@@ -1,10 +1,10 @@
 use crate::ai::{
-    provider::AiProtocol,
+    provider::{self, AiProtocol, PreviousCredential},
     tasks::filing::{Suggestion, query_model, request},
 };
 use crate::library::LibraryAccess;
 use crate::net::endpoint;
-use crate::platform::{CredentialKind, KeyAction};
+use crate::platform::{CredentialError, FILING_KEY_ACCOUNT, KeyAction};
 use std::{collections::HashMap, fs, io, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -31,8 +31,115 @@ fn default_model() -> String {
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     enabled: bool,
-    endpoint: String,
     protocol: AiProtocol,
+    profiles: Profiles,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Profiles {
+    jev_system_one: Connection,
+    open_ai_chat: Connection,
+}
+
+impl Default for Profiles {
+    fn default() -> Self {
+        Self {
+            jev_system_one: Connection {
+                model: default_model(),
+                ..Connection::default()
+            },
+            open_ai_chat: Connection::default(),
+        }
+    }
+}
+
+impl Profiles {
+    fn get(&self, protocol: AiProtocol) -> &Connection {
+        match protocol {
+            AiProtocol::JevSystemOne => &self.jev_system_one,
+            AiProtocol::OpenAiChat => &self.open_ai_chat,
+        }
+    }
+
+    fn get_mut(&mut self, protocol: AiProtocol) -> &mut Connection {
+        match protocol {
+            AiProtocol::JevSystemOne => &mut self.jev_system_one,
+            AiProtocol::OpenAiChat => &mut self.open_ai_chat,
+        }
+    }
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Connection {
+    endpoint: String,
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    custom_instructions: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    legacy: Option<LegacyConnection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous_key: Option<PreviousCredential>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyConnection {
+    exact_endpoint: bool,
+}
+
+impl Connection {
+    fn previous_key(&self, protocol: AiProtocol) -> Option<PreviousCredential> {
+        self.previous_key.clone().or_else(|| {
+            let (address, untyped) = self.target(protocol, &self.endpoint).ok()?;
+            Some(PreviousCredential { address, untyped })
+        })
+    }
+
+    fn matching_legacy(&self, address: &str) -> Option<LegacyConnection> {
+        self.legacy.filter(|_| {
+            matches!((endpoint(&self.endpoint), endpoint(address)), (Ok(old), Ok(new)) if old == new)
+        })
+    }
+
+    fn target(&self, protocol: AiProtocol, address: &str) -> Result<(String, bool), String> {
+        let legacy = self.matching_legacy(address);
+        let url = if legacy.is_some_and(|old| old.exact_endpoint) {
+            endpoint(address)?.into()
+        } else {
+            protocol.service_url(address)?
+        };
+        Ok((url, legacy.is_some()))
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LegacyAddressKind {
+    Base,
+    #[default]
+    Endpoint,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum LegacyProtocol {
+    OpenAiChat,
+    JevSystemOne,
+    JevSystemOneEndpoint,
+    CustomEndpoint,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyConfig {
+    enabled: bool,
+    endpoint: String,
+    protocol: Option<LegacyProtocol>,
+    #[serde(default)]
+    address_kind: LegacyAddressKind,
     #[serde(default)]
     model: String,
     #[serde(default)]
@@ -43,23 +150,92 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             enabled: false,
-            endpoint: String::new(),
             protocol: AiProtocol::JevSystemOne,
-            model: default_model(),
-            custom_instructions: String::new(),
+            profiles: Profiles::default(),
         }
     }
 }
 
 impl Config {
-    fn service_url(&self) -> Result<String, String> {
-        self.protocol.service_url(&self.endpoint)
+    fn load(bytes: &[u8]) -> io::Result<Self> {
+        let value: serde_json::Value = serde_json::from_slice(bytes)?;
+        let config = if value.get("profiles").is_some() {
+            serde_json::from_value(value)?
+        } else {
+            let legacy: LegacyConfig = serde_json::from_value(value)?;
+            let (protocol, exact_endpoint) = match legacy.protocol {
+                Some(LegacyProtocol::OpenAiChat) => (AiProtocol::OpenAiChat, false),
+                Some(LegacyProtocol::CustomEndpoint) => (AiProtocol::OpenAiChat, true),
+                Some(LegacyProtocol::JevSystemOne) => (AiProtocol::JevSystemOne, false),
+                Some(LegacyProtocol::JevSystemOneEndpoint) => (AiProtocol::JevSystemOne, true),
+                None => (
+                    AiProtocol::JevSystemOne,
+                    matches!(legacy.address_kind, LegacyAddressKind::Endpoint),
+                ),
+            };
+            let mut config = Self {
+                enabled: legacy.enabled,
+                protocol,
+                ..Self::default()
+            };
+            *config.profiles.get_mut(protocol) = Connection {
+                legacy: (!legacy.endpoint.trim().is_empty())
+                    .then_some(LegacyConnection { exact_endpoint }),
+                endpoint: legacy.endpoint,
+                model: legacy.model,
+                custom_instructions: legacy.custom_instructions,
+                previous_key: None,
+            };
+            config
+        };
+        Ok(config)
+    }
+
+    fn active(&self) -> &Connection {
+        self.profiles.get(self.protocol)
+    }
+
+    fn target(&self) -> Result<(String, bool), String> {
+        self.active().target(self.protocol, &self.active().endpoint)
+    }
+
+    fn retain_legacy_connections(&mut self, saved: &Self) {
+        for protocol in [AiProtocol::OpenAiChat, AiProtocol::JevSystemOne] {
+            let profile = self.profiles.get_mut(protocol);
+            let previous = saved.profiles.get(protocol);
+            profile.legacy = previous.matching_legacy(&profile.endpoint);
+            // Keep the old credential account even when the connection URL changes.
+            profile.previous_key = previous.previous_key(protocol);
+        }
+    }
+
+    fn validate(&mut self) -> Result<(), String> {
+        for protocol in [AiProtocol::OpenAiChat, AiProtocol::JevSystemOne] {
+            let required = self.enabled && protocol == self.protocol;
+            let profile = self.profiles.get_mut(protocol);
+            if required || !profile.endpoint.trim().is_empty() {
+                profile.endpoint = endpoint(&profile.endpoint)?.into();
+            } else {
+                profile.endpoint.clear();
+            }
+            profile.model =
+                if !required && !protocol.is_systemone() && profile.model.trim().is_empty() {
+                    String::new()
+                } else {
+                    model_name(&profile.model, protocol)?
+                };
+            profile.custom_instructions = filing_preferences(&profile.custom_instructions)?;
+        }
+        Ok(())
     }
 }
 
 fn filing_preferences(text: &str) -> Result<String, String> {
-    if text.chars().count() > 500 || text.chars().any(|c| c.is_control() && c != '\n') {
-        return Err("归档偏好最多 500 字，仅支持普通文本和换行".into());
+    if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err("归档偏好仅支持纯文本".into());
     }
     Ok(text.trim().into())
 }
@@ -67,7 +243,7 @@ fn filing_preferences(text: &str) -> Result<String, String> {
 fn model_name(value: &str, protocol: AiProtocol) -> Result<String, String> {
     let name = value.trim();
     if name.is_empty() {
-        return if protocol == AiProtocol::JevSystemOne {
+        return if protocol.is_systemone() {
             Ok(default_model())
         } else {
             Err("请填写 Chat 服务的模型名称".into())
@@ -84,11 +260,11 @@ fn model_name(value: &str, protocol: AiProtocol) -> Result<String, String> {
 pub struct FilingSettings {
     #[serde(flatten)]
     config: Config,
-    load_error: Option<String>,
+    configuration_unreadable: bool,
 }
 
 pub struct Filing {
-    load_error: Option<String>,
+    configuration_unreadable: bool,
     file: PathBuf,
     config: Config,
     sequence: u64,
@@ -104,23 +280,19 @@ struct Attempt {
 impl Filing {
     pub fn load(file: PathBuf) -> Self {
         let read = fs::read(&file).and_then(|bytes| {
-            let mut config: Config = serde_json::from_slice(&bytes)?;
-            if config.enabled || !config.endpoint.is_empty() {
-                config.service_url().map_err(io::Error::other)?;
-            }
-            config.model = model_name(&config.model, config.protocol).map_err(io::Error::other)?;
-            filing_preferences(&config.custom_instructions).map_err(io::Error::other)?;
+            let mut config = Config::load(&bytes)?;
+            config.validate().map_err(io::Error::other)?;
             Ok(config)
         });
-        let (config, load_error) = match read {
-            Ok(config) => (config, None),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => (Config::default(), None),
-            Err(error) => (Config::default(), Some(error.to_string())),
+        let (config, configuration_unreadable) = match read {
+            Ok(config) => (config, false),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (Config::default(), false),
+            Err(_) => (Config::default(), true),
         };
         Self {
             file,
             config,
-            load_error,
+            configuration_unreadable,
             sequence: 0,
             attempts: HashMap::new(),
         }
@@ -129,7 +301,7 @@ impl Filing {
     fn save(&mut self, config: Config) -> io::Result<()> {
         write_json(&self.file, &config)?;
         self.config = config;
-        self.load_error = None;
+        self.configuration_unreadable = false;
         self.attempts.clear();
         Ok(())
     }
@@ -221,35 +393,20 @@ pub fn read_filing(window: WebviewWindow) -> Result<FilingSettings, String> {
     }
     Ok(window.library(|data| FilingSettings {
         config: data.filing.config.clone(),
-        load_error: data.filing.load_error.clone(),
+        configuration_unreadable: data.filing.configuration_unreadable,
     }))
 }
 
 #[tauri::command]
-pub async fn save_filing(
-    window: WebviewWindow,
-    enabled: bool,
-    endpoint: String,
-    protocol: AiProtocol,
-    model: String,
-    custom_instructions: String,
-) -> Result<Config, String> {
+pub async fn save_filing(window: WebviewWindow, config: Config) -> Result<Config, String> {
     if window.label() != windows::SETTINGS {
         return Err("请在设置中管理归档".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let config = Config {
-            enabled,
-            endpoint: if !enabled && endpoint.trim().is_empty() {
-                String::new()
-            } else {
-                self::endpoint(&endpoint)?.into()
-            },
-            protocol,
-            model: model_name(&model, protocol)?,
-            custom_instructions: filing_preferences(&custom_instructions)?,
-        };
+        let mut config = config;
+        config.validate()?;
         window.library(|data| {
+            config.retain_legacy_connections(&data.filing.config);
             data.filing
                 .save(config.clone())
                 .map_err(|e| e.to_string())?;
@@ -263,7 +420,6 @@ pub async fn save_filing(
 #[tauri::command]
 pub async fn filing_key(
     window: WebviewWindow,
-    endpoint: String,
     protocol: AiProtocol,
     action: KeyAction,
 ) -> Result<bool, String> {
@@ -271,7 +427,6 @@ pub async fn filing_key(
     if window.label() != windows::SETTINGS {
         return Err("请在设置中管理密钥".into());
     }
-    let url = protocol.service_url(&endpoint)?;
     let permit = if action == KeyAction::Check {
         None
     } else {
@@ -280,13 +435,41 @@ pub async fn filing_key(
     tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
         let app = window.app_handle();
-        let has_key = action
-            .apply(&app.config().identifier, CredentialKind::Ai, url.as_str())
-            .map_err(|e| e.to_string())?;
+        let previous = app.library(|data| {
+            data.filing
+                .config
+                .profiles
+                .get(protocol)
+                .previous_key(protocol)
+        });
+        let service = &app.config().identifier;
+        let accounts = protocol.key_accounts(previous.as_ref());
+        let change = || -> Result<bool, CredentialError> {
+            match action {
+                KeyAction::Check => {
+                    for (kind, account) in accounts {
+                        if action.apply(service, kind, account)? {
+                            return Ok(true);
+                        }
+                    }
+                    Ok(false)
+                }
+                KeyAction::Set => {
+                    action.apply(service, protocol.credential_kind(), FILING_KEY_ACCOUNT)
+                }
+                KeyAction::Remove => {
+                    for (kind, account) in accounts.rev() {
+                        action.apply(service, kind, account)?;
+                    }
+                    Ok(false)
+                }
+            }
+        };
+        let has_key = change().map_err(|e| e.to_string())?;
         if action != KeyAction::Check {
             app.library(|data| {
                 let filing = &mut data.filing;
-                if filing.config.service_url().as_deref() == Ok(url.as_str()) {
+                if filing.config.protocol == protocol {
                     filing.attempts.clear();
                 }
             });
@@ -307,22 +490,36 @@ pub async fn test_filing_connection(
     if window.label() != windows::SETTINGS {
         return Err("请在设置中管理归档".into());
     }
-    let url = protocol.service_url(&endpoint)?;
     let model = model_name(&model, protocol)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let probe = request("This is a synthetic connection test.", &[], &model)?;
-        query_model(protocol, &url, &probe, "", &[], |body| {
-            Ok(crate::ai::provider::post(
+        let (url, previous) = window.library(|data| {
+            let profile = data.filing.config.profiles.get(protocol);
+            let (url, _) = profile.target(protocol, &endpoint)?;
+            Ok::<_, String>((url, profile.previous_key(protocol)))
+        })?;
+        let folders = [Folder {
+            id: 1,
+            name: "Connection tests".into(),
+            description: "Synthetic documents used to check the filing connection".into(),
+            path: PathBuf::new(),
+            classify: true,
+        }];
+        let probe = request("This is a synthetic connection test.", &folders, &model)
+            .map_err(|e| e.to_string())?;
+        query_model(protocol, &url, &probe, "", &folders, |body| {
+            Ok(provider::post(
                 &window.app_handle().config().identifier,
+                protocol,
                 &url,
+                previous.as_ref(),
                 body,
             ))
         })
         .map(|_| ())
+        .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())
 }
 
 fn verify_saved_note(notes: &Notes, id: NoteId, version: u64) -> Result<(), String> {
@@ -342,6 +539,7 @@ fn classify(
     ticket: u64,
     config: &Config,
 ) -> Result<Option<Suggestion>, String> {
+    let connection = config.active();
     let (folders, payload) = app.library(|data| {
         let folders = data.folders.filing_candidates();
         if folders.is_empty() {
@@ -351,15 +549,16 @@ fn classify(
             .notes
             .filing_text(id, version)
             .ok_or("请在「收件箱」中打开已保存的便签")?;
-        let payload = request(text, &folders, &config.model).map_err(|e| e.to_string())?;
+        let payload = request(text, &folders, &connection.model).map_err(|e| e.to_string())?;
         Ok((folders, payload))
     })?;
-    let url = config.service_url()?;
+    let (url, _) = config.target()?;
+    let previous = connection.previous_key(config.protocol);
     query_model(
         config.protocol,
         &url,
         &payload,
-        &config.custom_instructions,
+        &connection.custom_instructions,
         &folders,
         |payload| {
             app.library(|data| {
@@ -370,9 +569,11 @@ fn classify(
                 }
                 verify_saved_note(&data.notes, id, version)
             })?;
-            Ok(crate::ai::provider::post(
+            Ok(provider::post(
                 &app.config().identifier,
+                config.protocol,
                 &url,
+                previous.as_ref(),
                 payload,
             ))
         },

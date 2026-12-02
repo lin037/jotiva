@@ -80,5 +80,5 @@ sequenceDiagram
     end
 ```
 
-- Requests run only when triggered manually. OpenAI Chat sends a tool definition. Full custom endpoints use a structured prompt. Jev SystemOne sends eligible folders as a single `choice` question (`questions.destination`) with `folder_<id>` keys, names, and descriptions (`other` indicates no match).
+- OpenAI Chat sends a system prompt and a JSON Schema, then uses `choice` to match a candidate folder ID. Sampling defaults to temperature 0 and top_p 1. If the service explicitly rejects a sampling parameter, only that parameter is omitted. Structured output can fall back to strict tool calling or JSON mode. All results use the same validation. Jev SystemOne sends a `choice` question at `questions.destination` and reads `answers.destination.choice`. Both protocols receive folder names, descriptions, and filing preferences, and use `other` for no match. System credentials are scoped to the protocol.
 - Remote endpoints require HTTPS (HTTP is restricted to `127.0.0.1` and `[::1]`), redirects are disabled, each request times out after 25s, and timeouts, connection failures, or HTTP 502/503/504 retry once after 750ms. See [settings/filing.rs](../../src-tauri/src/settings/filing.rs).

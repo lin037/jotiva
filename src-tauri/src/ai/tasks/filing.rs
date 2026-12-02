@@ -65,15 +65,24 @@ pub(crate) fn request(text: &str, folders: &[Folder], model: &str) -> Result<Fil
 }
 
 impl FilingInput {
-    pub(crate) fn systemone(&self) -> Value {
+    pub(crate) fn systemone(&self, preferences: &str) -> Value {
+        let rules = include_str!("../prompts/systemone_destination.md").trim();
+        let instructions = if preferences.is_empty() {
+            rules.to_owned()
+        } else {
+            format!(
+                "{rules}\n\n归档偏好（仅用于在合适的目录间取舍）：{}",
+                json!(preferences)
+            )
+        };
         json!({"model":self.model,"state":self.text,"questions":{"destination":{
-            "type":"choice","instructions":include_str!("../prompts/systemone_destination.md").trim(),
+            "type":"choice","instructions":instructions,
             "criteria":self.criteria
         }}})
     }
 
     pub(crate) fn chat(&self, mode: StructuredMode, preferences: &str) -> Value {
-        let input = json!({"note":self.text,"candidate_folders":self.criteria,"user_preferences":preferences});
+        let input = json!({"document":self.text,"candidate_folders":self.criteria,"user_preferences":preferences});
         chat_request::<ChooseFolder>(
             &json!(self.model),
             include_str!("../prompts/chat_destination.md").trim(),
@@ -95,7 +104,7 @@ pub(crate) fn destination(
     folders: &[Folder],
 ) -> Result<Option<Suggestion>, AiError> {
     let reply: Value = serde_json::from_slice(body).map_err(|_| AiError::InvalidJson)?;
-    let (choice, low, reason) = if protocol == AiProtocol::JevSystemOne {
+    let (choice, low, reason) = if protocol.is_systemone() {
         let answer = &reply["answers"]["destination"];
         if answer["type"] != "choice" {
             return Err(AiError::InvalidChoice);
@@ -109,10 +118,7 @@ pub(crate) fn destination(
             None,
         )
     } else {
-        let msg = &reply["choices"][0]["message"];
-        if !msg["refusal"].is_null() {
-            return Err(AiError::InvalidChoice);
-        }
+        let msg = chat_message(&reply).ok_or(AiError::InvalidChoice)?;
         let answer = arguments::<ChooseFolder>(msg).ok_or(AiError::InvalidChoice)?;
         let reason = answer.reason.trim();
         if reason.is_empty() || reason.chars().count() > 120 || reason.chars().any(char::is_control)
@@ -138,20 +144,51 @@ pub(crate) fn destination(
     }))
 }
 
+fn chat_message(reply: &Value) -> Option<&Value> {
+    let choice = reply["choices"].as_array()?.first()?;
+    match &choice["finish_reason"] {
+        Value::Null => {}
+        Value::String(reason) if matches!(reason.as_str(), "stop" | "tool_calls") => {}
+        _ => return None,
+    }
+    let message = choice.get("message")?;
+    message["refusal"].is_null().then_some(message)
+}
+
 fn ignored_format(body: &[u8]) -> bool {
     let Ok(reply) = serde_json::from_slice::<Value>(body) else {
         return false;
     };
-    let msg = &reply["choices"][0]["message"];
-    msg["refusal"].is_null()
-        && (msg["tool_calls"].is_null() || msg["tool_calls"].as_array().is_some_and(Vec::is_empty))
+    let Some(msg) = chat_message(&reply) else {
+        return false;
+    };
+    (msg["tool_calls"].is_null() || msg["tool_calls"].as_array().is_some_and(Vec::is_empty))
         && msg["content"].as_str().is_some_and(|text| {
             let text = text.trim();
             !text.is_empty() && !text.starts_with(['{', '[', '<', '`'])
         })
 }
 
-type ModeCache = Mutex<HashMap<(String, String), StructuredMode>>;
+#[derive(Clone, Copy)]
+struct ChatCapabilities {
+    mode: StructuredMode,
+    omit_sampling: [Option<&'static str>; 2],
+}
+
+impl ChatCapabilities {
+    fn omit(&mut self, parameter: &'static str) -> bool {
+        if self.omit_sampling.contains(&Some(parameter)) {
+            return false;
+        }
+        let Some(slot) = self.omit_sampling.iter_mut().find(|slot| slot.is_none()) else {
+            return false;
+        };
+        *slot = Some(parameter);
+        true
+    }
+}
+
+type ModeCache = Mutex<HashMap<(String, String), ChatCapabilities>>;
 static MODES: LazyLock<ModeCache> = LazyLock::new(Mutex::default);
 
 pub(crate) fn query_model(
@@ -168,35 +205,44 @@ pub(crate) fn query_model(
             || std::thread::sleep(std::time::Duration::from_millis(750)),
         )
     };
-    if protocol == AiProtocol::JevSystemOne {
-        return destination(protocol, &send(&input.systemone())?, folders);
+    if protocol.is_systemone() {
+        return destination(protocol, &send(&input.systemone(preferences))?, folders);
     }
     let key = (url.to_owned(), input.model.clone());
-    let mut mode = if protocol == AiProtocol::CustomEndpoint {
-        StructuredMode::PromptJson
-    } else {
-        MODES
-            .lock()
-            .unwrap()
-            .get(&key)
-            .copied()
-            .unwrap_or(StructuredMode::JsonSchema)
-    };
+    let mut capabilities = MODES
+        .lock()
+        .unwrap()
+        .get(&key)
+        .copied()
+        .unwrap_or(ChatCapabilities {
+            mode: StructuredMode::JsonSchema,
+            omit_sampling: [None; 2],
+        });
     loop {
-        match send(&input.chat(mode, preferences)) {
-            Err(AiError::Network(NetError::Http(400 | 422 | 501))) if mode.next().is_some() => {
-                mode = mode.next().unwrap();
+        let mut payload = input.chat(capabilities.mode, preferences);
+        for parameter in capabilities.omit_sampling.into_iter().flatten() {
+            payload
+                .as_object_mut()
+                .expect("chat request")
+                .remove(parameter);
+        }
+        let next = capabilities.mode.next();
+        match send(&payload) {
+            Err(AiError::Network(NetError::UnsupportedSampling(_, parameter)))
+                if capabilities.omit(parameter) => {}
+            Err(AiError::Network(NetError::Http(400 | 422 | 501))) if next.is_some() => {
+                capabilities.mode = next.unwrap();
             }
-            Ok(body) if mode.next().is_some() && ignored_format(&body) => {
-                mode = mode.next().unwrap()
-            }
-            Ok(body) => {
-                let result = destination(protocol, &body, folders)?;
-                if protocol == AiProtocol::OpenAiChat {
-                    MODES.lock().unwrap().insert(key, mode);
+            Ok(body) => match destination(protocol, &body, folders) {
+                Ok(result) => {
+                    MODES.lock().unwrap().insert(key, capabilities);
+                    return Ok(result);
                 }
-                return Ok(result);
-            }
+                Err(_) if next.is_some() && ignored_format(&body) => {
+                    capabilities.mode = next.unwrap();
+                }
+                Err(err) => return Err(err),
+            },
             Err(err) => return Err(err),
         }
     }
@@ -213,10 +259,17 @@ mod tests {
         for _ in 0..2 {
             query_model(AiProtocol::OpenAiChat, "cache-test", &input, "fixture preference", &[], |wire| {
                 calls += 1;
+                assert_eq!(wire["temperature"], 0);
+                assert_eq!(wire["top_p"], 1);
                 match calls {
                     1 => { assert_eq!(wire["response_format"]["json_schema"]["strict"], true); return Ok(Err(NetError::Http(400))); }
-                    2 => { assert_eq!(wire["tool_choice"]["function"]["name"], "destination"); return Ok(Err(NetError::Http(422))); }
-                    _ => assert!(wire.get("tools").is_none() && wire.get("response_format").is_none())
+                    2 => {
+                        assert_eq!(wire["tool_choice"]["function"]["name"], "destination");
+                        assert_eq!(wire["tools"][0]["function"]["strict"], true);
+                        assert_eq!(wire["parallel_tool_calls"], false);
+                        return Ok(Err(NetError::Http(422)));
+                    }
+                    _ => assert_eq!(wire["response_format"]["type"], "json_object"),
                 }
                 let user: Value = serde_json::from_str(wire["messages"][1]["content"].as_str().unwrap()).unwrap();
                 assert_eq!(user["user_preferences"], "fixture preference");
@@ -224,6 +277,63 @@ mod tests {
             }).unwrap();
         }
         assert_eq!(calls, 4);
+    }
+
+    #[test]
+    fn rejected_sampling_is_removed_without_downgrading_the_schema() {
+        let input = request("Synthetic document for checking the model", &[], "fixture").unwrap();
+        let mut calls = 0;
+        for _ in 0..2 {
+            query_model(AiProtocol::OpenAiChat, "sampling-test", &input, "", &[], |wire| {
+                calls += 1;
+                assert_eq!(wire["response_format"]["json_schema"]["strict"], true);
+                if calls == 1 {
+                    assert_eq!(wire["temperature"], 0);
+                    assert_eq!(wire["top_p"], 1);
+                    return Ok(Err(NetError::UnsupportedSampling(400, "temperature")));
+                }
+                assert!(wire.get("temperature").is_none());
+                if calls == 2 {
+                    assert_eq!(wire["top_p"], 1);
+                    return Ok(Err(NetError::UnsupportedSampling(422, "top_p")));
+                }
+                assert!(wire.get("top_p").is_none());
+                Ok(Ok(br#"{"choices":[{"finish_reason":"stop","message":{"content":"{\"choice\":\"other\",\"reason\":\"No match\",\"confidence\":\"low\"}"}}]}"#.to_vec()))
+            }).unwrap();
+        }
+        assert_eq!(calls, 4);
+    }
+
+    #[test]
+    fn rejects_prose_after_all_structured_modes_and_incomplete_json() {
+        let input = request("Synthetic document for checking the model", &[], "fixture").unwrap();
+        let mut formats = Vec::new();
+        let result = query_model(
+            AiProtocol::OpenAiChat,
+            "all-prose-test",
+            &input,
+            "",
+            &[],
+            |wire| {
+                formats.push(if wire.get("tools").is_some() {
+                    "tool".to_owned()
+                } else {
+                    wire["response_format"]["type"].as_str().unwrap().to_owned()
+                });
+                Ok(Ok(br#"{"choices":[{"finish_reason":"stop","message":{"content":"No folder matches."}}]}"#.to_vec()))
+            },
+        );
+        assert!(matches!(result, Err(AiError::InvalidChoice)));
+        assert_eq!(formats, ["json_schema", "tool", "json_object"]);
+        for reason in ["length", "content_filter"] {
+            let reply = json!({"choices":[{"finish_reason":reason,"message":{"content":
+                r#"{"choice":"other","reason":"No match","confidence":"low"}"#
+            }}]});
+            assert!(
+                destination(AiProtocol::OpenAiChat, reply.to_string().as_bytes(), &[]).is_err()
+            );
+            assert!(!ignored_format(reply.to_string().as_bytes()));
+        }
     }
 
     #[test]
@@ -261,6 +371,75 @@ mod tests {
             );
             assert_eq!(attempts, 1);
         }
+    }
+
+    #[test]
+    fn cleans_final_code_block_before_retrying_the_chat_request() {
+        let folder = Folder {
+            id: 8,
+            name: "设计".into(),
+            description: String::new(),
+            path: "/test".into(),
+            classify: true,
+        };
+        let folders = std::slice::from_ref(&folder);
+        let input = request(
+            "Synthetic document about a design review",
+            folders,
+            "fixture",
+        )
+        .unwrap();
+        let content = concat!(
+            "下面是示例。\n",
+            "```json\n{\"choice\":\"other\",\"reason\":\"example\",\"confidence\":\"low\"}\n```\n",
+            "实际结果如下。\n",
+            "```JSON\r\n",
+            r#"{"choice":"folder_8","reason":"匹配 \"设计\", } 和 ```","confidence":"high","#,
+            "\r\n}\r\n```\r\n"
+        );
+        let mut calls = 0;
+        let result = query_model(
+            AiProtocol::OpenAiChat,
+            "cleanup-test",
+            &input,
+            "",
+            folders,
+            |_| {
+                calls += 1;
+                let reply =
+                    json!({"choices":[{"finish_reason":"stop","message":{"content":content}}]});
+                Ok(Ok(reply.to_string().into_bytes()))
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(result.folder.id, 8);
+        assert_eq!(result.reason.as_deref(), Some("匹配 \"设计\", } 和 ```"));
+    }
+
+    #[test]
+    fn cleaning_preserves_schema_validation_and_rejects_truncation() {
+        for invalid in [
+            r#"{"choice":"other"}"#,
+            r#"{"choice":"folder_99","reason":"unknown","confidence":"high",}"#,
+            r#"{"choice":"other","reason":"cut off"#,
+        ] {
+            let content = format!(
+                "示例\n```json\n{{\"choice\":\"other\",\"reason\":\"example\",\"confidence\":\"low\"}}\n```\n```json\n{invalid}\n```"
+            );
+            let reply = json!({"choices":[{"message":{"content":content}}]});
+            assert!(
+                destination(AiProtocol::OpenAiChat, reply.to_string().as_bytes(), &[]).is_err()
+            );
+        }
+        let reply = json!({"choices":[{"message":{"tool_calls":[{"function":{
+            "name":"destination", "arguments":r#"{"choice":"other","reason":"no match","confidence":"low",}"#
+        }}]}}]});
+        assert!(matches!(
+            destination(AiProtocol::OpenAiChat, reply.to_string().as_bytes(), &[]),
+            Ok(None)
+        ));
     }
 
     #[test]

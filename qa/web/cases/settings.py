@@ -281,23 +281,33 @@ def verify_filing_settings(browser, url):
       const desktopInvoke = window.__TAURI_INTERNALS__.invoke;
       window.filingSaves = [];
       window.editKeys = [];
+      window.keyChecks = 0;
       const keys = new Set();
-      let state = {enabled:false, endpoint:'', protocol:'jevSystemOne', model:'jev-latest', customInstructions:'', loadError:'missing field protocol'};
+      let state = {
+        enabled:false, protocol:'jevSystemOne', configurationUnreadable:true, loadError:'missing field protocol at line 1 column 73',
+        profiles:{
+          jevSystemOne:{endpoint:'', model:'jev-latest', customInstructions:''},
+          openAiChat:{endpoint:'', model:'', customInstructions:''},
+        },
+      };
       window.__TAURI_INTERNALS__.invoke = async (command, args) => {
         if (command === 'read_filing') return {...state};
-        if (command === 'test_filing_connection') { window.probeFields=args; if (window.probeFailure) throw '连接失败：API 密钥无效（401）'; return; }
+        if (command === 'test_filing_connection') { window.probeFields=args; if (window.probeFailure) throw window.probeFailure; return; }
         if (command === 'save_filing') {
-          if (Object.keys(args).sort().join() !== 'customInstructions,enabled,endpoint,model,protocol') throw Error('unexpected save fields');
-          window.filingSaves.push(args);
-          state = {...args};
+          if (Object.keys(args).join() !== 'config' || Object.keys(args.config).sort().join() !== 'enabled,profiles,protocol'
+              || Object.values(args.config.profiles).some(profile => Object.keys(profile).sort().join() !== 'customInstructions,endpoint,model'))
+            throw Error('unexpected save fields');
+          window.filingSaves.push(args.config);
+          state = {...args.config};
           return state;
         }
         if (command !== 'filing_key') return desktopInvoke(command, args);
-        if (Object.keys(args).sort().join() !== 'action,endpoint,protocol') throw Error('unexpected key fields');
-        const id = args.protocol + ':' + args.endpoint;
+        if (Object.keys(args).sort().join() !== 'action,protocol') throw Error('unexpected key fields');
+        const id = args.protocol;
         if (args.action === 'check') {
+          window.keyChecks++;
           if (window.locked) throw Error('钥匙串已锁定');
-          if (args.endpoint === window.delayAddress) {
+          if (id === window.delayProtocol) {
             return new Promise(resolve => {window.finishCheck = () => resolve(true)});
           }
         } else {
@@ -318,102 +328,211 @@ def verify_filing_settings(browser, url):
     allow = page.locator("#filing-enabled")
     form = page.locator("form").filter(has=address)
     save = form.get_by_role("button", name="保存设置")
-    key_status = page.locator("#filing-key-status")
-    configure = page.get_by_role("button", name="配置密钥…")
-    replace = page.get_by_role("button", name="更换密钥…")
+    probe = form.get_by_role("button", name="测试连接")
+    key_button = form.locator("#filing-key")
+    configure = form.get_by_role("button", name="配置密钥…")
+    replace = form.get_by_role("button", name="更换密钥…")
     remove = page.get_by_role("button", name="移除密钥")
-    expect(form.get_by_role("alert")).to_contain_text("归档配置无法读取")
+    warning = form.locator(".settings-filing-warning")
+    action_error = form.locator(":scope > .settings-filing-error")
+    activation = form.locator("#filing-activation-status")
+    result = form.locator("#filing-save-status")
+    expect(warning).to_contain_text("无法读取原设置")
+    expect(page.get_by_text("missing field protocol", exact=False)).to_have_count(0)
+    expect(activation).to_have_text("已停用")
+    page.get_by_role("button", name="查看 AI 归档说明").press("Enter")
+    help_panel = page.get_by_role("dialog", name="查看 AI 归档说明")
+    expect(help_panel).to_contain_text("前 6000 字")
+    expect(help_panel).not_to_contain_text("无法读取原设置")
+    page.keyboard.press("Escape")
     expect(mode).to_have_value("jevSystemOne")
+    assert mode.locator("option").evaluate_all("options => options.map(option => option.value)") == ["jevSystemOne", "openAiChat"]
     expect(model).to_have_value("jev-latest")
-    expect(configure).to_be_disabled()
-    expect(key_status).to_contain_text("填写接口地址")
+    expect(configure).to_be_enabled()
+    expect(form.locator(".settings-filing-key [role=status]")).to_have_count(0)
+    expect(key_button).to_have_text("配置密钥…")
+    expect(address).to_have_value("")
+    configure.click()
+    expect(key_button).to_have_text("更换密钥…")
+    checks = page.evaluate("keyChecks")
+    address.fill("invalid")
+    address.fill("")
+    expect(key_button).to_have_text("更换密钥…")
+    expect(replace).to_be_enabled()
+    assert page.evaluate("keyChecks") == checks
     expect(page.locator('input[type=password]')).to_have_count(0)
 
     base = "https://gateway.example.invalid/team"
-    custom = "https://gateway.example.invalid/custom/classify"
+    alternate = "https://gateway.example.invalid/alternate/v1"
     prefs = page.locator("#filing-preferences")
-    expect(prefs).to_be_hidden()
+    expect(prefs).to_be_visible()
+    page.get_by_role("button", name="查看归档偏好说明").press("Enter")
+    expect(page.get_by_role("dialog", name="查看归档偏好说明")).to_have_text("用于在多个合适的目录之间取舍。")
+    page.keyboard.press("Escape")
+    expect(probe).to_be_disabled()
+    assert probe.bounding_box()["x"] < save.bounding_box()["x"]
     mode.select_option("openAiChat")
     expect(model).to_have_value("")
     expect(prefs).to_be_visible()
     mode.select_option("jevSystemOne")
     address.fill(base)
     model.fill("my-choice-model")
+    jev_pref = "多个合适目录时，优先项目记录。"
+    prefs.fill(jev_pref)
     allow.check()
-    expect(key_status).to_have_text("此服务尚未配置密钥。")
+    expect(key_button).to_have_text("更换密钥…")
+    expect(activation).to_have_text("已停用")
     save.click()
-    expect(form.get_by_role("alert")).to_be_hidden()
-    expect(form.get_by_role("status")).to_have_text("设置已保存。")
-    settings = dict(enabled=True, protocol="jevSystemOne", endpoint=base, model="my-choice-model", customInstructions="")
+    expect(warning).to_be_hidden()
+    expect(activation).to_have_text("当前已启用")
+    expect(result).to_have_text("设置已保存。")
+    settings = dict(enabled=True, protocol="jevSystemOne", profiles=dict(
+        jevSystemOne=dict(endpoint=base, model="my-choice-model", customInstructions=jev_pref),
+        openAiChat=dict(endpoint="", model="", customInstructions=""),
+    ))
     assert page.evaluate("filingSaves") == [settings]
-    assert page.evaluate("editKeys") == []
+    assert page.evaluate("editKeys") == [dict(action="set", protocol="jevSystemOne")]
 
-    configure.click()
-    expect(key_status).to_have_text("此服务已配置密钥。")
     page.evaluate("window.cancelKeyEntry = true")
     replace.click()
-    expect(page.get_by_role("status").filter(has_text="已取消配置密钥")).to_be_visible()
-    expect(key_status).to_have_text("此服务已配置密钥。")
+    expect(replace).to_be_enabled()
+    expect(key_button).to_have_text("更换密钥…")
     page.evaluate("window.cancelKeyEntry = false")
-    mode.select_option("customEndpoint")
-    address.fill(custom)
+    mode.select_option("openAiChat")
+    expect(prefs).to_have_value("")
+    address.fill(base)
     model.fill("unsaved-model")
-    expect(key_status).to_have_text("此服务尚未配置密钥。")
+    expect(key_button).to_have_text("配置密钥…")
     expect(remove).to_have_count(0)
     configure.click()
     expect(replace).to_be_visible()
     assert page.evaluate("filingSaves") == [settings]
     assert page.evaluate("editKeys") == [
-        dict(action="set", protocol="jevSystemOne", endpoint=base),
-        dict(action="set", protocol="jevSystemOne", endpoint=base),
-        dict(action="set", protocol="customEndpoint", endpoint=custom),
+        dict(action="set", protocol="jevSystemOne"),
+        dict(action="set", protocol="jevSystemOne"),
+        dict(action="set", protocol="openAiChat"),
     ]
 
     remove.click()
-    expect(key_status).to_have_text("此服务尚未配置密钥。")
+    expect(key_button).to_have_text("配置密钥…")
     expect(allow).to_be_checked()
     expect(model).to_have_value("unsaved-model")
-    assert page.evaluate("editKeys.at(-1)") == dict(action="remove", protocol="customEndpoint", endpoint=custom)
+    assert page.evaluate("editKeys.at(-1)") == dict(action="remove", protocol="openAiChat")
     assert page.evaluate("filingSaves") == [settings]
     mode.select_option("jevSystemOne")
-    address.fill(base)
-    expect(key_status).to_have_text("此服务已配置密钥。")
+    expect(address).to_have_value(base)
+    expect(prefs).to_have_value(jev_pref)
+    expect(key_button).to_have_text("更换密钥…")
     page.evaluate("window.locked = true")
-    mode.select_option("customEndpoint")
-    expect(key_status).to_contain_text("无法确认此服务的密钥状态")
+    mode.select_option("openAiChat")
+    expect(key_button).to_have_attribute("aria-description", "无法确认密钥状态。")
+    expect(key_button).to_have_text("配置密钥…")
     expect(remove).to_have_count(0)
     page.evaluate("window.locked = false")
 
-    delayed = "https://delayed.invalid/test"
-    page.evaluate("(address) => {window.delayAddress = address}", delayed)
-    address.fill(delayed)
+    page.evaluate("window.delayProtocol = 'jevSystemOne'")
+    mode.select_option("jevSystemOne")
     page.wait_for_function("typeof window.finishCheck === 'function'")
-    address.fill(custom)
-    expect(key_status).to_have_text("此服务尚未配置密钥。")
+    mode.select_option("openAiChat")
+    address.fill(alternate)
+    expect(key_button).to_have_text("配置密钥…")
     page.evaluate("window.finishCheck()")
-    expect(key_status).to_have_text("此服务尚未配置密钥。")
+    expect(key_button).to_have_text("配置密钥…")
+    page.evaluate("window.delayProtocol = null")
     expect(page.locator('input[type=password]')).to_have_count(0)
-    form.get_by_role("button", name="测试连接").click()
-    expect(form.get_by_role("status")).to_have_text("连接成功，服务可用")
-    assert page.evaluate("window.probeFields.endpoint") == custom
-    page.evaluate("window.probeFailure=true")
-    form.get_by_role("button", name="测试连接").click()
-    expect(form.get_by_role("status")).to_have_text("连接失败：API 密钥无效（401）")
+    probe.click()
+    expect(result).to_have_text("连接成功，服务可用")
+    assert page.evaluate("window.probeFields") == dict(endpoint=alternate, model="unsaved-model", protocol="openAiChat")
+    page.evaluate("window.probeFailure='AI 未接受此 API 密钥，请检查归档设置'")
+    probe.click()
+    expect(action_error).to_have_text("API 密钥未通过验证，请检查后重试。")
+    page.evaluate("window.probeFailure='upstream returned raw detail'")
+    probe.click()
+    expect(action_error).to_have_text("连接失败。请检查接口地址、模型和 API 密钥。")
+    expect(page.get_by_text("upstream returned raw detail", exact=False)).to_have_count(0)
     page.get_by_role("button",name="编辑选项",exact=True).click()
     confirm = page.get_by_role("dialog",name="有未保存的更改")
     expect(confirm.get_by_role("button",name="留在当前页")).to_be_focused()
     confirm.get_by_role("button",name="留在当前页").click()
-    expect(address).to_have_value(custom)
+    expect(address).to_have_value(alternate)
     page.get_by_role("button",name="编辑选项",exact=True).click()
     confirm.get_by_role("button",name="放弃更改并切换").click()
     page.get_by_role("button",name="AI 智能归档",exact=True).click()
     expect(address).to_have_value(base)
     assert page.evaluate("filingSaves") == [settings]
-    mode.select_option("customEndpoint")
-    address.fill(custom)
-    prefs.fill("多个目录都匹配时，优先项目记录。")
+    mode.select_option("openAiChat")
+    address.fill(alternate)
+    model.fill("my-chat-model")
+    chat_pref = "多个目录都匹配时，优先会议纪要。" * 40
+    prefs.fill(chat_pref)
     save.click()
-    expect(form.get_by_role("status")).to_have_text("设置已保存。")
-    assert page.evaluate("filingSaves.at(-1).customInstructions") == prefs.input_value()
+    expect(result).to_have_text("设置已保存。")
+    saved = page.evaluate("filingSaves.at(-1)")
+    assert saved["profiles"]["openAiChat"]["customInstructions"] == chat_pref
+    assert saved["profiles"]["jevSystemOne"] == settings["profiles"]["jevSystemOne"]
+    mode.select_option("jevSystemOne")
+    expect(prefs).to_have_value(jev_pref)
+    mode.select_option("openAiChat")
+    expect(prefs).to_have_value(chat_pref)
     page.close()
-    print("Filing settings passed: independent settings and native key actions, per-address presence, cancellation and stale checks.")
+    print("Filing settings passed: protocol-only key actions, long preferences, cancellation and stale checks.")
+
+
+def verify_settings_help(browser, url):
+    page = browser.new_page(viewport={"width": 640, "height": 460}, color_scheme="dark")
+    page.add_init_script(UI_IPC + """
+      const native = window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke = (command, args) => command === 'read_filing'
+        ? Promise.resolve({enabled:false, protocol:'jevSystemOne', profiles:{
+            jevSystemOne:{endpoint:'', model:'jev-latest', customInstructions:''},
+            openAiChat:{endpoint:'', model:'', customInstructions:''},
+          }})
+        : native(command, args);
+    """)
+    page.goto(url + "?view=settings")
+    tip = page.get_by_role("button", name="查看界面主题说明", exact=True)
+    popover = page.get_by_role("dialog", name="查看界面主题说明")
+    tip.hover()
+    expect(popover).to_contain_text("我的主题")
+    popover.hover()
+    expect(popover).to_be_visible()
+    page.locator("#interface-language").hover()
+    expect(popover).to_have_count(0)
+
+    for section, label, text in (
+        ("界面外观", "查看自定义 CSS 说明", "所有主题"),
+        ("编辑选项", "查看预览标签说明", "双击标签"),
+        ("便签与窗口", "查看关闭便签窗口说明", "收件箱"),
+        ("图片管理", "查看图片压缩说明", "PNG/JPEG"),
+        ("AI 智能归档", "查看接口格式说明", "/v1/chat/completions"),
+        ("快捷键", "查看快捷键录入说明", "按下新组合键"),
+        ("软件更新", "查看软件更新说明", "包管理器"),
+    ):
+        nav = page.get_by_role("button", name=section, exact=True)
+        nav.click()
+        trigger = page.get_by_role("button", name=label, exact=True)
+        trigger.press("Enter")
+        panel = page.get_by_role("dialog", name=label)
+        expect(panel).to_contain_text(text)
+        expect(panel).to_be_focused()
+        expect(trigger).to_have_attribute("aria-expanded", "true")
+        bounds = panel.bounding_box()
+        x, y, width, height = (bounds[key] for key in ("x", "y", "width", "height"))
+        assert x >= 0 and y >= 0 and x + width <= 640 and y + height <= 460
+        if section == "界面外观":
+            expect(page.locator(".settings-global-css")).not_to_have_attribute("open", "")
+        elif section == "编辑选项":
+            expect(page.locator("#previewTabs")).to_be_checked()
+        elif section == "图片管理":
+            expect(page.locator("#image-compress")).not_to_be_checked()
+        elif section == "AI 智能归档":
+            expect(page.get_by_text("手动归档时会向 AI 服务发送文档片段。", exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(panel).to_have_count(0)
+        expect(trigger).to_be_focused()
+
+    trigger.click()
+    expect(panel).to_be_visible()
+    page.get_by_role("button", name="界面外观", exact=True).click()
+    expect(panel).to_have_count(0)
+    page.close()

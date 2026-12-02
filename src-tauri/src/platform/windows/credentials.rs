@@ -71,7 +71,9 @@ impl CredentialStore for Native {
     ) -> Result<(), CredentialError> {
         let name = kind.scope();
         let caption = wide(&format!("Jotiva · {name}"));
-        let message = wide(&crate::i18n::t("输入用于 {url} 的 API 密钥").replace("{url}", url));
+        let message = wide(
+            &crate::i18n::t("输入用于 {url} 的 API 密钥").replace("{url}", kind.prompt_target(url)),
+        );
         let info = CREDUI_INFOW {
             cbSize: mem::size_of::<CREDUI_INFOW>() as u32,
             pszCaptionText: caption.as_ptr(),

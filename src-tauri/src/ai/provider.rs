@@ -1,6 +1,6 @@
 use super::AiError;
 use crate::net::{NetError, endpoint};
-use crate::platform::{CredentialKind, CredentialStore, Native};
+use crate::platform::{CredentialKind, CredentialStore, FILING_KEY_ACCOUNT, Native};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -9,18 +9,52 @@ use serde_json::Value;
 pub(crate) enum AiProtocol {
     OpenAiChat,
     JevSystemOne,
-    CustomEndpoint,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct PreviousCredential {
+    pub address: String,
+    pub untyped: bool,
 }
 
 impl AiProtocol {
+    pub(crate) fn is_systemone(self) -> bool {
+        self == Self::JevSystemOne
+    }
+
+    pub(crate) fn credential_kind(self) -> CredentialKind {
+        match self {
+            Self::OpenAiChat => CredentialKind::AiChat,
+            Self::JevSystemOne => CredentialKind::AiJev,
+        }
+    }
+
+    pub(crate) fn key_accounts(
+        self,
+        previous: Option<&PreviousCredential>,
+    ) -> impl DoubleEndedIterator<Item = (CredentialKind, &str)> {
+        let kind = self.credential_kind();
+        [
+            Some((kind, FILING_KEY_ACCOUNT)),
+            previous.map(|key| (kind, key.address.as_str())),
+            previous
+                .filter(|key| key.untyped)
+                .map(|key| (CredentialKind::Ai, key.address.as_str())),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
     pub(crate) fn service_url(self, address: &str) -> Result<String, String> {
         let mut url = endpoint(address)?;
         let suffix = match self {
             Self::OpenAiChat => "chat/completions",
             Self::JevSystemOne => "systemone",
-            Self::CustomEndpoint => return Ok(url.into()),
         };
         let base = url.path().trim_end_matches('/');
+        if base.ends_with(&format!("/{suffix}")) {
+            return Ok(url.into());
+        }
         let version = if base.ends_with("/v1") { "" } else { "/v1" };
         url.set_path(&format!("{base}{version}/{suffix}"));
         Ok(url.into())
@@ -42,9 +76,19 @@ pub(crate) fn send_request(
     .map_err(AiError::Network)
 }
 
-pub(crate) fn post(service: &str, url: &str, payload: &Value) -> Result<Vec<u8>, NetError> {
-    let key = Native::read_key(service, CredentialKind::Ai, url)
-        .map_err(|_| NetError::MissingKey)?
-        .ok_or(NetError::MissingKey)?;
-    crate::net::send(url, &key, payload)
+pub(crate) fn post(
+    service: &str,
+    protocol: AiProtocol,
+    url: &str,
+    previous: Option<&PreviousCredential>,
+    payload: &Value,
+) -> Result<Vec<u8>, NetError> {
+    for (kind, account) in protocol.key_accounts(previous) {
+        if let Some(key) =
+            Native::read_key(service, kind, account).map_err(|_| NetError::MissingKey)?
+        {
+            return crate::net::send(url, &key, payload);
+        }
+    }
+    Err(NetError::MissingKey)
 }

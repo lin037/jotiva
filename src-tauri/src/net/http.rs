@@ -11,6 +11,7 @@ pub(crate) enum NetError {
     InvalidBody,
     Transport,
     Http(u16),
+    UnsupportedSampling(u16, &'static str),
 }
 
 impl NetError {
@@ -32,7 +33,7 @@ impl fmt::Display for NetError {
             Self::Transport => "无法建立安全连接，请检查接口地址和证书",
             Self::Http(401 | 403) => "AI 未接受此 API 密钥，请检查归档设置",
             Self::Http(429) => "AI 请求受限，请稍后重试",
-            Self::Http(status) => {
+            Self::Http(status) | Self::UnsupportedSampling(status, _) => {
                 return f.write_str(
                     &crate::i18n::t("AI 智能归档未完成（HTTP {status}）")
                         .replace("{status}", &status.to_string()),
@@ -83,8 +84,9 @@ fn send_with_timeout(
                 NetError::Transport
             }
         })?;
-    if response.status().as_u16() != 200 {
-        return Err(NetError::Http(response.status().as_u16()));
+    let status = response.status().as_u16();
+    if status != 200 {
+        return Err(http_error(status, payload, response));
     }
     let mut body = Vec::new();
     response
@@ -95,6 +97,63 @@ fn send_with_timeout(
         return Err(NetError::InvalidBody);
     }
     Ok(body)
+}
+
+fn http_error(status: u16, payload: &Value, response: impl Read) -> NetError {
+    if matches!(status, 400 | 422)
+        && (payload.get("temperature").is_some() || payload.get("top_p").is_some())
+    {
+        let mut body = Vec::new();
+        if response.take(8192).read_to_end(&mut body).is_ok()
+            && let Ok(error) = serde_json::from_slice::<Value>(&body)
+        {
+            // Inspect only the structured parameter name. Provider error text stays private.
+            let parameter = match error["error"]["param"].as_str() {
+                Some("temperature") => Some("temperature"),
+                Some("top_p") => Some("top_p"),
+                _ => None,
+            };
+            if let Some(parameter) = parameter.filter(|name| payload.get(name).is_some()) {
+                return NetError::UnsupportedSampling(status, parameter);
+            }
+        }
+    }
+    NetError::Http(status)
+}
+
+#[test]
+fn chat_sampling_errors_only_use_rejected_parameters_sent_in_the_request() {
+    let rejects_temperature = br#"{"error":{"code":"unsupported_value","param":"temperature","message":"provider details"}}"#;
+    let rejects_top_p = br#"{"error":{"param":"top_p"}}"#;
+    let payload = serde_json::json!({"temperature":0, "top_p":1});
+    assert_eq!(
+        http_error(400, &payload, rejects_temperature.as_slice()),
+        NetError::UnsupportedSampling(400, "temperature")
+    );
+    assert_eq!(
+        http_error(422, &payload, rejects_top_p.as_slice()),
+        NetError::UnsupportedSampling(422, "top_p")
+    );
+    assert_eq!(
+        http_error(401, &payload, rejects_temperature.as_slice()),
+        NetError::Http(401)
+    );
+    assert_eq!(
+        http_error(
+            400,
+            &serde_json::json!({"top_p":1}),
+            rejects_temperature.as_slice()
+        ),
+        NetError::Http(400)
+    );
+    assert_eq!(
+        http_error(
+            400,
+            &payload,
+            br#"{"error":{"param":"response_format"}}"#.as_slice()
+        ),
+        NetError::Http(400)
+    );
 }
 
 #[test]

@@ -1,5 +1,7 @@
 use super::ffi::{free, jot_filing_credential, jot_read_endpoint_key};
-use crate::platform::{CredentialError, CredentialKind, CredentialStore, KeyAction, Native};
+use crate::platform::{
+    CredentialError, CredentialKind, CredentialStore, FILING_KEY_ACCOUNT, KeyAction, Native,
+};
 use std::ffi::{CStr, CString};
 
 fn credential(
@@ -14,10 +16,15 @@ fn credential(
         } else {
             "保存 AI API 密钥"
         },
-        "此密钥将用于以下地址，并保存在 macOS 钥匙串中。",
+        if url == FILING_KEY_ACCOUNT {
+            "此密钥将用于以下接口格式，并保存在 macOS 钥匙串中。"
+        } else {
+            "此密钥将用于以下地址，并保存在 macOS 钥匙串中。"
+        },
         "API 密钥",
         "存入钥匙串",
         "取消",
+        kind.prompt_target(url),
     ]
     .into_iter()
     .map(|text| super::ffi::to_cstring(crate::i18n::t(text)))

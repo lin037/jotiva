@@ -9,24 +9,176 @@ use serde_json::{Value, json};
 mod live;
 
 #[test]
+fn legacy_filing_configuration_preserves_request_format_and_address() {
+    let file =
+        std::env::temp_dir().join(format!("jot-legacy-filing-{}.json", uuid::Uuid::new_v4()));
+    for (legacy, protocol, url) in [
+        (
+            json!({"enabled":false,"endpoint":"","addressKind":"base","model":"jev-latest"}),
+            AiProtocol::JevSystemOne,
+            None,
+        ),
+        (
+            json!({"enabled":true,"endpoint":"https://service.example/team/v1","addressKind":"base"}),
+            AiProtocol::JevSystemOne,
+            Some("https://service.example/team/v1/systemone"),
+        ),
+        (
+            json!({"enabled":true,"endpoint":"https://service.example/custom-route","addressKind":"endpoint"}),
+            AiProtocol::JevSystemOne,
+            Some("https://service.example/custom-route"),
+        ),
+        (
+            json!({"enabled":true,"endpoint":"https://service.example/other-route"}),
+            AiProtocol::JevSystemOne,
+            Some("https://service.example/other-route"),
+        ),
+        (
+            json!({"enabled":true,"endpoint":"https://service.example/classify","protocol":"customEndpoint","model":"chat-fixture"}),
+            AiProtocol::OpenAiChat,
+            Some("https://service.example/classify"),
+        ),
+    ] {
+        let saved = legacy.to_string();
+        fs::write(&file, &saved).unwrap();
+        let filing = Filing::load(file.clone());
+        assert!(!filing.configuration_unreadable);
+        assert!(filing.config.protocol == protocol);
+        assert_eq!(
+            filing.config.target().ok(),
+            url.map(|url| (url.to_owned(), true))
+        );
+        let other = if protocol.is_systemone() {
+            AiProtocol::OpenAiChat
+        } else {
+            AiProtocol::JevSystemOne
+        };
+        let connection = filing.config.active();
+        assert!(
+            !filing
+                .config
+                .profiles
+                .get(other)
+                .target(other, &connection.endpoint)
+                .is_ok_and(|(_, legacy)| legacy)
+        );
+        assert!(
+            !connection
+                .target(protocol, "https://new.example/v1")
+                .unwrap()
+                .1
+        );
+        assert_eq!(
+            connection.model,
+            legacy["model"].as_str().unwrap_or(DEFAULT_MODEL)
+        );
+        assert_eq!(filing.config.enabled, legacy["enabled"].as_bool().unwrap());
+        assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    }
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn saving_profiles_keeps_protocols_and_preferences_independent() {
+    let file =
+        std::env::temp_dir().join(format!("jot-filing-profiles-{}.json", uuid::Uuid::new_v4()));
+    let mut filing = Filing::load(file.clone());
+    let mut config = filing.config.clone();
+    config.enabled = true;
+    config.protocol = AiProtocol::OpenAiChat;
+    config.profiles.open_ai_chat = Connection {
+        endpoint: "https://gateway.invalid/team/v1".into(),
+        model: "chat-model".into(),
+        custom_instructions: "Prefer team records".into(),
+        ..Default::default()
+    };
+    config.profiles.jev_system_one.endpoint = config.profiles.open_ai_chat.endpoint.clone();
+    config.profiles.jev_system_one.custom_instructions = "Prefer project records".into();
+    config.validate().unwrap();
+    filing.save(config).unwrap();
+    let stored: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(stored["protocol"], "openAiChat");
+    assert_eq!(stored["profiles"]["openAiChat"]["model"], "chat-model");
+    assert_eq!(stored["profiles"]["jevSystemOne"]["model"], DEFAULT_MODEL);
+
+    let mut config = Filing::load(file.clone()).config;
+    assert_eq!(config.active().model, "chat-model");
+    assert_eq!(config.active().custom_instructions, "Prefer team records");
+    assert_eq!(
+        config.target().unwrap(),
+        (
+            "https://gateway.invalid/team/v1/chat/completions".into(),
+            false
+        )
+    );
+    config.protocol = AiProtocol::JevSystemOne;
+    assert_eq!(config.active().model, DEFAULT_MODEL);
+    assert_eq!(
+        config.active().custom_instructions,
+        "Prefer project records"
+    );
+    assert_eq!(
+        config.target().unwrap(),
+        ("https://gateway.invalid/team/v1/systemone".into(), false)
+    );
+    assert_ne!(
+        AiProtocol::OpenAiChat.credential_kind().scope(),
+        AiProtocol::JevSystemOne.credential_kind().scope()
+    );
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn clearing_an_address_preserves_its_previous_protocol_key() {
+    let saved = Config::load(br#"{"enabled":true,"endpoint":"https://old.example/choose","protocol":"customEndpoint","model":"chat"}"#).unwrap();
+    let mut edited = Config::default();
+    edited.retain_legacy_connections(&saved);
+    let edited = Config::load(&serde_json::to_vec(&edited).unwrap()).unwrap();
+    let protocol = AiProtocol::OpenAiChat;
+    let chat = edited.profiles.get(protocol);
+    assert!(chat.endpoint.is_empty());
+    let previous = chat.previous_key(protocol);
+    let accounts: Vec<_> = protocol
+        .key_accounts(previous.as_ref())
+        .map(|(kind, account)| (kind.scope(), account))
+        .collect();
+    assert_eq!(
+        accounts,
+        [
+            ("AI-Chat", FILING_KEY_ACCOUNT),
+            ("AI-Chat", "https://old.example/choose"),
+            ("AI", "https://old.example/choose"),
+        ]
+    );
+    let jev = AiProtocol::JevSystemOne;
+    assert!(edited.profiles.get(jev).previous_key(jev).is_none());
+    assert_eq!(
+        jev.key_accounts(None)
+            .map(|(kind, account)| (kind.scope(), account))
+            .collect::<Vec<_>>(),
+        [("AI-Jev", FILING_KEY_ACCOUNT)]
+    );
+}
+
+#[test]
 fn invalid_configuration_is_reported_without_rewriting_it() {
     let file =
         std::env::temp_dir().join(format!("jot-disabled-filing-{}.json", std::process::id()));
     for json in [
-        r#"{"enabled":false,"endpoint":"","addressKind":"base","model":"jev-latest"}"#,
         "true",
         "false",
         "{",
         r#"{"enabled":true,"endpoint":"http://insecure.invalid"}"#,
+        r#"{"enabled":false,"endpoint":"","protocol":"unknown","addressKind":"base"}"#,
     ] {
         fs::write(&file, json).unwrap();
         let mut filing = Filing::load(file.clone());
-        assert!(filing.load_error.is_some());
+        assert!(filing.configuration_unreadable);
         assert!(filing.begin(1, 1).is_none());
         assert_eq!(fs::read_to_string(&file).unwrap(), json);
         filing.save(Config::default()).unwrap();
-        assert!(filing.load_error.is_none());
-        assert!(Filing::load(file.clone()).load_error.is_none());
+        assert!(!filing.configuration_unreadable);
+        assert!(!Filing::load(file.clone()).configuration_unreadable);
     }
     for url in [
         "file:///tmp",
@@ -51,7 +203,7 @@ fn invalid_configuration_is_reported_without_rewriting_it() {
     )
     .unwrap();
     let invalid = Filing::load(file.clone());
-    assert!(invalid.load_error.is_some());
+    assert!(invalid.configuration_unreadable);
     assert!(!invalid.config.enabled);
     write_json(
         &file,
@@ -59,8 +211,8 @@ fn invalid_configuration_is_reported_without_rewriting_it() {
     )
     .unwrap();
     let mut filing = Filing::load(file.clone());
-    assert_eq!(filing.config.service_url().unwrap(), url);
-    assert_eq!(filing.config.model, "chat-fixture");
+    assert_eq!(filing.config.target().unwrap().0, url);
+    assert_eq!(filing.config.active().model, "chat-fixture");
     assert!(filing.begin(1, 1).is_some());
     write_json(
         &file,
@@ -69,7 +221,7 @@ fn invalid_configuration_is_reported_without_rewriting_it() {
     .unwrap();
     let filing = Filing::load(file.clone());
     assert!(!filing.config.enabled);
-    assert_eq!(filing.config.model, "local-choice");
+    assert_eq!(filing.config.active().model, "local-choice");
     assert!(matches!(filing.config.protocol, AiProtocol::JevSystemOne));
     fs::remove_file(file).unwrap();
 }
@@ -89,11 +241,7 @@ fn base_addresses_keep_the_gateway_prefix_and_full_endpoints_remain_exact() {
         ("http://127.0.0.1:8080/gateway/", "/gateway/v1/systemone"),
         ("http://[::1]:8080/v1/", "/v1/systemone"),
     ] {
-        let config = Config {
-            endpoint: address.into(),
-            ..Config::default()
-        };
-        let got = config.service_url().unwrap();
+        let got = AiProtocol::JevSystemOne.service_url(address).unwrap();
         let got = tauri::Url::parse(&got).unwrap();
         assert_eq!(got.path(), suffix);
         assert_eq!(got.origin(), endpoint(address).unwrap().origin());
@@ -104,6 +252,13 @@ fn base_addresses_keep_the_gateway_prefix_and_full_endpoints_remain_exact() {
             .unwrap(),
         "https://gateway.invalid/v1/chat/completions"
     );
+    for (protocol, route) in [
+        (AiProtocol::OpenAiChat, "chat/completions"),
+        (AiProtocol::JevSystemOne, "systemone"),
+    ] {
+        let exact = format!("https://gateway.invalid/v1/{route}");
+        assert_eq!(protocol.service_url(&exact).unwrap(), exact);
+    }
     assert!(endpoint("https://example.test/split\npath").is_err());
     assert!(endpoint(r"https://example.test\route").is_err());
     assert_eq!(
@@ -115,7 +270,7 @@ fn base_addresses_keep_the_gateway_prefix_and_full_endpoints_remain_exact() {
         DEFAULT_MODEL
     );
     assert!(model_name("", AiProtocol::OpenAiChat).is_err());
-    assert!(filing_preferences(&"字".repeat(501)).is_err());
+    assert!(filing_preferences(&"字".repeat(501)).is_ok());
     assert!(filing_preferences("two\nlines").is_ok());
     assert!(filing_preferences("nul\0").is_err());
     assert!(model_name("local\nname", AiProtocol::OpenAiChat).is_err());
@@ -138,25 +293,29 @@ fn choice_contract_contains_only_note_and_descriptions() {
     second.id = 8;
     let folders = [folder("/never-send/private-folder".into()), second];
     let input_data = request(&"测".repeat(7000), &folders, DEFAULT_MODEL).unwrap();
-    let body = input_data.systemone();
+    let preference = "多个目录都合适时，优先研发目录。";
+    let body = input_data.systemone(preference);
     assert_eq!(body["state"].as_str().unwrap().chars().count(), 6000);
     assert_eq!(body["model"], "jev-latest");
-    let chat = input_data.chat(StructuredMode::NativeTool, "");
+    let chat = input_data.chat(StructuredMode::NativeTool, preference);
     assert_eq!(chat["tools"][0]["function"]["name"], "destination");
     let input = chat["messages"][1]["content"].as_str().unwrap();
     assert!(input.contains(body["state"].as_str().unwrap()));
     assert!(input.contains(r#""folder_7":"研发：项目设计与代码评审""#));
+    let user: Value = serde_json::from_str(input).unwrap();
+    assert_eq!(user["document"], body["state"]);
+    assert_eq!(user["user_preferences"], preference);
     for mode in [
         StructuredMode::JsonSchema,
         StructuredMode::NativeTool,
-        StructuredMode::PromptJson,
+        StructuredMode::JsonObject,
     ] {
         let chat = input_data.chat(mode, "");
         let system = chat["messages"][0]["content"].as_str().unwrap();
         assert!(!system.contains(&folders[0].description));
         assert_eq!(
             system.contains("JSON Schema"),
-            mode == StructuredMode::PromptJson
+            mode == StructuredMode::JsonObject
         );
     }
     assert!(chat.get("questions").is_none());
@@ -183,6 +342,7 @@ fn choice_contract_contains_only_note_and_descriptions() {
         .is_err()
     );
     let item = &body["questions"]["destination"];
+    assert!(item["instructions"].as_str().unwrap().contains(preference));
     assert_eq!(item["type"], "choice");
     assert_eq!(item["criteria"]["folder_7"], "研发：项目设计与代码评审");
     assert!(item["criteria"]["other"].is_string());
@@ -257,7 +417,7 @@ fn choice_contract_contains_only_note_and_descriptions() {
 fn one_attempt_per_saved_revision_and_manual_override_wins() {
     let mut state = Filing {
         config: Config::default(),
-        load_error: None,
+        configuration_unreadable: false,
         file: PathBuf::new(),
         sequence: 0,
         attempts: HashMap::new(),
@@ -397,57 +557,110 @@ fn loopback_choice_requires_confirmation_before_writing() {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     const TEXT: &str = "# 周会记录\n本次会议集中讨论新版本的研发设计与代码评审计划。";
+    const PREFERENCE: &str = "归入内容最具体的项目目录。";
+    const MODEL: &str = "filing-fixture";
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let gateway = Config {
-        endpoint: format!("http://{}/gateway", listener.local_addr().unwrap()),
-        model: "local-choice".into(),
-        ..Config::default()
-    };
-    let url = gateway.service_url().unwrap();
+    let base_url = format!("http://{}/gateway", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
-            .unwrap();
-        let mut reader = BufReader::new(&stream);
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        assert_eq!(line, "POST /gateway/v1/systemone HTTP/1.1\r\n");
-        let mut headers = HashMap::new();
-        loop {
-            line.clear();
+        for (route, key, reject_temperature) in [
+            ("chat/completions", "chat-fixture", true),
+            ("chat/completions", "chat-fixture", false),
+            ("systemone", "jev-fixture", false),
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut line = String::new();
             reader.read_line(&mut line).unwrap();
-            if line == "\r\n" {
-                break;
+            assert_eq!(line, format!("POST /gateway/v1/{route} HTTP/1.1\r\n"));
+            let mut headers = HashMap::new();
+            loop {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" {
+                    break;
+                }
+                let (name, value) = line.trim_end().split_once(':').unwrap();
+                headers.insert(name.to_ascii_lowercase(), value.trim().to_owned());
             }
-            let (name, value) = line.trim_end().split_once(':').unwrap();
-            headers.insert(name.to_ascii_lowercase(), value.trim().to_owned());
+            assert_eq!(headers["authorization"], format!("Bearer {key}"));
+            assert_eq!(headers["content-type"], "application/json");
+            let mut body = vec![0; headers["content-length"].parse().unwrap()];
+            reader.read_exact(&mut body).unwrap();
+            let json: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["model"], MODEL);
+            let criteria = json!({
+                "folder_7":"研发：项目设计与代码评审",
+                "other":"其他：没有合适的目录，或信息不足"
+            });
+            let (status, answer) = if route == "systemone" {
+                assert_eq!(json.as_object().unwrap().len(), 3);
+                assert_eq!(json["state"], TEXT);
+                let questions = json["questions"].as_object().unwrap();
+                assert_eq!(questions.len(), 1);
+                let decision = &questions["destination"];
+                assert_eq!(decision["type"], "choice");
+                assert!(
+                    decision["instructions"]
+                        .as_str()
+                        .unwrap()
+                        .contains(PREFERENCE)
+                );
+                assert_eq!(decision["criteria"], criteria);
+                (
+                    "200 OK",
+                    json!({"answers":{"destination":{"type":"choice","choice":"folder_7"}}}),
+                )
+            } else {
+                assert_eq!(json["top_p"], 1);
+                let format = &json["response_format"]["json_schema"];
+                assert_eq!(format["strict"], true);
+                assert_eq!(
+                    format["schema"]["properties"]["choice"]["enum"],
+                    json!(["folder_7", "other"])
+                );
+                let messages = json["messages"].as_array().unwrap();
+                assert_eq!(messages[0]["role"], "system");
+                assert!(
+                    messages[0]["content"]
+                        .as_str()
+                        .unwrap()
+                        .contains("归档助手")
+                );
+                let input: Value =
+                    serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
+                assert_eq!(
+                    input,
+                    json!({"document":TEXT,"candidate_folders":criteria,"user_preferences":PREFERENCE})
+                );
+                if reject_temperature {
+                    assert_eq!(json["temperature"], 0);
+                    (
+                        "400 Bad Request",
+                        json!({"error":{"param":"temperature","code":"unsupported_value"}}),
+                    )
+                } else {
+                    assert!(json.get("temperature").is_none());
+                    let result =
+                        json!({"choice":"folder_7","confidence":"high","reason":"匹配研发设计"})
+                            .to_string();
+                    (
+                        "200 OK",
+                        json!({"choices":[{"finish_reason":"stop","message":{"content":result}}]}),
+                    )
+                }
+            };
+            let answer = answer.to_string();
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                answer.len()
+            )
+            .unwrap();
+            stream.write_all(answer.as_bytes()).unwrap();
         }
-        assert_eq!(headers["authorization"], "Bearer local-fixture");
-        assert_eq!(headers["content-type"], "application/json");
-        let mut body = vec![0; headers["content-length"].parse().unwrap()];
-        reader.read_exact(&mut body).unwrap();
-        let json: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(json.as_object().unwrap().len(), 3);
-        assert_eq!(json["model"], "local-choice");
-        assert_eq!(json["state"], TEXT);
-        let questions = json["questions"].as_object().unwrap();
-        assert_eq!(questions.len(), 1);
-        let decision = &questions["destination"];
-        assert_eq!(decision["type"], "choice");
-        assert!(decision["instructions"].as_str().unwrap().contains("other"));
-        assert_eq!(
-            decision["criteria"],
-            json!({"folder_7":"研发：项目设计与代码评审","other":"其他：没有合适的目录，或信息不足"})
-        );
-        let answer = br#"{"answers":{"destination":{"type":"choice","choice":"folder_7"}}}"#;
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
-            answer.len()
-        )
-        .unwrap();
-        stream.write_all(answer).unwrap();
     });
 
     let base = std::env::temp_dir().join(format!("jot-loopback-filing-{}", std::process::id()));
@@ -471,20 +684,24 @@ fn loopback_choice_requires_confirmation_before_writing() {
     filing.config.enabled = true;
     let ticket = filing.begin(id, version).unwrap();
     verify_saved_note(&notes, id, version).unwrap();
-    let payload = request(
-        notes.filing_text(id, version).unwrap(),
-        &candidates,
-        &gateway.model,
-    )
-    .unwrap();
-    let result = query_model(
-        gateway.protocol,
-        &url,
-        &payload,
-        "",
-        &candidates,
-        |payload| Ok(send(&url, "local-fixture", payload)),
-    );
+    let payload = request(notes.filing_text(id, version).unwrap(), &candidates, MODEL).unwrap();
+    let query = |protocol: AiProtocol, key: &str| {
+        let url = protocol.service_url(&base_url).unwrap();
+        query_model(
+            protocol,
+            &url,
+            &payload,
+            PREFERENCE,
+            &candidates,
+            |payload| Ok(send(&url, key, payload)),
+        )
+    };
+    let chat = query(AiProtocol::OpenAiChat, "chat-fixture")
+        .unwrap()
+        .unwrap();
+    assert_eq!(chat.folder.id, 7);
+    assert_eq!(chat.reason.as_deref(), Some("匹配研发设计"));
+    let result = query(AiProtocol::JevSystemOne, "jev-fixture");
     server.join().unwrap();
     let proposal = filing
         .propose(id, version, ticket, result.map_err(|e| e.to_string()))

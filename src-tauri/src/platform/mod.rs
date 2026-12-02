@@ -5,7 +5,7 @@ pub(crate) use contract::{
     CredentialStore, DesktopIntegration, FileManager, HostBackend, ShortcutBackend, StorageBackend,
     WindowPlatform,
 };
-pub(crate) use credentials::{CredentialError, CredentialKind, KeyAction};
+pub(crate) use credentials::{CredentialError, CredentialKind, FILING_KEY_ACCOUNT, KeyAction};
 
 #[cfg_attr(target_os = "macos", path = "macos/mod.rs")]
 #[cfg_attr(windows, path = "windows/mod.rs")]

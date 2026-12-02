@@ -80,5 +80,5 @@ sequenceDiagram
     end
 ```
 
-- 用户发起归档后，后端按显式协议生成请求。OpenAI Chat 使用工具调用，自定义完整地址使用结构化提示词。Jev SystemOne 将候选目录编码为 Jev `choice` 协议的 `questions.destination`（选项键如 `folder_<id>`，含名称与用途说明，`other` 表示无匹配）。
+- OpenAI Chat 使用系统提示词和 JSON Schema 约定输出，通过 `choice` 匹配候选目录 ID。默认使用 temperature 0 和 top_p 1。服务明确拒绝某个采样参数时，仅省略该参数。结构化模式可回退到严格工具调用或 JSON 模式，结果使用同一结构校验。Jev SystemOne 发送 `questions.destination` 类型为 `choice` 的问题，并读取 `answers.destination.choice`。两种协议都提供候选目录名称、用途说明和归档偏好，并用 `other` 表示无匹配。系统凭据按协议保存。
 - 远程地址强制 HTTPS（仅 `127.0.0.1` 与 `[::1]` 允许 HTTP），不跟随重定向，单次请求超时 25 秒，对超时、连接失败或 502/503/504 会在 750 毫秒后重试一次。相关实现位于 [settings/filing.rs](../src-tauri/src/settings/filing.rs)。

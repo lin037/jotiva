@@ -57,8 +57,9 @@ impl CredentialStore for Native {
         kind: CredentialKind,
         url: &str,
     ) -> Result<(), CredentialError> {
+        let title = format!("Jotiva · {}", kind.prompt_target(url));
         let out = Command::new("zenity")
-            .args(["--password", "--title", &format!("Jotiva · {url}")])
+            .args(["--password", "--title", &title])
             .output()
             .map_err(|e| format!("无法打开 zenity 密码输入框：{e}"))?;
         if !out.status.success() {

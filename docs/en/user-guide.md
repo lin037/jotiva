@@ -91,13 +91,13 @@ Jotiva separates active project directories from incoming quick thoughts so you 
 
 Right-click the file tree background to add a folder. Use the context menu or F2 to rename a workspace folder inline. Drop Markdown or text files from your file manager onto a workspace or archive folder, or copy the files, select the folder, and paste. Jotiva opens the copies and adds a number to duplicate filenames. Drag the divider above Window Notes to resize the file tree and notes panel. Drag the divider between the attached and offline sections to resize them. When Offline is collapsed, drag its divider up to expand it.
 
-### Smart folder suggestions with Jev (optional)
-Jev filing is **off by default**. Even when enabled, data is sent only when you explicitly click **File with Jev**:
+### AI folder suggestions (optional)
+AI Filing is **off by default**. When enabled, click **AI Filing** to request a folder suggestion.
 
-1. In **Settings → Filing**, choose **Jev SystemOne**, **OpenAI Chat** or a full endpoint URL, and enter your service URL and model name (remote endpoints require HTTPS; local development endpoints can use `127.0.0.1` or `[::1]`).
-2. Click **Set up API key…** to save the token in your system credential store (macOS Keychain, Windows Credential Manager, or Linux system keyring). Enable **Allow Jev filing** and save.
-3. Right-click an imported archive folder in the sidebar, open **Archive folder settings…**, give it a clear display name and **Description** (for example, "Backend incident reports and SQL query debugging notes"), and check **Include in Jev filing**.
-4. Open a saved note in Inbox (with at least 20 letters or digits) and click **File with Jev**. Jotiva trims leading/trailing whitespace and sends up to the first 6,000 characters along with eligible folder names and descriptions. When a folder matches, Jotiva moves the file **only after you confirm**.
+1. In **Settings → AI Filing**, choose **Jev SystemOne** or **OpenAI Chat** and enter a base URL and model name. Remote services require HTTPS. Local development endpoints can use `127.0.0.1` or `[::1]`.
+2. Use **Set up API key…** in the **API key** row to enter your key in the system dialog. The credential store keeps a separate key for each protocol. Optionally add filing preferences and use **Test connection** to check the service. Enable **AI Filing** and save.
+3. Right-click an imported archive folder in the sidebar, open **Archive folder settings…**, fill in its display name and description, and allow AI Filing to suggest the folder.
+4. Open a saved document in Inbox and click **AI Filing**. The document must contain at least 20 letters or digits. Jotiva sends up to 6,000 characters of the document, eligible folder names and descriptions, and the selected protocol's filing preferences. Jotiva moves the file only after you confirm the suggestion.
 
 <details>
 <summary>Default Inbox folder paths on disk</summary>

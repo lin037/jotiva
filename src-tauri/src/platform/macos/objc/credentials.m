@@ -17,8 +17,7 @@ static BOOL validKey(NSString *key) {
     return YES;
 }
 
-// A key belongs to the exact URL it was supplied for. Old unscoped credentials
-// cannot authenticate to a new address. The WebView sees only their presence.
+// Validate the stored account. The WebView sees only the key's presence.
 static OSStatus readKey(NSDictionary *query, NSString *endpoint, BOOL interactive, NSString **key) {
     NSMutableDictionary *lookup = query.mutableCopy;
     lookup[(__bridge id)kSecReturnData] = @YES;
@@ -79,7 +78,7 @@ int jot_filing_credential(const char *service, const char *scope, const char *en
         void (^prompt)(void) = ^{
             NSAlert *alert = [NSAlert new];
             alert.messageText = [NSString stringWithUTF8String:labels[0]];
-            alert.informativeText = [NSString stringWithFormat:@"%@\n\n%@", [NSString stringWithUTF8String:labels[1]], [NSString stringWithUTF8String:endpoint]];
+            alert.informativeText = [NSString stringWithFormat:@"%@\n\n%@", [NSString stringWithUTF8String:labels[1]], [NSString stringWithUTF8String:labels[5]]];
             NSSecureTextField *field = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 340, 24)];
             field.placeholderString = [NSString stringWithUTF8String:labels[2]];
             [field setAccessibilityLabel:field.placeholderString];
