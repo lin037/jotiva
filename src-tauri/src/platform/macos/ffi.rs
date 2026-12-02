@@ -42,7 +42,7 @@ unsafe extern "C" {
         window: *mut std::ffi::c_void,
         callback: extern "C" fn(*const c_char),
     );
-    pub(super) fn jot_hotkeys_start(callback: extern "C" fn(u32)) -> i32;
+    pub(super) fn jot_hotkeys_start(callback: extern "C" fn(u32, bool)) -> i32;
     pub(super) fn jot_hotkey_register(id: u32, key: *const c_char, modifiers: u32) -> i32;
     pub(super) fn jot_hotkey_unregister(id: u32) -> i32;
     pub(super) fn jot_filing_credential(

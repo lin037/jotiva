@@ -160,8 +160,8 @@ export const readSettings = () =>
 export const readUpdate = () =>
   invoke<Status>("read_update");
 
-export const recordShortcut = (args: { active: boolean }) =>
-  invoke<void>("record_shortcut", args);
+export const recordShortcut = (args: { session: number | null }) =>
+  invoke<boolean>("record_shortcut", args);
 
 export const renameTheme = (args: { file: string; title: string }) =>
   invoke<void>("rename_theme", args);

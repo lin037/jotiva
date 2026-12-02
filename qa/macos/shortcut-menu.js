@@ -99,7 +99,7 @@ async function verify() {
     recorder.click();
     await wait(() => recorder.getAttribute("aria-pressed") === "true", "recorder did not start");
     await key("post-" + letter);
-    await wait(() => received.at(-1) === "Super+Key" + letter.toUpperCase() &&
+    await wait(() => received.at(-1)?.chord === "Super+Key" + letter.toUpperCase() &&
       recorder.getAttribute("aria-pressed") === "false", "AppKit did not record Cmd+" + letter);
   }
   await wait(async () => (await run("read_settings")).preferences.local.settings === "Super+KeyJ", "Save did not persist");

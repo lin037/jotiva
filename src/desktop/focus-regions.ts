@@ -21,7 +21,7 @@ function name(region: HTMLElement) {
 export function bindFocusRegions() {
   window.addEventListener("keydown", event => {
     if (event.code !== "F6" || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.defaultPrevented
-      || document.querySelector('dialog[open], [popover]:not(.jot-tooltip):popover-open, .recording-key[aria-pressed="true"]')) return;
+      || document.querySelector('dialog[open], [popover]:not(.jot-tooltip):popover-open, [data-shortcut-capture]')) return;
     const regions = Array.from(document.querySelectorAll<HTMLElement>(regionSelector)).filter(visible);
     if (!regions.length) return;
     event.preventDefault();

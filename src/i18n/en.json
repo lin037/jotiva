@@ -1,4 +1,12 @@
 {
+  "查看快捷键录入说明": "About recording shortcuts",
+  "即使正在使用其他应用，也可以触发这些操作。": "These shortcuts work while you are using other apps.",
+  "点击当前键位，然后按下新组合键。若键位与其他操作冲突，可选择是否替换。": "Click the current shortcut and press a new key combination. If it is already assigned, you can choose whether to replace the other assignment.",
+  "按组合键搜索": "Search by pressing a shortcut",
+  "按下要搜索的快捷键，按 Esc 取消。": "Press a shortcut to search, or Esc to cancel.",
+  "筛选快捷键": "Filter shortcuts",
+  "全部快捷键": "All shortcuts",
+  "没有匹配的快捷键": "No matching shortcuts",
   "请从原安装渠道更新。": "Update through your original installation channel.",
   "查看界面主题说明": "About interface themes",
   "主题决定界面配色和样式，浅色或深色由下方的界面模式决定。可在「我的主题」导入 CSS。": "Themes set the interface colors and styling. Use Appearance mode below to switch between light and dark. Import CSS under My themes.",

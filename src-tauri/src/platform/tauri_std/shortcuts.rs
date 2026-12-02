@@ -14,14 +14,13 @@ impl crate::platform::ShortcutBackend for crate::platform::Native {
     fn record(_window: Option<&tauri::WebviewWindow>) -> Result<(), String> {
         Ok(())
     }
-    fn watch_shortcuts(callback: extern "C" fn(u32)) -> Result<(), String> {
+    fn watch_shortcuts(callback: extern "C" fn(u32, bool)) -> Result<(), String> {
         // Window commands remain available in display sessions without global registration.
         let plugin = tauri_plugin_global_shortcut::Builder::new()
             .with_handler(move |app, key, event| {
-                if event.state == ShortcutState::Pressed {
-                    let id = key.id();
-                    let _ = app.run_on_main_thread(move || callback(id));
-                }
+                let id = key.id();
+                let pressed = event.state == ShortcutState::Pressed;
+                let _ = app.run_on_main_thread(move || callback(id, pressed));
             })
             .build();
         if let Err(error) = crate::desktop::app().plugin(plugin) {

@@ -67,7 +67,7 @@
     gap: var(--jot-space-2) var(--jot-space-4);
     padding-block: var(--jot-space-4);
   }
-  .settings-action-copy, .shortcut-actions > input { flex: 1 1 13rem; min-width: 0; }
+  .settings-action-copy { flex: 1 1 13rem; min-width: 0; }
   .settings-action-copy > :first-child, .settings-update > p { margin: 0; }
   .settings-action-copy > p { margin: var(--jot-space-1) 0 0; }
   .settings-action-copy > p:empty { margin: 0; }
@@ -75,6 +75,7 @@
   .settings-save-actions { margin-block-end: var(--jot-space-2); }
   .settings-save-actions > [role="status"] { flex: 1; min-width: 0; margin: 0; }
   .shortcut-actions > [role="status"] { flex-basis: 100%; margin: 0; }
+  .shortcut-actions > [role="status"]:empty, .shortcut-actions > .settings-field-controls:empty { display: none; }
   .settings-update { display: grid; gap: var(--jot-space-2); padding-block: var(--jot-space-4); }
   .settings-update > .settings-field-controls:not(:has(> button:not([hidden]))) { display: none; }
   .settings-field input, .settings-field select { width: auto; min-inline-size: 0; max-width: 100%; }
@@ -82,7 +83,18 @@
   .settings-field input[type="number"] { width: 4rem; }
   .settings-field input[type="checkbox"] { accent-color: var(--jot-color-accent); }
   .settings-detail { font-size: var(--jot-type-small); margin: var(--jot-space-2) 0; overflow-wrap: anywhere; }
-  .shortcut-actions { position: sticky; top: 0; z-index: 1; }
+  .shortcut-actions { position: sticky; top: 0; z-index: 1; gap: var(--jot-space-2) var(--jot-space-3); }
+  .shortcut-actions > select { width: auto; min-width: 0; max-width: 100%; }
+  .shortcut-search { position: relative; flex: 1 1 12rem; min-width: 0; }
+  .shortcut-search input { width: 100%; padding-inline-end: calc(var(--jot-control-height) + var(--jot-space-2)); }
+  .shortcut-search .icon-button {
+    position: absolute;
+    inset-inline-end: var(--jot-space-1);
+    inset-block-start: 50%;
+    translate: 0 -50%;
+  }
+  .shortcut-reset.jot-button { margin-inline-start: auto; color: var(--jot-color-muted); border-color: transparent; background: transparent; }
+  .shortcut-reset.jot-button:hover { color: var(--jot-color-text); background: var(--jot-color-hover); }
   .recording-key { min-width: 4.4rem; }
   .recording-key[aria-pressed="true"] { border-color: var(--jot-color-accent); }
   .settings-key { font: var(--jot-type-body)/1 var(--jot-font-ui); color: var(--jot-color-muted); }

@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, fs, io, path::PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::storage::write_json;
-use shortcuts::Bindings;
+use shortcuts::{Bindings, Capture};
 
 const STANDALONE_KEY: &str = "Alt+Shift+Space";
 
@@ -75,7 +75,7 @@ pub struct Settings {
     pub preferences: Preferences,
     pub bindings: Bindings,
     pub shortcut_error: Option<String>,
-    pub recording: bool,
+    pub capture: Capture,
 }
 
 impl Settings {
@@ -91,7 +91,7 @@ impl Settings {
             preferences,
             bindings,
             shortcut_error: None,
-            recording: false,
+            capture: Capture::default(),
         })
     }
 

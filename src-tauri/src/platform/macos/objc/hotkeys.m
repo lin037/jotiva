@@ -3,24 +3,27 @@
 
 static const OSType signature = 'JOTD';
 static NSMutableDictionary<NSNumber *, NSValue *> *registered;
-static void (*pressed)(uint32_t);
+static void (*hotkey_event)(uint32_t, bool);
 
-static OSStatus handle_press(EventHandlerCallRef next, EventRef event, void *context) {
+static OSStatus handle_hotkey(EventHandlerCallRef next, EventRef event, void *context) {
     (void)next;
     (void)context;
     EventHotKeyID key;
     OSStatus result = GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID,
         NULL, sizeof(key), NULL, &key);
     if (result != noErr || key.signature != signature) return eventNotHandledErr;
-    pressed(key.id);
+    hotkey_event(key.id, GetEventKind(event) == kEventHotKeyPressed);
     return noErr;
 }
 
-OSStatus jot_hotkeys_start(void (*callback)(uint32_t)) {
-    pressed = callback;
+OSStatus jot_hotkeys_start(void (*callback)(uint32_t, bool)) {
+    hotkey_event = callback;
     registered = [NSMutableDictionary dictionary];
-    EventTypeSpec event = {kEventClassKeyboard, kEventHotKeyPressed};
-    return InstallApplicationEventHandler(handle_press, 1, &event, NULL, NULL);
+    EventTypeSpec events[] = {
+        {kEventClassKeyboard, kEventHotKeyPressed},
+        {kEventClassKeyboard, kEventHotKeyReleased},
+    };
+    return InstallApplicationEventHandler(handle_hotkey, 2, events, NULL, NULL);
 }
 
 // WebKit KeyboardEvent.code and Carbon both describe the physical key.
@@ -79,20 +82,32 @@ static NSString *recorded_key(NSEvent *event) {
 }
 
 // AppKit handles menu key equivalents before WKWebView receives keydown.
-// Use a local monitor only while the user records in the settings window.
+// The monitor only consumes settings input during capture, including repeats
+// of the captured key after the WebView has finished the capture.
 void jot_record_shortcut(void *window, void (*recorded)(const char *)) {
     static id monitor;
+    static __weak NSWindow *settings;
+    static __weak NSWindow *heldWindow;
+    static UInt16 heldKey;
     void (^change)(void) = ^{
-        if (monitor) { [NSEvent removeMonitor:monitor]; monitor = nil; }
-        if (!window) return;
-        __weak NSWindow *settings = (__bridge NSWindow *)window;
-        monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
-            if (!settings || !settings.isKeyWindow || event.window != settings) return event;
-            NSString *chord = recorded_key(event);
-            if (!chord) return event;
-            if (!event.isARepeat) recorded(chord.UTF8String);
-            return nil;
-        }];
+        settings = (__bridge NSWindow *)window;
+        if (monitor || !window) return;
+        monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp
+            handler:^NSEvent *(NSEvent *event) {
+                if (heldWindow && event.window == heldWindow && event.keyCode == heldKey) {
+                    if (event.type == NSEventTypeKeyDown && event.isARepeat) return nil;
+                    heldWindow = nil;
+                }
+                if (event.type != NSEventTypeKeyDown || !settings.isKeyWindow || event.window != settings) return event;
+                NSString *chord = recorded_key(event);
+                if (!chord) return event;
+                if (!event.isARepeat) {
+                    heldWindow = settings;
+                    heldKey = event.keyCode;
+                    recorded(chord.UTF8String);
+                }
+                return nil;
+            }];
     };
     if (NSThread.isMainThread) change(); else dispatch_sync(dispatch_get_main_queue(), change);
 }

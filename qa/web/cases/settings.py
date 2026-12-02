@@ -94,6 +94,11 @@ def verify_shortcut_settings(browser, url):
       });
       window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
         if(cmd==='read_settings') return {preferences:saved(), defaults, trusted:true, shortcutError:null};
+        if(cmd==='record_shortcut') {
+          if (args.session !== null) window.lastCaptureSession = args.session;
+          window.captureSession = args.session;
+          return args.session !== null;
+        }
         if(cmd==='save_settings') {
           if(window.rejectKey) throw Error('该组合已被其他应用登记');
           localStorage.setItem('qa:keys', JSON.stringify(args.preferences));
@@ -116,22 +121,85 @@ def verify_shortcut_settings(browser, url):
     find.fill("侧栏")
     expect(record).to_be_visible()
     expect(settings.locator("#key-local-openFile")).to_be_hidden()
+    find.evaluate("""el => {
+      el.dispatchEvent(new CompositionEvent('compositionstart', {bubbles:true}));
+      el.value = "Aa'a";
+      el.dispatchEvent(new InputEvent('input', {bubbles:true, isComposing:true, data:"Aa'a"}));
+    }""")
+    expect(record).to_be_visible()
+    expect(settings.get_by_text("没有匹配的快捷键")).to_be_hidden()
+    find.evaluate("""el => {
+      el.value = "打开文档";
+      el.dispatchEvent(new CompositionEvent('compositionend', {bubbles:true, data:"打开文档"}));
+    }""")
+    expect(record).to_be_hidden()
+    expect(settings.locator("#key-local-openFile")).to_be_visible()
+
+    search_key = settings.get_by_role("button", name="按组合键搜索")
+    scope = settings.get_by_role("combobox", name="筛选快捷键")
+    find.fill("")
+    scope.select_option("global")
+    expect(settings.locator("#key-quick")).to_be_visible()
+    expect(record).to_be_hidden()
+    scope.select_option("local")
+    expect(record).to_be_visible()
+    expect(settings.locator("#key-quick")).to_be_hidden()
+    scope.select_option("all")
+    search_key.click()
+    expect(search_key).to_have_attribute("aria-pressed", "true")
+    settings.keyboard.press("Meta+Shift+l")
+    expect(find).to_have_value("⇧⌘L")
+    expect(record).to_be_visible()
+    expect(settings.locator("#key-local-openFile")).to_be_hidden()
+    expect(search_key).to_have_attribute("aria-pressed", "false")
+    settings.wait_for_function("window.captureSession === null")
+
+    search_key.click()
+    expect(search_key).to_have_attribute("aria-pressed", "true")
+    settings.evaluate("""testEvent('desktop:shortcut-recorded', {
+      session: lastCaptureSession - 1, chord: 'shift+control+Space'
+    })""")
+    expect(search_key).to_have_attribute("aria-pressed", "true")
+    settings.evaluate("""testEvent('desktop:shortcut-recorded', {
+      session: captureSession, chord: 'shift+control+Space'
+    })""")
+    expect(find).to_have_value("⌃⇧空格")
+    expect(settings.locator("#key-quick")).to_be_visible()
+    expect(record).to_be_hidden()
+    scope.select_option("custom")
+    expect(settings.get_by_text("没有匹配的快捷键")).to_be_visible()
+    scope.select_option("all")
+
+    search_key.click()
+    expect(search_key).to_have_attribute("aria-pressed", "true")
+    settings.keyboard.press("F6")
+    expect(find).to_have_value("F6")
+    expect(settings.get_by_text("切换界面区域（前进 / 后退）")).to_be_visible()
+    search_key.click()
+    expect(search_key).to_have_attribute("aria-pressed", "true")
+    find.click()
+    settings.wait_for_function("window.captureSession === null")
+    expect(search_key).to_have_attribute("aria-pressed", "false")
+    find.fill("侧栏")
     record.click()
+    expect(record).to_have_text("正在录入…")
     settings.keyboard.press("Escape")
     expect(record).to_have_text("⇧⌘L")
     record.click()
+    expect(record).to_have_text("正在录入…")
     # AppKit recorded a menu equivalent before it could reach the WebView.
-    settings.evaluate("testEvent('desktop:shortcut-recorded', 'Super+Shift+KeyY')")
+    settings.evaluate("testEvent('desktop:shortcut-recorded', {session:captureSession, chord:'Super+Shift+KeyY'})")
     conflict = settings.get_by_role("button", name="替换原快捷键")
     expect(conflict).to_be_visible()
     expect(settings.get_by_text("该快捷键已被「显示或隐藏素材便签栏」使用")).to_be_visible()
     settings.evaluate("window.rejectKey=true")
     conflict.click()
-    expect(settings.locator(".shortcut-actions [role=status]")).to_contain_text("该组合已被其他应用登记")
+    expect(settings.locator(".shortcut-actions").get_by_role("status")).to_contain_text("该组合已被其他应用登记")
     expect(side).to_have_attribute("aria-keyshortcuts", "Shift+Meta+L")
     settings.evaluate("window.rejectKey=false")
     record.click()
-    settings.evaluate("testEvent('desktop:shortcut-recorded', 'Super+Shift+KeyY')")
+    expect(record).to_have_text("正在录入…")
+    settings.evaluate("testEvent('desktop:shortcut-recorded', {session:captureSession, chord:'Super+Shift+KeyY'})")
     conflict.click()
     expect(side).to_have_attribute("aria-keyshortcuts", "Shift+Meta+Y")
     find.fill("全局")

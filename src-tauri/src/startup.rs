@@ -140,7 +140,12 @@ pub(crate) fn run() {
             if window.label() == windows::SETTINGS
                 && matches!(event, WindowEvent::Focused(false) | WindowEvent::Destroyed)
             {
-                window.state::<Mutex<Settings>>().lock().unwrap().recording = false;
+                window
+                    .state::<Mutex<Settings>>()
+                    .lock()
+                    .unwrap()
+                    .capture
+                    .session = None;
                 let _ = crate::platform::Native::record(None);
             }
             if matches!(event, WindowEvent::Destroyed) {

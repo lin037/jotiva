@@ -226,7 +226,8 @@ pub(crate) async fn save_settings(
         }
         {
             let mut settings = state.lock().unwrap();
-            updated.recording = settings.recording;
+            updated.capture = std::mem::take(&mut settings.capture);
+            updated.capture.retain_registered(&updated.bindings);
             *settings = updated;
         }
         if previous.dock != dock {
@@ -240,13 +241,25 @@ pub(crate) async fn save_settings(
 }
 
 #[tauri::command]
-pub(crate) fn record_shortcut(window: WebviewWindow, active: bool) -> Result<(), String> {
+pub(crate) async fn record_shortcut(
+    window: WebviewWindow,
+    session: Option<u32>,
+) -> Result<bool, String> {
     if window.label() != windows::SETTINGS {
         return Err("在设置窗口录入快捷键".into());
     }
-    crate::platform::Native::record(active.then_some(&window))?;
-    window.state::<Mutex<Settings>>().lock().unwrap().recording = active;
-    Ok(())
+    windows::on_main_thread(move || {
+        let session = session.filter(|_| window.is_focused().unwrap_or(false));
+        Native::record(session.map(|_| &window))?;
+        window
+            .state::<Mutex<Settings>>()
+            .lock()
+            .unwrap()
+            .capture
+            .session = session;
+        Ok(session.is_some())
+    })
+    .await
 }
 
 #[tauri::command]

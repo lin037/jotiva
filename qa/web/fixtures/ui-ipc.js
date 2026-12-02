@@ -26,7 +26,8 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
       const preferences = {quick:'Control+Alt+KeyJ', dock:null, search:null};
       return {preferences, defaults:preferences, trusted:false, shortcutError:null};
     }
-    if (cmd==='record_shortcut' || cmd==='quick_presented') return;
+    if (cmd==='record_shortcut') return args.session !== null;
+    if (cmd==='quick_presented') return;
     if (cmd==='new_quick') { window.createdQuick=(window.createdQuick ?? 0)+1; return; }
     if (cmd==='drag_window') { window.windowDrags=(window.windowDrags || 0) + 1; return; }
     if (cmd==='note_action' && args.action.kind==='rename') {

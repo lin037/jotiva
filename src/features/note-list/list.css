@@ -15,9 +15,9 @@
 @layer jot-ui {
   .spotlight { padding:12px; height:100%; }
   .spotlight-dialog { width:min(540px,90vw); height:min(460px,80vh); padding:0; }
-  .center-filters,.center-footer,.settings-filters,.card-tools { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-  .center-filters button,.settings-filters button { border-radius:20px; }
-  .center-filters [aria-pressed=true],.settings-filters [aria-pressed=true] { background:var(--jot-color-active); }
+  .center-filters,.center-footer,.card-tools { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .center-filters button { border-radius:20px; }
+  .center-filters [aria-pressed=true] { background:var(--jot-color-active); }
   .center-footer { flex:none; justify-content:space-between; color:var(--jot-color-muted); font-size:var(--jot-type-small); border-top:1px solid var(--jot-color-line); padding:8px; }
   .command-mode .center-filters,.command-mode .note-browser { display:none; }
   .command-results { overflow:auto; flex:1; }

@@ -1,19 +1,23 @@
 import { onWindowEvent } from "../../api/events";
 import * as api from "../../api";
-import { field } from "./controls";
+import { field, select } from "./controls";
 import { t, message, bindLabel, localized } from "../../i18n";
 import { desktopPlatform } from "../../desktop/platform";
 import type { GlobalBindings, GlobalAction } from "../../api/settings";
 import { commands, effectiveShortcut, normalized, fixedShortcuts, globalActions, recordedShortcut, shortcutLabel } from "../../desktop/shortcuts";
 import { events } from "../../api";
 import { button, element, report } from "../../ui/dom";
+import { helpTip, withHelp } from "../../ui/help-tip";
+import { iconButton } from "../../ui/chrome";
 
 import type { SettingsView } from "../../api/settings";
 type Control = {label: string; button: HTMLButtonElement; clear: HTMLButtonElement};
 
 export async function mountShortcuts(page: HTMLElement, current: SettingsView, navigation: HTMLElement, content: HTMLElement, autoSaved: () => void) {
   let preferences: GlobalBindings = { ...current.preferences, local: { ...current.preferences.local } };
-  let recording: string | undefined;
+  let capture: { session: number; owner: HTMLButtonElement; command?: string; ready: boolean } | undefined;
+  let nextSession = 0;
+  let nativeCapture = Promise.resolve();
   const shortcuts = element("form");
   const controls = new Map<string, Control[]>();
   const status = element("p", "settings-detail muted", () => current.shortcutError ?? "");
@@ -30,10 +34,11 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   }
   function renderControl(id: string, {button, label, clear}: Control) {
     const value = valueOf(id);
-    bindLabel(button, "text", () => recording === id ? t("正在录入…") : shortcutLabel(value));
+    const recording = capture?.ready === true && capture.command === id;
+    bindLabel(button, "text", () => recording ? t("正在录入…") : shortcutLabel(value));
     bindLabel(button, "aria-label", () => message(label) + " " + button.textContent);
-    button.setAttribute("aria-pressed", String(recording === id));
-    bindLabel(button, "data-tip", () => recording === id ? t("取消") : t("录入"));
+    button.setAttribute("aria-pressed", String(recording));
+    bindLabel(button, "data-tip", () => recording ? t("取消") : t("录入"));
     clear.hidden = value == null;
   }
 
@@ -43,14 +48,40 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
     }
   }
 
-  async function record(id?: string) {
-    recording = id;
+  function renderCapture() {
     renderBindings();
+    const searching = capture?.ready === true && capture.owner === pressToSearch;
+    pressToSearch.setAttribute("aria-pressed", String(searching));
+    searchHint.hidden = !searching;
+  }
+
+  async function record(owner?: HTMLButtonElement, command?: string) {
+    if (owner && capture?.owner !== owner) owner.focus({ preventScroll: true });
+    const next = owner && capture?.owner !== owner ? {session: ++nextSession, owner, command, ready:false} : undefined;
+    if (!next && !capture) return nativeCapture;
+    capture?.owner.removeAttribute("data-shortcut-capture");
+    capture = next;
+    capture?.owner.setAttribute("data-shortcut-capture", "");
+    renderCapture();
+    // Keep arm/disarm requests ordered across focus, navigation, and rapid clicks.
+    const pending = nativeCapture.then(() => api.recordShortcut({session: next?.session ?? null}));
+    nativeCapture = pending.then(() => {}, () => {});
     try {
-      await api.recordShortcut({ active: id !== undefined });
+      const armed = await pending;
+      if (next && capture === next) {
+        if (armed) next.ready = true;
+        else {
+          next.owner.removeAttribute("data-shortcut-capture");
+          capture = undefined;
+        }
+        renderCapture();
+      }
     } catch (error) {
-      recording = undefined;
-      renderBindings();
+      if (capture === next) {
+        capture?.owner.removeAttribute("data-shortcut-capture");
+        capture = undefined;
+        renderCapture();
+      }
       throw error;
     }
   }
@@ -97,7 +128,7 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   }
   function createKeyField(id: string, label: string): HTMLElement {
     const fields = controls.get(id) ?? [];
-    const control = button("", () => record(recording === id ? undefined : id), "recording-key");
+    const control = button("", () => record(control, id), "recording-key");
     control.id = id.startsWith("global:") ? "key-" + id.slice(7) : "key-local-" + id;
     if (fields.length) control.id += "-" + (fields.length + 1);
     const clear = button(localized("清除"), () => setKey(id, null));
@@ -113,31 +144,40 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   const reset = button(localized("恢复默认"), async () => {
     await record();
     await persist({...current.defaults, notes:preferences.notes, local:{}});
-  });
+  }, "shortcut-reset");
   const shortcutActions = element("div", "settings-group shortcut-actions");
-  const buttons = element("div", "settings-field-controls");
-  buttons.append(reset);
   const searchKeys = element("input");
   searchKeys.type = "search";
   bindLabel(searchKeys, "placeholder", localized("搜索操作或快捷键"));
   bindLabel(searchKeys, "aria-label", () => searchKeys.placeholder);
-  const filters = element("div", "settings-filters");
-  let filter = "全部";
-  for (const label of ["全部","全局","应用与编辑器","已自定义"] as const) {
-    const chip = button(localized(label), () => {
-      filter = label;
-      for (const item of filters.children) item.setAttribute("aria-pressed", String(item === chip));
-      filterShortcuts();
-    });
-    chip.setAttribute("aria-pressed", String(label === filter));
-    filters.append(chip);
-  }
-  shortcutActions.append(searchKeys, filters, buttons);
+  const search = element("div", "shortcut-search");
+  const pressToSearch = iconButton("keys", localized("按组合键搜索"), localized("按组合键搜索"),
+    () => record(pressToSearch));
+  pressToSearch.setAttribute("aria-pressed", "false");
+  const searchHint = element("p", "settings-detail muted", localized("按下要搜索的快捷键，按 Esc 取消。"));
+  searchHint.id = "shortcut-search-hint";
+  pressToSearch.setAttribute("aria-describedby", searchHint.id);
+  searchHint.setAttribute("role", "status");
+  searchHint.hidden = true;
+  const filter = select("shortcut-filter", [
+    ["all", localized("全部快捷键")], ["global", localized("全局")],
+    ["local", localized("应用与编辑器")], ["custom", localized("已自定义")],
+  ], () => filterShortcuts());
+  bindLabel(filter, "aria-label", localized("筛选快捷键"));
+  const empty = element("p", "settings-detail muted", localized("没有匹配的快捷键"));
+  empty.setAttribute("role", "status");
+  empty.hidden = true;
+  search.append(searchKeys, pressToSearch);
+  shortcutActions.append(search, filter, reset, searchHint);
   const showShortcutFeedback = mountFeedback(shortcutActions);
   showShortcutFeedback();
   shortcuts.append(shortcutActions);
   const globalGroup = element("section", "settings-group");
-  globalGroup.append(element("h2", undefined, localized("全局快捷键")));
+  globalGroup.append(withHelp(element("h2", undefined, localized("全局快捷键")),
+    helpTip(localized("查看快捷键录入说明"), [
+      [localized("全局快捷键"), localized("即使正在使用其他应用，也可以触发这些操作。")],
+      [localized("录入"), localized("点击当前键位，然后按下新组合键。若键位与其他操作冲突，可选择是否替换。")],
+    ])));
   for (const [id, label] of globalActions) globalGroup.append(createKeyField("global:" + id, label));
   shortcuts.append(globalGroup);
   const groups = new Map<string, HTMLElement>();
@@ -156,50 +196,129 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   shortcuts.append(fixed);
   fixed.append(element("summary", undefined, localized("内置导航与系统快捷键（只读）")));
   for (const row of fixedShortcuts) fixed.append(field(() => message(row.label), element("kbd", "settings-key", row.key)));
+  shortcuts.append(empty);
+  let composing = false;
+  let query = "";
+  let searchChord: string | undefined;
+  let fixedOpenBeforeSearch: boolean | undefined;
   function filterShortcuts() {
-    const query = searchKeys.value.trim().toLocaleLowerCase();
+    let found = false;
     for (const section of [globalGroup, ...groups.values(), fixed]) {
       const heading = section.querySelector("h2")?.textContent ?? "";
       const rows = Array.from(section.querySelectorAll<HTMLElement>(".settings-field"));
       for (const row of rows) {
         const label = row.querySelector("label,span")?.textContent ?? "";
-        const key = row.querySelector(".recording-key,kbd")?.textContent ?? "";
         const id = row.dataset.command;
+        const binding = id ? valueOf(id) : null;
+        const key = id ? shortcutLabel(binding) : row.querySelector("kbd")?.textContent ?? "";
         const global = id?.startsWith("global:") ?? false;
         const custom = id && (global ? valueOf(id) !== current.defaults[id.slice(7) as GlobalAction] : Object.prototype.hasOwnProperty.call(preferences.local ?? {}, id));
-        row.hidden = (filter === "全局" && !global || filter === "应用与编辑器" && global || filter === "已自定义" && !custom) || !!query && !(heading + " " + label + " " + key).toLocaleLowerCase().includes(query);
+        const excluded = filter.value === "global" && !global || filter.value === "local" && global
+          || filter.value === "custom" && !custom;
+        const matches = searchChord
+          ? (id ? !!binding && normalized(binding) === searchChord : key.split(" / ").includes(shortcutLabel(searchChord)))
+          : !query || (heading + " " + label + " " + key).toLocaleLowerCase().includes(query);
+        row.hidden = excluded || !matches;
       }
       section.hidden = rows.every(row => row.hidden);
+      found ||= !section.hidden;
+    }
+    if (query || searchChord) {
+      fixedOpenBeforeSearch ??= fixed.open;
+      if (!fixed.hidden) fixed.open = true;
+    } else if (fixedOpenBeforeSearch !== undefined) {
+      fixed.open = fixedOpenBeforeSearch;
+      fixedOpenBeforeSearch = undefined;
+    }
+    empty.hidden = found;
+  }
+  function searchText() {
+    const next = searchKeys.value.trim().toLocaleLowerCase();
+    if (!searchChord && next === query) return;
+    query = next;
+    searchChord = undefined;
+    filterShortcuts();
+  }
+  searchKeys.addEventListener("compositionstart", () => { composing = true; });
+  searchKeys.addEventListener("compositionend", () => {
+    composing = false;
+    searchText();
+  });
+  searchKeys.addEventListener("input", event => {
+    if (!composing && !(event instanceof InputEvent && event.isComposing)) searchText();
+  });
+  window.addEventListener("jot:language", () => {
+    renderCapture();
+    if (searchChord) searchKeys.value = shortcutLabel(searchChord);
+    filterShortcuts();
+  });
+  shortcuts.addEventListener("submit", event => event.preventDefault());
+  function acceptChord(value: string) {
+    if (!capture) return;
+    const chord = normalized(value);
+    if (capture.command) {
+      if (capture.command.startsWith("global:") && !/(?:^|\+)(Control|Alt|Super)\+/.test(chord)) {
+        status.textContent = desktopPlatform.recordingHint;
+        return;
+      }
+      void setKey(capture.command, chord).catch(report);
+    } else {
+      searchChord = chord;
+      searchKeys.value = shortcutLabel(searchChord);
+      filterShortcuts();
+      stopRecording();
     }
   }
-  searchKeys.addEventListener("input", filterShortcuts);
-  window.addEventListener("jot:language", () => { renderBindings(); filterShortcuts(); });
-  shortcuts.addEventListener("submit", event => event.preventDefault());
-  function acceptNative(chord: string) {
-    const id = recording;
-    if (!id) return;
-    void setKey(id, chord).catch(report);
-  }
+  let capturedKey: string | undefined;
+  window.addEventListener("keyup", event => {
+    if (event.code === capturedKey) capturedKey = undefined;
+  }, true);
   window.addEventListener("keydown", event => {
-    if (!recording || event.isComposing || event.repeat) return;
+    if (event.code === capturedKey) {
+      if (event.repeat) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      capturedKey = undefined;
+    }
+    if (!capture || event.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape" || event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      if (event.key === "Escape") event.preventDefault();
-      void record().catch(report);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      stopRecording();
       return;
     }
     if (["Shift", "Alt", "Control", "Meta"].includes(event.key)) return;
     event.preventDefault();
-    event.stopPropagation();
-    const value = recordedShortcut(event, recording.startsWith("global:"));
-    if (value) acceptNative(value);
-    else status.textContent = desktopPlatform.recordingHint;
+    event.stopImmediatePropagation();
+    if (event.repeat) return;
+    const value = recordedShortcut(event, capture.command?.startsWith("global:"));
+    if (value) {
+      capturedKey = event.code;
+      acceptChord(value);
+    }
+    else if (capture.command) status.textContent = desktopPlatform.recordingHint;
   }, true);
-  window.addEventListener("blur", () => { if (recording) void record().catch(report); });
-  await onWindowEvent(events.shortcutRecorded, event => acceptNative(event.payload));
+  function stopRecording() {
+    if (capture) void record().catch(report);
+  }
+  window.addEventListener("blur", stopRecording);
+  window.addEventListener("focusout", event => {
+    if (event.target === capture?.owner) stopRecording();
+  });
+  window.addEventListener("pointerdown", event => {
+    if (capture && event.target instanceof Node && !capture.owner.contains(event.target)) stopRecording();
+  }, true);
+  await onWindowEvent(events.shortcutRecorded, ({payload}) => {
+    if (capture?.session === payload.session) acceptChord(payload.chord);
+  });
   page.append(shortcuts);
 
   return {
     preferences: () => preferences, persist, createKeyField, mountFeedback, showShortcutFeedback,
-    stopRecording() { if (recording) void record().catch(report); },
+    stopRecording,
   };
 }

@@ -15,7 +15,7 @@ impl crate::platform::ShortcutBackend for crate::platform::Native {
         unsafe { jot_record_shortcut(window, crate::desktop::recorded_shortcut) };
         Ok(())
     }
-    fn watch_shortcuts(callback: extern "C" fn(u32)) -> Result<(), String> {
+    fn watch_shortcuts(callback: extern "C" fn(u32, bool)) -> Result<(), String> {
         let status = unsafe { jot_hotkeys_start(callback) };
         if status == 0 {
             Ok(())

@@ -100,7 +100,7 @@ pub(crate) trait WindowPlatform {
 
 pub(crate) trait ShortcutBackend {
     fn record(window: Option<&tauri::WebviewWindow>) -> Result<(), String>;
-    fn watch_shortcuts(callback: extern "C" fn(u32)) -> Result<(), String>;
+    fn watch_shortcuts(callback: extern "C" fn(u32, bool)) -> Result<(), String>;
     fn register(key: global_hotkey::hotkey::HotKey) -> Result<(), String>;
     fn unregister(
         keys: impl IntoIterator<Item = global_hotkey::hotkey::HotKey>,

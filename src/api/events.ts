@@ -42,7 +42,7 @@ interface Payloads {
   [events.dockShortcutChanged]: string | null;
   [events.quickView]: QuickView;
   [events.settingsSection]: SettingsTarget;
-  [events.shortcutRecorded]: string;
+  [events.shortcutRecorded]: { session: number; chord: string };
   [events.shortcutsChanged]: LocalBindings;
   [events.sidebarToggle]: null;
   [events.sourceAttached]: string;

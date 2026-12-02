@@ -1,6 +1,7 @@
 use crate::platform::ShortcutBackend;
 use global_hotkey::hotkey::{Code, HotKey as Shortcut, Modifiers};
 use serde::Deserialize;
+use std::collections::HashSet;
 
 use super::Preferences;
 
@@ -16,6 +17,42 @@ pub enum Action {
 
 #[derive(Clone)]
 pub struct Bindings(Vec<(Action, Shortcut)>);
+
+#[derive(Clone, Default)]
+pub struct Capture {
+    pub session: Option<u32>,
+    held: HashSet<u32>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum GlobalKey {
+    Ignore,
+    Capture(u32),
+    Invoke,
+}
+
+impl Capture {
+    pub fn retain_registered(&mut self, bindings: &Bindings) {
+        self.held.retain(|id| bindings.get(*id).is_some());
+    }
+
+    pub fn global_key(&mut self, id: u32, pressed: bool) -> GlobalKey {
+        if !pressed {
+            self.held.remove(&id);
+            return GlobalKey::Ignore;
+        }
+        if self.held.contains(&id) {
+            return GlobalKey::Ignore;
+        }
+        if let Some(session) = self.session {
+            // A key that started as capture input must stay suppressed until release.
+            self.held.insert(id);
+            GlobalKey::Capture(session)
+        } else {
+            GlobalKey::Invoke
+        }
+    }
+}
 
 #[derive(Deserialize)]
 pub struct Command {
@@ -246,6 +283,23 @@ impl Bindings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn global_key_captured_by_settings_cannot_invoke_until_release() {
+        let mut capture = Capture::default();
+        assert_eq!(capture.global_key(1, true), GlobalKey::Invoke);
+        capture.session = Some(10);
+        assert_eq!(capture.global_key(1, true), GlobalKey::Capture(10));
+        assert_eq!(capture.global_key(1, true), GlobalKey::Ignore);
+
+        capture.session = None;
+        assert_eq!(capture.global_key(1, true), GlobalKey::Ignore);
+        assert_eq!(capture.global_key(2, true), GlobalKey::Invoke);
+        assert_eq!(capture.global_key(1, false), GlobalKey::Ignore);
+        assert_eq!(capture.global_key(1, true), GlobalKey::Invoke);
+        capture.session = Some(11);
+        assert_eq!(capture.global_key(1, true), GlobalKey::Capture(11));
+    }
 
     #[test]
     fn independent_capture_can_register_a_separate_global_key() {

@@ -32,7 +32,10 @@ use crate::{
     events::{self, QuickView, View},
     host::{self, Target},
     library::notes::{HostId, NoteId, Notes},
-    settings::{Settings, shortcuts::Action},
+    settings::{
+        Settings,
+        shortcuts::{Action, GlobalKey},
+    },
     windows::{self, NoteSize, QuickSize},
 };
 
@@ -230,44 +233,58 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     assert!(APP.set(app.clone()).is_ok());
     Native::watch(host_event);
     sync_recovery(app);
-    crate::platform::Native::watch_shortcuts(shortcut_pressed)
+    Native::watch_shortcuts(global_key_event)
+}
+
+#[derive(Clone, Serialize)]
+struct CapturedShortcut<'a> {
+    session: u32,
+    chord: &'a str,
+}
+
+fn emit_captured_shortcut(app: &AppHandle, session: u32, chord: &str) {
+    report(
+        app.emit_to(
+            windows::SETTINGS,
+            events::SHORTCUT_RECORDED,
+            CapturedShortcut { session, chord },
+        )
+        .map_err(|error| error.to_string()),
+    );
 }
 
 #[cfg(target_os = "macos")]
 pub extern "C" fn recorded_shortcut(chord: *const std::ffi::c_char) {
-    if let Some(app) = APP.get() {
+    let app = app();
+    let session = app
+        .state::<Mutex<Settings>>()
+        .lock()
+        .unwrap()
+        .capture
+        .session;
+    if let Some(session) = session {
         // The native monitor calls synchronously with a NUL-terminated UTF-8 chord.
         let chord = unsafe { std::ffi::CStr::from_ptr(chord) }.to_string_lossy();
-        report(
-            app.emit_to(windows::SETTINGS, events::SHORTCUT_RECORDED, chord.as_ref())
-                .map_err(|error| error.to_string()),
-        );
+        emit_captured_shortcut(app, session, &chord);
     }
 }
 
-extern "C" fn shortcut_pressed(id: u32) {
-    let app = APP.get().expect("native observers started");
-    let (recording, binding) = {
+extern "C" fn global_key_event(id: u32, pressed: bool) {
+    let app = app();
+    let (key_event, binding) = {
         let state = app.state::<Mutex<Settings>>();
-        let settings = state.lock().unwrap();
-        (settings.recording, settings.bindings.get(id))
+        let mut settings = state.lock().unwrap();
+        (
+            settings.capture.global_key(id, pressed),
+            settings.bindings.get(id),
+        )
     };
-    let Some((action, key)) = binding else { return };
-    if recording
-        && app
-            .get_webview_window(windows::SETTINGS)
-            .is_some_and(|window| window.is_focused().unwrap_or(false))
-    {
-        report(
-            app.emit_to(
-                windows::SETTINGS,
-                events::SHORTCUT_RECORDED,
-                key.to_string(),
-            )
-            .map_err(|error| error.to_string()),
-        );
-    } else {
-        report(perform(app, action));
+    if let Some((action, key)) = binding {
+        match key_event {
+            GlobalKey::Ignore => {}
+            GlobalKey::Capture(session) => emit_captured_shortcut(app, session, &key.to_string()),
+            GlobalKey::Invoke => report(perform(app, action)),
+        }
     }
 }
 
