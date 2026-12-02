@@ -74,3 +74,16 @@ Jotiva 将 **「整套外观主题」** 和 **「个人排版偏好」** 拆开�
 
 > [!NOTE]
 > 拖动主窗分隔条保存栏宽后，会优先使用你拖出的宽度；双击分隔条可恢复主题默认宽度。请尽量基于上述公开 token 编写样式，编辑器内部生成的节点类名可能随版本调整。
+
+### Windows 和 Linux 的主窗口标志
+
+左上角的 `.jot-titlebar-logo` 默认跟随标题栏的辅助文字颜色。可以在主题或「全局样式微调」中分别设置图案和底色。
+
+```css
+:root {
+  --jot-color-titlebar-logo-fg: #6760ad;
+  --jot-color-titlebar-logo-bg: #ebe7f5;
+}
+```
+
+要隐藏标志，在 `:root` 中设置 `--jot-titlebar-logo-display: none;`。隐藏后会收起标志占用的空间，应用菜单仍可使用。

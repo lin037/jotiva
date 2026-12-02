@@ -6,7 +6,7 @@ import { environment } from "./environment";
 import { dragOnMouseDown } from "./drag";
 import { icon, iconButton } from "../ui/chrome";
 import { element, report } from "../ui/dom";
-import appIcon from "../assets/jot.svg";
+import appIcon from "../assets/jot.svg?raw";
 import "./titlebar.css";
 
 function appMenu() {
@@ -50,10 +50,10 @@ export function titlebar(region: HTMLElement, compact = false) {
     const leading = region.querySelector(".workspace-leading");
     if (leading) {
       leading.prepend(appMenu());
-      const logo = element("img", "titlebar-logo");
-      logo.src = appIcon;
-      logo.alt = "Jotiva";
-      logo.draggable = false;
+      const logo = element("span", "titlebar-logo jot-titlebar-logo");
+      logo.setAttribute("role", "img");
+      logo.setAttribute("aria-label", "Jotiva");
+      logo.innerHTML = appIcon;
       leading.prepend(logo);
       for (const part of [logo, leading, region.querySelector(".workspace-trailing")]) part?.setAttribute("data-tauri-drag-region", "");
       if (environment.os === "windows") {

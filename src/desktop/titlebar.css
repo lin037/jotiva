@@ -20,7 +20,18 @@
   :root[data-custom-caption] .workspace-titlebar {
     grid-template-columns: minmax(0, 1fr) min(40%, var(--jot-search-width), max(2rem, calc(100% - 24rem))) minmax(0, 1fr);
   }
-  .titlebar-logo { width: 24px; height: 24px; margin-inline: var(--jot-space-2); }
+  .jot-titlebar-logo {
+    display: var(--jot-titlebar-logo-display, block);
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin-inline: var(--jot-space-2);
+  }
+  .jot-titlebar-logo svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+  .jot-titlebar-logo .logo-background {
+    fill: var(--jot-color-titlebar-logo-bg, color-mix(in srgb, var(--jot-color-muted) 18%, transparent));
+  }
+  .jot-titlebar-logo .logo-mark { color: var(--jot-color-titlebar-logo-fg, var(--jot-color-muted)); }
   :root[data-custom-caption] .workspace-leading { padding-inline-start: 0; }
   :root[data-custom-caption] .workspace-trailing { grid-column: 3; padding: 0; align-self: stretch; }
   :root[data-custom-caption] .workspace-trailing .caption-controls { margin-inline-start: var(--jot-space-2); }

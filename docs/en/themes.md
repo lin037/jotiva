@@ -74,3 +74,16 @@ For themes or **Global CSS tweaks** that work reliably across presets, override 
 
 > [!NOTE]
 > Dragging a pane divider saves a custom pane width that overrides theme defaults; double-click the divider to reset it. Rely on the public tokens above rather than internal editor DOM class names, which may change between engine versions.
+
+### Main window logo on Windows and Linux
+
+The `.jot-titlebar-logo` uses the title bar's muted text color by default. Set the mark and background colors independently in a theme or in **Global CSS tweaks**.
+
+```css
+:root {
+  --jot-color-titlebar-logo-fg: #6760ad;
+  --jot-color-titlebar-logo-bg: #ebe7f5;
+}
+```
+
+Set `--jot-titlebar-logo-display: none;` on `:root` to hide the logo and reclaim its space. The application menu remains available.

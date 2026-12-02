@@ -26,11 +26,12 @@ def expect_hover_appearance(row):
 
 def verify_desktop_titlebar(browser, url, platform):
     for scale in (1, 1.25, 1.5):
-        page = browser.new_page(device_scale_factor=scale, viewport={"width": 980, "height": 640})
+        page = browser.new_page(color_scheme="light", device_scale_factor=scale, viewport={"width": 980, "height": 640})
         page.add_init_script(UI_IPC + f"\nwindow.__jotPlatform = {{os:'{platform}', hostWindows:true}};\n" + """
           const previous = window.__TAURI_INTERNALS__.invoke;
           window.__TAURI_INTERNALS__.invoke = (cmd,args) => {
             if(cmd==='plugin:window|is_maximized') return Promise.resolve(false);
+            if(cmd==='application_menu') {window.appMenu=true; return Promise.resolve();}
             if(cmd==='system_window_menu') {window.systemMenu=true; return Promise.resolve();}
             return previous(cmd,args);
           };
@@ -38,8 +39,9 @@ def verify_desktop_titlebar(browser, url, platform):
         page.goto(url)
         bar = page.locator(".workspace-titlebar")
         search = bar.locator(".workspace-search")
+        logo = bar.locator(".jot-titlebar-logo")
         expect(page.locator(".document-tools [role=tab]")).to_be_visible()
-        expect(bar.locator(".titlebar-logo")).to_be_visible()
+        expect(logo).to_be_visible()
         for width in (980, 700, 580):
             page.set_viewport_size({"width": width, "height": 640})
             page.locator(".cm-content").focus()
@@ -58,7 +60,31 @@ def verify_desktop_titlebar(browser, url, platform):
                 assert expanded["width"] > field["width"] and expanded["y"] >= bar.bounding_box()["height"] - 1
                 assert bar.locator(".caption-controls").bounding_box() == caption
             page.keyboard.press("Escape")
-        bar.locator(".titlebar-logo").click(button="right")
+        stroke = logo.locator(".logo-mark path").first
+        expect(stroke).to_have_css("stroke", "rgb(80, 88, 102)")
+        page.emulate_media(color_scheme="dark")
+        expect(stroke).to_have_css("stroke", "rgb(191, 198, 209)")
+        page.evaluate("""async () => testEvent('desktop:appearance-changed', {
+          ...await window.__TAURI_INTERNALS__.invoke('read_appearance'), themeFile: 'logo.css',
+          themeCss: ':root { --jot-color-titlebar-logo-fg: #6760ad; --jot-color-titlebar-logo-bg: #ebe7f5; }'
+        })""")
+        expect(stroke).to_have_css("stroke", "rgb(103, 96, 173)")
+        expect(logo.locator(".logo-mark path").last).to_have_css("fill", "rgb(103, 96, 173)")
+        expect(logo.locator(".logo-background")).to_have_css("fill", "rgb(235, 231, 245)")
+        app_menu = bar.get_by_role("button", name="应用菜单")
+        menu_x = app_menu.bounding_box()["x"]
+        page.evaluate("""async () => testEvent('desktop:appearance-changed', {
+          ...await window.__TAURI_INTERNALS__.invoke('read_appearance'),
+          stylesheet: {name: 'global.css', css: ':root { --jot-titlebar-logo-display: none; }'}
+        })""")
+        expect(logo).to_be_hidden()
+        assert app_menu.bounding_box()["x"] < menu_x
+        app_menu.click()
+        page.wait_for_function("window.appMenu === true")
+        page.evaluate("""async () => testEvent('desktop:appearance-changed',
+          await window.__TAURI_INTERNALS__.invoke('read_appearance'))""")
+        expect(logo).to_be_visible()
+        logo.click(button="right")
         if platform == "windows":
             page.wait_for_function("window.systemMenu === true")
         else:
