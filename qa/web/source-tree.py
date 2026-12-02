@@ -511,7 +511,7 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
                 "path": path, "mode": "fixed", "directory": "${ruleDir}/team-images", "subfolder": ""
             }
             page.locator(selector).click(button="right")
-            expect(dialog.locator(".image-dialog-header")).to_contain_text("此文件夹有独立规则")
+            expect(dialog.locator(".image-dialog-header")).to_contain_text("已设独立规则 · 子文件夹自动继承")
             dialog.get_by_role("button", name="移除规则").click()
             confirm = page.get_by_role("dialog", name="移除「小组」的图片规则？")
             confirm.get_by_role("button", name="移除规则").click()
@@ -520,7 +520,8 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
             page.locator(selector).click(button="right")
             dialog.get_by_role("radio", name="存到文件夹").check()
             dialog.locator("#folder-image-directory").fill("../assets")
-            expect(dialog.locator(".image-preview dd")).to_have_text(["/work/assets", "Markdown 相对链接"])
+            expect(dialog.locator(".image-preview dt")).to_have_text(["保存位置", "当前目录引用", "两级子目录引用"])
+            expect(dialog.locator(".image-preview dd")).to_have_text(["/work/assets", "![](../assets/diagram.png)", "![](../../../assets/diagram.png)"])
             dialog.get_by_role("button", name="保存", exact=True).click()
             expect(dialog).to_have_count(0)
             assert page.evaluate("savedImageFolder.rule.directory") == "${ruleDir}/../assets"

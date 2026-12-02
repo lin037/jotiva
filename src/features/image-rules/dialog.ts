@@ -5,7 +5,7 @@ import { button, element } from "../../ui/dom";
 import { confirmDialog } from "../../ui/feedback";
 import {
   defaultImageDirectory, folderRulePath, imageChoice, imageChoices, imageDirectoryField, imageField,
-  imageFolderName, imageInput, imageModeName, imagePath, imagePreview, ruleFolder, ruleSummary,
+  imageFolderName, imageHelpTip, imageInput, imageModeName, imagePath, imagePreview, ruleFolder, ruleSummary,
   type ImageChoice,
 } from "./controls";
 import "../../styles/dialog.css";
@@ -107,7 +107,16 @@ export async function manageFolderImages(path: string, origin: HTMLElement, opti
     selected = value;
     render();
   });
-  const directory = imageDirectoryField("folder-image-directory", render);
+  choices.group.classList.add("image-choice-tabs");
+  const directoryHelpTip = imageHelpTip(localized("查看文件夹图片目录说明"), () => {
+    const folder = name.textContent || imageFolderName(path);
+    return [
+      [localized("路径基准"), () => t("相对路径以「{name}」为起点：填 assets 表示该文件夹内，填 ../assets 表示其上一级目录中的 assets。", { name: folder })],
+      [localized("子文件夹"), localized("此文件夹及各级子文件夹中的文档都保存到同一目录。")],
+      [localized("引用方式"), localized("填相对路径写入相对链接，并随文档层级自动补全 ../；填绝对路径则统一写入 file:// 链接。")],
+    ];
+  });
+  const directory = imageDirectoryField("folder-image-directory", render, directoryHelpTip);
   const upload = element("select");
   upload.id = "folder-image-upload";
   const configure = button(localized("新建上传配置…"), async () => {
@@ -192,7 +201,7 @@ export async function manageFolderImages(path: string, origin: HTMLElement, opti
     name.title = displayPath(path);
     const effective = snapshot.folder?.effectiveRule;
     bindLabel(context, "text", () => {
-      if (own()) return t("此文件夹有独立规则");
+      if (own()) return t("已设独立规则 · 子文件夹自动继承");
       const description = effective ? ruleSummary(effective, snapshot.config) : imageModeName[imageChoice(snapshot.config.defaultMode)]();
       return effective
         ? t("继承自 {name} · {location}", { name: imageFolderName(effective.path), location: description })
@@ -207,11 +216,11 @@ export async function manageFolderImages(path: string, origin: HTMLElement, opti
     const input = imagePath(directory.input.value);
     const followsDocuments = originalStorage?.rule.mode === "relative" && originalStorage.path === input.path;
     bindLabel(directory.help, "text", () => {
-      if (input.absolute) return t("绝对路径直接指向指定文件夹。");
+      if (input.absolute) return t("绝对路径统一存于此目录，文档均以 file:// 链接引用。");
       const folder = name.textContent || imageFolderName(path);
       return followsDocuments
-        ? t("这条规则从每篇文档所在的文件夹算起。修改路径后会从「{name}」算起。", { name: folder })
-        : t("图片存放目录以「{name}」为起点。../assets 指该文件夹旁边的 assets。", { name: folder });
+        ? t("当前按各文档所在目录存放；修改后改为统一以「{name}」为基准。", { name: folder })
+        : t("相对路径生成相对链接，绝对路径生成 file:// 链接。");
     });
     preview.node.hidden = true;
     valid = false;
@@ -234,14 +243,21 @@ export async function manageFolderImages(path: string, origin: HTMLElement, opti
         const result = await imageSettings.preview(path, value, options.id);
         if (turn !== serial || !dialog.open) return;
         const uploading = value.mode === "http";
-        const reference = uploading ? "网络链接"
-          : result.link?.startsWith("file:") ? "本机文件链接" : "Markdown 相对链接";
         const rows: [Label, Label][] = [];
         if (result.location !== null) {
           rows.push(uploading ? [localized("上传配置"), result.location]
-            : [localized("绝对路径"), displayPath(result.location)]);
+            : [localized("保存位置"), displayPath(result.location)]);
         }
-        rows.push([localized("引用方式"), localized(reference)]);
+        const nestedRelative = !uploading && !followsDocuments && !options.id
+          && !!result.link && !result.link.startsWith("file:");
+        if (nestedRelative) {
+          rows.push(
+            [localized("当前目录引用"), `![](${result.link})`],
+            [localized("两级子目录引用"), `![](../../${result.link})`],
+          );
+        } else {
+          rows.push([localized("引用示例"), result.link ? `![](${result.link})` : localized("网络图片链接")]);
+        }
         preview.set(rows);
         preview.node.hidden = false;
         valid = true;

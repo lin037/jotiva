@@ -1,6 +1,7 @@
 import { folders, imageSettings, type ImageConfig, type ImageMode, type ImageRule, type ImageUpload } from "../../api";
 import { desktopPlatform, displayPath, fileName } from "../../desktop/platform";
 import { bindLabel, localized, message, t, type Label } from "../../i18n";
+import { icon } from "../../ui/chrome";
 import { button, element } from "../../ui/dom";
 import "../../styles/images.css";
 
@@ -46,10 +47,16 @@ export function ruleSummary(rule: ImageRule, config: ImageConfig) {
 }
 
 export function imageChoices(name: string, label: Label, onChange: (mode: ImageChoice) => void,
-  fields?: Record<ImageChoice, HTMLElement>,
+  fields?: Record<ImageChoice, HTMLElement>, help?: HTMLElement,
 ) {
   const group = element("fieldset", "image-choice-group");
-  group.append(element("legend", "image-section-title", label));
+  const legend = element("legend", "image-section-title", label);
+  if (help) {
+    bindLabel(group, "aria-label", label);
+    legend.classList.add("image-title-with-help");
+    legend.append(help);
+  }
+  group.append(legend);
   const radios = new Map<ImageChoice, HTMLInputElement>();
   const choices = element("div", "image-choices");
   for (const mode of imageModes) {
@@ -69,6 +76,111 @@ export function imageChoices(name: string, label: Label, onChange: (mode: ImageC
   }
   group.append(choices);
   return { group, select(mode: ImageChoice) { for (const [key, input] of radios) input.checked = key === mode; } };
+}
+
+export function imageHelpTip(label: Label, entries: () => [Label, Label][]) {
+  const trigger = element("button", "icon-button image-help-trigger");
+  trigger.type = "button";
+  trigger.append(icon("help"));
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.setAttribute("aria-haspopup", "dialog");
+  bindLabel(trigger, "aria-label", label);
+
+  const popover = element("div", "image-help-popover");
+  popover.popover = "manual";
+  popover.setAttribute("role", "dialog");
+  bindLabel(popover, "aria-label", label);
+  const list = element("dl", "image-help-list");
+  popover.append(list);
+
+  let pinned = false;
+  let openTimer: number | undefined;
+  let closeTimer: number | undefined;
+  const clearTimers = () => {
+    window.clearTimeout(openTimer);
+    window.clearTimeout(closeTimer);
+    openTimer = closeTimer = undefined;
+  };
+
+  function place() {
+    const anchor = trigger.getBoundingClientRect();
+    const box = popover.getBoundingClientRect();
+    const gap = 6;
+    const x = Math.max(gap, Math.min(innerWidth - box.width - gap, anchor.left));
+    const below = anchor.bottom + gap;
+    const y = below + box.height + gap > innerHeight ? anchor.top - box.height - gap : below;
+    popover.style.left = x + "px";
+    popover.style.top = Math.max(gap, Math.min(innerHeight - box.height - gap, y)) + "px";
+  }
+
+  function show() {
+    clearTimers();
+    if (!trigger.isConnected) { hide(); return; }
+    list.replaceChildren(...entries().flatMap(([term, detail]) => [
+      element("dt", undefined, term),
+      element("dd", undefined, detail),
+    ]));
+    const host = trigger.closest("dialog[open]") ?? document.body;
+    if (popover.parentElement !== host) host.append(popover);
+    if (!popover.matches(":popover-open")) {
+      popover.showPopover();
+      document.addEventListener("pointerdown", onOutside, true);
+      document.addEventListener("keydown", onKeydown, true);
+      window.addEventListener("resize", place);
+      window.addEventListener("scroll", hide, true);
+    }
+    trigger.setAttribute("aria-expanded", "true");
+    place();
+  }
+
+  function hide() {
+    clearTimers();
+    pinned = false;
+    if (popover.matches(":popover-open")) popover.hidePopover();
+    if (popover.isConnected) popover.remove();
+    trigger.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", onOutside, true);
+    document.removeEventListener("keydown", onKeydown, true);
+    window.removeEventListener("resize", place);
+    window.removeEventListener("scroll", hide, true);
+  }
+
+  function onOutside(event: PointerEvent) {
+    const target = event.target as Node | null;
+    if (!target || (!trigger.contains(target) && !popover.contains(target))) hide();
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+      trigger.focus();
+    }
+  }
+
+  function scheduleClose() {
+    if (pinned) return;
+    clearTimers();
+    closeTimer = window.setTimeout(hide, 150);
+  }
+
+  trigger.addEventListener("click", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (pinned && popover.matches(":popover-open")) hide();
+    else { pinned = true; show(); }
+  });
+  trigger.addEventListener("pointerenter", event => {
+    if (event.pointerType === "touch") return;
+    clearTimers();
+    if (!popover.matches(":popover-open")) openTimer = window.setTimeout(show, 120);
+  });
+  trigger.addEventListener("pointerleave", scheduleClose);
+  popover.addEventListener("pointerenter", clearTimers);
+  popover.addEventListener("pointerleave", scheduleClose);
+
+  return trigger;
 }
 
 export function imageFolderName(path: string) {
@@ -109,7 +221,7 @@ export function imageField(label: Label, input: HTMLElement, help?: Label, actio
   return row;
 }
 
-export function imageDirectoryField(id: string, onChange: () => void) {
+export function imageDirectoryField(id: string, onChange: () => void, helpTip?: HTMLElement) {
   const input = imageInput(id);
   input.placeholder = "_assets";
   input.spellcheck = false;
@@ -122,6 +234,12 @@ export function imageDirectoryField(id: string, onChange: () => void) {
   help.id = `${id}-help`;
   input.setAttribute("aria-describedby", help.id);
   const row = imageField(localized("图片目录"), input, undefined, choose);
+  if (helpTip) {
+    const title = row.querySelector("label")!;
+    const heading = element("div", "image-title-with-help");
+    title.replaceWith(heading);
+    heading.append(title, helpTip);
+  }
   row.append(help);
   return { row, input, help };
 }

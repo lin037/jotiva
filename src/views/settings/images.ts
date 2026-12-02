@@ -6,7 +6,7 @@ import { iconButton } from "../../ui/chrome";
 import { button, element, report } from "../../ui/dom";
 import {
   defaultImageDirectory, imageCheck, imageChoices, imageFolderLabel, imageFolderName,
-  imageChoice, imageDirectoryField, imageField, imageInput, imagePath, ruleSummary,
+  imageChoice, imageDirectoryField, imageField, imageHelpTip, imageInput, imagePath, ruleSummary,
   type ImageChoice,
 } from "../../features/image-rules/controls";
 import { confirmRemoveImageRule, manageFolderImages, pickRuleFolder } from "../../features/image-rules/dialog";
@@ -24,11 +24,8 @@ export function mountImageSettings(page: HTMLElement) {
   const defaults = element("section", "settings-group image-settings-defaults");
   const directory = imageDirectoryField("image-directory", applyDestination);
   directory.row.classList.add("image-directory-settings");
-  const folderHint = element("small", "image-help muted", localized("要让路径从指定文件夹算起，请在下方「按目录单独设置」添加规则。"));
-  folderHint.id = "image-directory-folder-rules";
-  directory.input.setAttribute("aria-describedby", `${directory.help.id} ${folderHint.id}`);
   const pathHelp = element("div", "image-directory-help");
-  pathHelp.append(directory.help, folderHint);
+  pathHelp.append(directory.help);
   directory.row.append(pathHelp);
   const grouping = imageInput("image-group", "checkbox");
   grouping.onchange = () => { draft.groupByDocument = grouping.checked; changed(); };
@@ -36,8 +33,8 @@ export function mountImageSettings(page: HTMLElement) {
   compress.onchange = () => { draft.compress = compress.checked; changed(); };
   const processing = element("div", "image-processing");
   processing.append(
-    imageCheck(localized("按文档名称自动建子文件夹"), grouping, localized("仅在图片保存在本机时生效。")),
-    imageCheck(localized("自动压缩静态图片"), compress, localized("减小静态 PNG、JPEG 的体积，保留原尺寸和动图。")),
+    imageCheck(localized("按文档名称自动建子文件夹"), grouping, localized("如 _assets/文档名/img.png，仅本地保存生效。")),
+    imageCheck(localized("自动压缩静态图片"), compress, localized("压缩静态 PNG/JPEG 体积，保持原尺寸，不处理动图。")),
   );
   const uploadPanel = element("section", "image-upload-panel");
   uploadPanel.hidden = true;
@@ -62,10 +59,15 @@ export function mountImageSettings(page: HTMLElement) {
   const uploadHeading = element("header", "image-list-heading");
   uploadHeading.append(element("h2", "image-section-title", localized("上传配置")), addUpload);
   uploadPanel.append(uploadHeading, uploadRows, uploadStatus);
+  const defaultHelpTip = imageHelpTip(localized("查看默认保存方式说明"), () => [
+    [localized("相对路径"), localized("如 _assets：图片保存在每篇文档同级目录，写作 ![](_assets/img.png)。")],
+    [localized("绝对路径"), localized("如 /Users/…/assets：所有文档统一存到此目录，写作 ![](file:///…/img.png)。")],
+    [localized("按目录共用"), localized("如需某个文件夹及其子文件夹共用同一图片目录，请在下方「按目录单独设置」中添加规则。")],
+  ]);
   const choices = imageChoices("image-mode", localized("默认保存方式"), value => {
     destination = value;
     applyDestination();
-  }, { local: directory.row, http: uploadControls });
+  }, { local: directory.row, http: uploadControls }, defaultHelpTip);
   defaults.append(choices.group, uploadPanel, processing);
 
   const status = element("p", "image-help");
@@ -134,8 +136,10 @@ export function mountImageSettings(page: HTMLElement) {
   }
 
   function drawDirectoryHelp() {
-    const { absolute } = imagePath(directory.input.value);
-    bindLabel(directory.help, "text", () => t(absolute ? "绝对路径直接指向指定文件夹。" : "相对路径从每篇文档所在的文件夹算起。"));
+    const { path, absolute } = imagePath(directory.input.value);
+    bindLabel(directory.help, "text", () => absolute
+      ? t("默认统一存于此目录并写入 file:// 链接，如需按目录区分请在下方单独设置。")
+      : t("默认按文档位置存放（如 ![]({folder}/img.png)），如需多个目录共用请在下方单独设置。", { folder: path || "_assets" }));
   }
 
   function changed(feedback = false) {
@@ -185,7 +189,7 @@ export function mountImageSettings(page: HTMLElement) {
 
   function drawUploadAction() {
     editDefaultUpload.hidden = !defaultUpload.hidden && !draft.defaultUpload;
-    editDefaultUpload.classList.toggle("image-full-row", defaultUpload.hidden);
+    editDefaultUpload.classList.toggle("image-full-row", Boolean(defaultUpload.hidden));
     bindLabel(editDefaultUpload, "text", localized(defaultUpload.hidden ? "新建上传配置…" : "编辑上传配置…"));
   }
 

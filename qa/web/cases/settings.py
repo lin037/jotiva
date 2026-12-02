@@ -39,7 +39,7 @@ def verify_language(browser, url):
     workspace.locator('[aria-controls="workspace-terminal"]').hover()
     expect(workspace.locator(".jot-tooltip:popover-open")).to_have_text("Terminal")
     settings.get_by_role("button", name="Images", exact=True).click()
-    expect(settings.get_by_role("group", name="Default storage method").get_by_role("radio", name="Next to document")).to_be_checked()
+    expect(settings.get_by_role("group", name="Default storage method").get_by_role("radio", name="Save to a folder")).to_be_checked()
     expect(settings.get_by_role("heading", name="Folder-specific rules")).to_be_visible()
     settings.get_by_role("button", name="Shortcuts", exact=True).click()
     expect(settings.get_by_label("Search actions or shortcuts")).to_be_visible()
