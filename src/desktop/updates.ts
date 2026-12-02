@@ -4,6 +4,7 @@ import type { Status } from "../api/settings";
 import { version } from "../../package.json";
 import { bindLabel, localized, t } from "../i18n";
 import { button, element, report } from "../ui/dom";
+import { helpTip, withHelp } from "../ui/help-tip";
 import { environment } from "./environment";
 
 
@@ -26,10 +27,12 @@ export function mountUpdateSettings(panel: HTMLElement) {
   install.hidden = true;
   const actions = element("div", "settings-field-controls");
   actions.append(check, install);
-  group.append(current, status, actions);
+  group.append(withHelp(current, helpTip(localized("查看软件更新说明"), environment.updatesEnabled
+    ? localized("发现更新后，点击「安装更新并重启」。下载并验证完成后，Jotiva 会先尝试保存打开的文档。")
+    : localized("通过发行页下载新版本，或使用安装 Jotiva 时用的包管理器更新。"))), status, actions);
   panel.append(group);
   const messages = {
-    idle: localized("启动时自动检查更新"), manual: localized("此安装包可通过发行页或系统包管理器更新。"),
+    idle: localized("启动时自动检查更新"), manual: localized("请从原安装渠道更新。"),
     checking: localized("正在检查更新…"), current: localized("已是最新版本"),
     downloading: localized("正在下载并验证更新…"), ready: localized("正在保存并关闭窗口…"),
   };

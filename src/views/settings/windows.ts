@@ -5,6 +5,7 @@ import { t, bindLabel, localized } from "../../i18n";
 import { desktopPlatform } from "../../desktop/platform";
 import { accessibilityHelp, watchAccessibility } from "../../desktop/window-access";
 import { button, element } from "../../ui/dom";
+import { helpTip, withHelp } from "../../ui/help-tip";
 
 import type { mountShortcuts } from "./shortcuts";
 export function mountWindows(page: HTMLElement, trusted: boolean, bindings: Awaited<ReturnType<typeof mountShortcuts>>) {
@@ -14,8 +15,8 @@ export function mountWindows(page: HTMLElement, trusted: boolean, bindings: Awai
   const help = accessibilityHelp();
   const requestAccess = button(localized("授权辅助功能…"), () => api.requestAccessibility());
   authorization.append(
-    element("h2", undefined, localized("macOS 辅助功能")),
-    element("p", "settings-detail", localized("授权后，你可以把便签贴靠在任意软件旁，切回该软件时便签会自动出现。")),
+    withHelp(element("h2", undefined, localized("macOS 辅助功能")),
+      helpTip(localized("查看辅助功能权限说明"), localized("授权后，你可以把便签贴靠在任意软件旁，切回该软件时便签会自动出现。"))),
     permission, requestAccess, help,
   );
   if (desktopPlatform.usesAccessibilityPermission) page.append(authorization);
@@ -57,7 +58,8 @@ export function mountWindows(page: HTMLElement, trusted: boolean, bindings: Awai
   noteFields.append(
     element("h2", undefined, localized("窗口与抽屉")),
     field(localized("靠边抽屉的位置"), edge, edge.id),
-    field(localized("关闭便签窗口时"), closing, closing.id),
+    field(localized("关闭便签窗口时"), closing, closing.id,
+      helpTip(localized("查看关闭便签窗口说明"), localized("选择收起时，可以从收件箱找回便签。选择折叠时，小卡片会留在桌面，可以点开继续编辑。"))),
   );
   page.append(noteFields);
 

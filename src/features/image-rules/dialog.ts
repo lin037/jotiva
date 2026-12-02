@@ -1,3 +1,4 @@
+import { helpTip } from "../../ui/help-tip";
 import { folders, imageSettings, showSettings, type ImageRule, type NoteId } from "../../api";
 import { displayPath } from "../../desktop/platform";
 import { bindLabel, localized, message, t, type Label } from "../../i18n";
@@ -5,7 +6,7 @@ import { button, element } from "../../ui/dom";
 import { confirmDialog } from "../../ui/feedback";
 import {
   defaultImageDirectory, folderRulePath, imageChoice, imageChoices, imageDirectoryField, imageField,
-  imageFolderName, imageHelpTip, imageInput, imageModeName, imagePath, imagePreview, ruleFolder, ruleSummary,
+  imageFolderName, imageInput, imageModeName, imagePath, imagePreview, ruleFolder, ruleSummary,
   type ImageChoice,
 } from "./controls";
 import "../../styles/dialog.css";
@@ -108,7 +109,7 @@ export async function manageFolderImages(path: string, origin: HTMLElement, opti
     render();
   });
   choices.group.classList.add("image-choice-tabs");
-  const directoryHelpTip = imageHelpTip(localized("查看文件夹图片目录说明"), () => {
+  const directoryHelpTip = helpTip(localized("查看文件夹图片目录说明"), () => {
     const folder = name.textContent || imageFolderName(path);
     return [
       [localized("路径基准"), () => t("相对路径以「{name}」为起点：填 assets 表示该文件夹内，填 ../assets 表示其上一级目录中的 assets。", { name: folder })],

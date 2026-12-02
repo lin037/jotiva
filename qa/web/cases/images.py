@@ -115,7 +115,7 @@ def check_image_settings_and_picker(browser, url, ipc):
     assert local_radio["x"] - local_pill["x"] >= 6
     assert abs(local_radio["x"] - http_radio["x"]) < 1.5
     assert abs(local_radio["x"] - group_check["x"]) < 1.5
-    expect(form.get_by_text("默认按文档位置存放（如 ![](_assets/img.png)），如需多个目录共用请在下方单独设置。", exact=True)).to_be_visible()
+    expect(form.get_by_text("写入相对链接，如 ![](_assets/img.png)。", exact=True)).to_be_visible()
     create_upload = form.get_by_role("button", name="新建上传配置…", exact=True)
     create_upload.click()
     settings.get_by_role("dialog", name="新建上传配置", exact=True).get_by_role("button", name="取消").click()
@@ -123,7 +123,7 @@ def check_image_settings_and_picker(browser, url, ipc):
     directory.fill("media/images")
     form.get_by_role("button", name="选择文件夹…").click()
     expect(directory).to_have_value("/photos")
-    expect(form.get_by_text("默认统一存于此目录并写入 file:// 链接，如需按目录区分请在下方单独设置。", exact=True)).to_be_visible()
+    expect(form.get_by_text("写入 file:// 绝对链接。", exact=True)).to_be_visible()
     layout = [directory.bounding_box(), create_upload.bounding_box()]
     form.locator("#image-mode-http").check()
     expect(directory).to_be_editable()

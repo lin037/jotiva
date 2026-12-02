@@ -3,6 +3,7 @@ import { t, bindLabel, localized } from "../../i18n";
 import type { EditingPreferences, HeadingScale, WritingFont } from "../../api/settings";
 import { currentAppearance, defaultHeadingScale } from "../../appearance/preferences";
 import { button, element, report } from "../../ui/dom";
+import { helpTip, withHelp } from "../../ui/help-tip";
 
 export type EditingPatch = Partial<EditingPreferences> | ((value: EditingPreferences) => Partial<EditingPreferences>);
 
@@ -16,7 +17,7 @@ export function mountEditorSettings(page: HTMLElement, change: (patch: EditingPa
     ["ruledPaper", localized("横线稿纸")],
     ["wrapCode", localized("代码块内自动换行")],
     ["foldHeadings", localized("允许折叠文档标题")],
-    ["previewTabs", localized("单击文件时先预览（双击固定标签）")],
+    ["previewTabs", localized("单击文件时先预览")],
     ["toolbar", localized("显示主编辑器工具栏")],
   ] as const;
   const checkboxes = new Map<typeof toggles[number][0], HTMLInputElement>();
@@ -26,14 +27,17 @@ export function mountEditorSettings(page: HTMLElement, change: (patch: EditingPa
     check.id = key;
     check.addEventListener("change", () => { void change({ [key]: check.checked }).catch(report); });
     checkboxes.set(key, check);
-    (key === "ruledPaper" ? editing : behavior).append(field(label, check, check.id));
+    const help = key === "previewTabs" ? helpTip(localized("查看预览标签说明"),
+      localized("单击其他文件会替换当前预览标签。双击标签或编辑正文后会保留该标签。")) : undefined;
+    (key === "ruledPaper" ? editing : behavior).append(field(label, check, check.id, help));
   }
   const headings = element("details", "settings-group");
   const headingBar = element("div", "settings-heading-bar");
   const resetHeadings = button(localized("恢复默认"), () => change({ headingScale: null }));
   resetHeadings.id = "reset-heading-scale";
-  headingBar.append(element("h2", undefined, localized("标题字号")), resetHeadings);
-  headings.append(element("summary", undefined, localized("自定义各级标题字号比例")), headingBar, element("p", "settings-detail muted", localized("以正文为 100%，可设为 80%–240%。")));
+  headingBar.append(withHelp(element("h2", undefined, localized("标题字号")),
+    helpTip(localized("查看标题字号说明"), localized("以正文为 100%，可设为 80%–240%。"))), resetHeadings);
+  headings.append(element("summary", undefined, localized("自定义各级标题字号比例")), headingBar);
   const samples = element("div", "settings-heading-samples");
   let hadScale = false;
   const levels = defaultHeadingScale.map((_, index) => {

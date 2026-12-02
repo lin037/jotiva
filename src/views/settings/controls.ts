@@ -1,13 +1,14 @@
 import type { Label } from "../../i18n";
 import { element, report } from "../../ui/dom";
+import { withHelp } from "../../ui/help-tip";
 
-export function field(name: Label, controls: HTMLElement | HTMLElement[], id?: string) {
+export function field(name: Label, controls: HTMLElement | HTMLElement[], id?: string, help?: HTMLElement) {
   const row = element("div", "settings-field");
   const label = id ? element("label", undefined, name) : element("span", undefined, name);
   const items = element("div", "settings-field-controls");
   if (id) label.setAttribute("for", id);
   items.append(...(Array.isArray(controls) ? controls : [controls]));
-  row.append(label, items);
+  row.append(help ? withHelp(label, help) : label, items);
   return row;
 }
 

@@ -5,6 +5,7 @@ import { currentAppearance, setStylesheet } from "../../appearance/preferences";
 import { bindLabel, localized, t, type Label } from "../../i18n";
 import { button, element, report } from "../../ui/dom";
 import { fileDialog } from "../../ui/file-dialog";
+import { helpTip } from "../../ui/help-tip";
 import { select } from "./controls";
 
 const builtIns = [
@@ -152,16 +153,15 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
 
 export function mountGlobalCss(autoSaved:() => void) {
   const panel = element("details", "settings-group settings-global-css");
-  const heading = element("summary", undefined, localized("自定义 CSS（高级）"));
-  heading.id = "global-css-label";
+  const heading = element("summary");
+  const title = element("span", undefined, localized("自定义 CSS（高级）"));
+  title.id = "global-css-label";
+  heading.append(title, helpTip(localized("查看自定义 CSS 说明"), localized("这段 CSS 对所有主题生效。清空内容后会自动保存，恢复所选主题的样式。")));
   const input = element("textarea");
   input.rows = 7;
   input.spellcheck = false;
   input.autocapitalize = "off";
-  input.setAttribute("aria-labelledby", heading.id);
-  const detail = element("p", "settings-detail muted", localized("对所有主题生效。清空并保存即可恢复默认样式。"));
-  detail.id = "global-css-detail";
-  input.setAttribute("aria-describedby", detail.id);
+  input.setAttribute("aria-labelledby", title.id);
   let saved = "";
   let busy = false;
   function checkSize(css: string) {
@@ -210,7 +210,7 @@ export function mountGlobalCss(autoSaved:() => void) {
     void task.catch(report);
   }
   function schedule() { clearTimeout(timer); timer = window.setTimeout(commit,300); sync(); }
-  panel.append(heading, detail, input, format);
+  panel.append(heading, input, format);
   input.addEventListener("input", schedule);
   input.addEventListener("change", commit);
   function sync() { format.disabled = busy || !input.value.trim(); }

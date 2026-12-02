@@ -6,6 +6,7 @@ import { accentPreset, accentPresets } from "../../appearance/accent";
 import type { AppearancePreferences, ThemeMode } from "../../api/settings";
 import { currentAppearance, onAppearanceChange, saveAppearance } from "../../appearance/preferences";
 import { button, element, report } from "../../ui/dom";
+import { helpTip } from "../../ui/help-tip";
 
 import { createTaskQueue } from "../../lib/async";
 import { mountEditorSettings, type EditingPatch } from "./editor";
@@ -59,7 +60,8 @@ export function mountAppearance(panels: Map<Section, HTMLElement>, autoSaved: ()
   palette.append(custom);
   appearance.append(
     field(localized("界面语言"), language, language.id),
-    field(localized("界面主题"), themes.preset, themes.preset.id),
+    field(localized("界面主题"), themes.preset, themes.preset.id,
+      helpTip(localized("查看界面主题说明"), localized("主题决定界面配色和样式，浅色或深色由下方的界面模式决定。可在「我的主题」导入 CSS。"))),
     field(localized("界面模式"), scheme, scheme.id),
     field(localized("基础字号"), [minus, font, plus, element("span", "muted", "pt"), systemSize], font.id),
     field(localized("强调色"), palette),

@@ -60,31 +60,6 @@
     outline-offset: var(--jot-line-width);
   }
   .image-choice-tabs .image-check:has(> input:focus-visible) > span { outline: none; }
-  .image-title-with-help {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--jot-space-1);
-  }
-  .image-help-trigger {
-    --jot-control-height: max(24px, calc(var(--jot-icon-size) + 2 * var(--jot-space-1)));
-  }
-  .image-help-popover {
-    position: fixed;
-    inset: auto;
-    margin: 0;
-    max-inline-size: min(22rem, calc(100vw - 1rem));
-    padding: var(--jot-space-3);
-    border: var(--jot-line-width) solid var(--jot-color-line);
-    border-radius: var(--jot-radius-large);
-    background: var(--jot-color-bg);
-    color: var(--jot-color-text);
-    box-shadow: var(--jot-shadow-popup);
-    font-size: var(--jot-type-small);
-    line-height: var(--jot-leading);
-  }
-  .image-help-list { display: grid; gap: var(--jot-space-2); margin: 0; }
-  .image-help-list dt { font-weight: var(--jot-weight-semibold); color: var(--jot-color-text); }
-  .image-help-list dd { margin: calc(-1 * var(--jot-space-1)) 0 0; color: var(--jot-color-muted); overflow-wrap: anywhere; }
   .image-help {
     display: block;
     font-size: var(--jot-type-small);

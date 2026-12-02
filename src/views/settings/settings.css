@@ -38,6 +38,7 @@
   .settings-page-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--jot-space-3); margin-bottom: var(--jot-space-5); }
   .settings-page h1 { font-size: var(--jot-type-title); font-weight: var(--jot-weight-semibold); margin: 0; }
   .settings-page h2 { font-size: var(--jot-type-body); font-weight: var(--jot-weight-semibold); margin: 0 0 var(--jot-space-2); }
+  .settings-page .jot-title-with-help > h2 { margin: 0; }
   .settings-group {
     min-width: 0;
     margin: 0 0 var(--jot-space-5);
@@ -140,6 +141,7 @@
     resize: vertical;
     font: var(--jot-type-small)/1.5 var(--jot-font-mono);
   }
+  .settings-global-css summary > .jot-help-trigger { margin-inline-start: var(--jot-space-1); vertical-align: middle; }
   .settings-css-actions {
     display: flex;
     justify-content: space-between;

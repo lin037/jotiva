@@ -1,0 +1,33 @@
+@layer jot-ui {
+  .jot-title-with-help {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--jot-space-1);
+    min-inline-size: 0;
+  }
+  .jot-title-with-help > :is(h2, p) { margin: 0; }
+  .jot-help-trigger {
+    flex: none;
+    --jot-control-height: max(24px, calc(var(--jot-icon-size) + 2 * var(--jot-space-1)));
+  }
+  .jot-help-popover {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    max-inline-size: min(22rem, calc(100vw - 1rem));
+    max-block-size: calc(100dvh - 12px);
+    overflow: auto;
+    padding: var(--jot-space-3);
+    border: var(--jot-line-width) solid var(--jot-color-line);
+    border-radius: var(--jot-radius-large);
+    background: var(--jot-color-bg);
+    color: var(--jot-color-text);
+    box-shadow: var(--jot-shadow-popup);
+    font-size: var(--jot-type-small);
+    line-height: var(--jot-leading);
+  }
+  .jot-help-list { display: grid; gap: var(--jot-space-2); margin: 0; }
+  .jot-help-list dt { font-weight: var(--jot-weight-semibold); color: var(--jot-color-text); }
+  .jot-help-list dd { margin: calc(-1 * var(--jot-space-1)) 0 0; color: var(--jot-color-muted); overflow-wrap: anywhere; }
+  .jot-help-popover > p { margin: 0; color: var(--jot-color-muted); overflow-wrap: anywhere; }
+}

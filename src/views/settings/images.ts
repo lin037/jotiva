@@ -1,3 +1,4 @@
+import { helpTip, withHelp } from "../../ui/help-tip";
 import * as api from "../../api";
 import { folders, imageSettings, type ImageConfig, type ImageUploadProfile } from "../../api";
 import { displayPath } from "../../desktop/platform";
@@ -6,7 +7,7 @@ import { iconButton } from "../../ui/chrome";
 import { button, element, report } from "../../ui/dom";
 import {
   defaultImageDirectory, imageCheck, imageChoices, imageFolderLabel, imageFolderName,
-  imageChoice, imageDirectoryField, imageField, imageHelpTip, imageInput, imagePath, ruleSummary,
+  imageChoice, imageDirectoryField, imageField, imageInput, imagePath, ruleSummary,
   type ImageChoice,
 } from "../../features/image-rules/controls";
 import { confirmRemoveImageRule, manageFolderImages, pickRuleFolder } from "../../features/image-rules/dialog";
@@ -33,8 +34,10 @@ export function mountImageSettings(page: HTMLElement) {
   compress.onchange = () => { draft.compress = compress.checked; changed(); };
   const processing = element("div", "image-processing");
   processing.append(
-    imageCheck(localized("按文档名称自动建子文件夹"), grouping, localized("如 _assets/文档名/img.png，仅本地保存生效。")),
-    imageCheck(localized("自动压缩静态图片"), compress, localized("压缩静态 PNG/JPEG 体积，保持原尺寸，不处理动图。")),
+    withHelp(imageCheck(localized("按文档名称自动建子文件夹"), grouping),
+      helpTip(localized("查看图片子文件夹说明"), localized("如 _assets/文档名/img.png，仅本地保存生效。"))),
+    withHelp(imageCheck(localized("自动压缩静态图片"), compress),
+      helpTip(localized("查看图片压缩说明"), localized("压缩静态 PNG/JPEG 体积，保持原尺寸，不处理动图。"))),
   );
   const uploadPanel = element("section", "image-upload-panel");
   uploadPanel.hidden = true;
@@ -59,7 +62,7 @@ export function mountImageSettings(page: HTMLElement) {
   const uploadHeading = element("header", "image-list-heading");
   uploadHeading.append(element("h2", "image-section-title", localized("上传配置")), addUpload);
   uploadPanel.append(uploadHeading, uploadRows, uploadStatus);
-  const defaultHelpTip = imageHelpTip(localized("查看默认保存方式说明"), () => [
+  const defaultHelpTip = helpTip(localized("查看默认保存方式说明"), () => [
     [localized("相对路径"), localized("如 _assets：图片保存在每篇文档同级目录，写作 ![](_assets/img.png)。")],
     [localized("绝对路径"), localized("如 /Users/…/assets：所有文档统一存到此目录，写作 ![](file:///…/img.png)。")],
     [localized("按目录共用"), localized("如需某个文件夹及其子文件夹共用同一图片目录，请在下方「按目录单独设置」中添加规则。")],
@@ -104,7 +107,8 @@ export function mountImageSettings(page: HTMLElement) {
   resume.hidden = true;
   uploadControls.append(resume);
   const ruleHeading = element("header", "image-list-heading");
-  ruleHeading.append(element("h2", "image-section-title", localized("按目录单独设置")), newRule);
+  ruleHeading.append(withHelp(element("h2", "image-section-title", localized("按目录单独设置")),
+    helpTip(localized("查看目录规则说明"), localized("子文件夹沿用上级的图片规则。若多个上级都有规则，使用最近的一条。没有匹配规则时使用默认保存方式。"))), newRule);
   rules.append(ruleHeading, ruleRows, ruleFeedback);
   page.append(form, rules);
 
@@ -138,8 +142,8 @@ export function mountImageSettings(page: HTMLElement) {
   function drawDirectoryHelp() {
     const { path, absolute } = imagePath(directory.input.value);
     bindLabel(directory.help, "text", () => absolute
-      ? t("默认统一存于此目录并写入 file:// 链接，如需按目录区分请在下方单独设置。")
-      : t("默认按文档位置存放（如 ![]({folder}/img.png)），如需多个目录共用请在下方单独设置。", { folder: path || "_assets" }));
+      ? t("写入 file:// 绝对链接。")
+      : t("写入相对链接，如 ![]({folder}/img.png)。", { folder: path || "_assets" }));
   }
 
   function changed(feedback = false) {
