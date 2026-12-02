@@ -499,14 +499,15 @@ pub(super) fn close(window: &WebviewWindow, id: NoteId, epoch: u64) -> Result<()
     }
     if !quitting
         && (note.search.is_some()
-            || app
-                .state::<Mutex<super::Settings>>()
-                .lock()
-                .unwrap()
-                .preferences
-                .notes
-                .close
-                == crate::settings::Close::Collapse)
+            || note.expanded
+                && app
+                    .state::<Mutex<super::Settings>>()
+                    .lock()
+                    .unwrap()
+                    .preferences
+                    .notes
+                    .close
+                    == crate::settings::Close::Collapse)
     {
         drop(desktop);
         return dismiss(app, id);

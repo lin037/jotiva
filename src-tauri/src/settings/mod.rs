@@ -12,13 +12,6 @@ use shortcuts::Bindings;
 const STANDALONE_KEY: &str = "Alt+Shift+Space";
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum Capture {
-    #[default]
-    Global,
-    AttachCurrent,
-}
-#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Edge {
     #[default]
@@ -36,17 +29,13 @@ pub enum Close {
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct NotePreferences {
-    pub capture: Capture,
     pub dock_edge: Edge,
-    pub dock_hover_expand: bool,
     pub close: Close,
 }
 impl Default for NotePreferences {
     fn default() -> Self {
         Self {
-            capture: Capture::Global,
             dock_edge: Edge::Right,
-            dock_hover_expand: true,
             close: Close::Dismiss,
         }
     }

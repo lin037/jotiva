@@ -167,9 +167,8 @@ def exercise(work, application, data, quick_key, smoke):
         assert initial["trusted"], "Allow the test application to observe its fixture windows"
         assert initial["shortcutError"] is None, initial["shortcutError"]
         binding = "Control+Shift+KeyU" if quick_key == "u" else "Control+Shift+Space"
-        expected = {**initial["defaults"], "quick": binding, "standalone": None,
-                    "search": None, "dock": None, "focusNote": None,
-                    "notes": {**initial["defaults"]["notes"], "capture": "attach_current"}}
+        expected = {**initial["defaults"], "quick": None, "standalone": binding,
+                    "search": None, "dock": None, "focusNote": None}
         assert initial["preferences"] == expected, initial["preferences"]
         other_app = subprocess.Popen([work / "host-focus", "host"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         assert select.select([other_app.stdout], [], [], 5)[0] and other_app.stdout.readline().strip() == "ready"
@@ -384,8 +383,8 @@ def main():
             data.mkdir()
             binding = "Control+Shift+KeyU" if options.quick_key == "u" else "Control+Shift+Space"
             (data / "settings.json").write_text(json.dumps({
-                "quick": binding, "search": None, "dock": None, "standalone": None,
-                "focusNote": None, "notes": {"capture": "attach_current"},
+                "quick": None, "search": None, "dock": None, "standalone": binding,
+                "focusNote": None,
             }))
             result = exercise(work, application, data, options.quick_key, options.smoke)
             print(json.dumps(result, ensure_ascii=False, indent=2))

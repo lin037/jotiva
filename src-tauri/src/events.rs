@@ -51,10 +51,7 @@ pub struct QuickBookmark {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum View {
     Hidden,
-    Dock {
-        expanded: bool,
-        hover: bool,
-    },
+    Dock,
     Summary {
         note: Card,
         pinned: bool,

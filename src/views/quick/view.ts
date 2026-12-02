@@ -1,5 +1,5 @@
 import { createNoteChrome } from "./chrome";
-import { createDock } from "./dock";
+import { showDock } from "./dock";
 import { createTaskQueue } from "../../lib/async";
 import { onWindowEvent, onDesktopEvent } from "../../api/events";
 import * as api from "../../api";
@@ -21,7 +21,6 @@ export async function mount() {
   editPane.id = "quick-content";
   noteSlot.hidden = editPane.hidden = true;
   root.append(noteSlot, editPane, otherPane);
-  const dock = createDock(otherPane);
   let refreshDrawer: (() => Promise<void>) | undefined;
   let latest = -1;
   let presented = -1;
@@ -91,7 +90,6 @@ export async function mount() {
   }
 
   async function render(view: QuickView) {
-    dock.clear();
     refreshDrawer = undefined;
     clearError();
     attached = view.kind === "edit" ? !!view.source : view.kind === "summary" && view.note.attached;
@@ -150,7 +148,7 @@ export async function mount() {
     }
     if (view.kind === "dock") {
       noteSlot.hidden = true;
-      refreshDrawer = await dock.show(view, () => view.epoch === latest);
+      refreshDrawer = await showDock(otherPane, () => view.epoch === latest);
       return;
     }
     if (view.kind === "summary") {
@@ -248,7 +246,7 @@ export async function mount() {
       await editor?.save();
       // Closing search restores a view inside this same window. It must be
       // focusable when the native close response delivers that view.
-      if (root.dataset.mode === "search") root.inert = false;
+      if (root.dataset.mode === "search" || root.dataset.mode === "dock") root.inert = false;
       await api.closeQuick({ epoch });
     }),
     onDesktopEvent(events.notesRemoved, ({ payload }) => {

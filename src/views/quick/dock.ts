@@ -1,67 +1,136 @@
 import * as api from "../../api";
 import { bindLabel, localized } from "../../i18n";
-import { activeNotes, type Card, type QuickView } from "../../api";
+import { titlebar as configureTitlebar } from "../../desktop/titlebar";
 import { iconButton } from "../../ui/chrome";
 import { button, element, report } from "../../ui/dom";
 import { fileName } from "../../features/document-bar/file-name";
 
-const documentName = (card: Card) => fileName(card.file ?? card.archivePath ?? card.title);
-
 export const restoreDock = () => api.shortcut({ action: "dock" });
 
-function restoreDockButton() {
-  return iconButton("expand", localized("展开全部便签"), localized("展开全部便签"), restoreDock);
-}
+export async function showDock(otherPane: HTMLElement, current: () => boolean) {
+  let cards = await api.activeNotes();
+  if (!current()) return;
 
-export function createDock(otherPane: HTMLElement) {
-  let dockTimer: number | undefined;
-  return {
-    clear: () => clearTimeout(dockTimer),
-    async show(view: Extract<QuickView, {kind: "dock"}>, current: () => boolean) {
-      const setDrawer = (expanded:boolean) => api.dockDrawer({expanded, epoch:view.epoch});
-      if (!view.expanded) {
-        const handle = button("", () => setDrawer(true), "dock-handle");
-        bindLabel(handle, "aria-label", localized("展开"));
-        if (view.hover) handle.onpointerenter = () => { dockTimer = window.setTimeout(() => void setDrawer(true).catch(report), 120); };
-        handle.onpointerleave = () => clearTimeout(dockTimer);
-        otherPane.replaceChildren(handle);
-        return;
+  const drawer = element("section", "dock-drawer");
+  const header = element("header", "quick-titlebar jot-titlebar dock-header");
+  const createLabel = localized("新建全局便签");
+  const restoreLabel = localized("展开全部便签");
+  header.append(
+    element("span", "quick-title", localized("便签抽屉")),
+    iconButton("add", createLabel, createLabel, () => api.newGlobalNote()),
+    iconButton("expand", restoreLabel, restoreLabel, restoreDock),
+  );
+  configureTitlebar(header, true);
+
+  const search = element("div", "dock-search");
+  const input = element("input");
+  input.type = "search";
+  bindLabel(input, "placeholder", localized("搜索便签…"));
+  bindLabel(input, "aria-label", localized("搜索便签…"));
+  search.append(input);
+
+  const list = element("div", "note-rail");
+  list.id = "dock-notes";
+  list.setAttribute("role", "listbox");
+  bindLabel(list, "aria-label", localized("便签抽屉"));
+  input.setAttribute("aria-controls", list.id);
+  const empty = element("p", "dock-empty muted");
+  empty.setAttribute("role", "status");
+
+  let rows: HTMLButtonElement[] = [];
+  let selected = -1;
+  function select(index: number, scroll = false) {
+    selected = index;
+    for (const [i, row] of rows.entries()) {
+      row.classList.toggle("is-selected", i === selected);
+      row.setAttribute("aria-selected", String(i === selected));
+    }
+    const row = rows[selected];
+    if (row) {
+      input.setAttribute("aria-activedescendant", row.id);
+      if (scroll) row.scrollIntoView({ block: "nearest" });
+    } else input.removeAttribute("aria-activedescendant");
+  }
+
+  function draw(keepSelection = false) {
+    const previous = keepSelection ? rows[selected]?.id : undefined;
+    const query = input.value.trim().toLocaleLowerCase();
+    const groups = [
+      { id: "current", label: localized("当前应用的便签"), cards: cards.filter(item => item.current) },
+      { id: "global", label: localized("全局便签"), cards: cards.filter(item => !item.note.attached) },
+    ];
+    list.replaceChildren();
+    rows = [];
+    for (const group of groups) {
+      const section = element("div", "dock-note-group");
+      section.setAttribute("role", "group");
+      const title = element("h3", undefined, group.label);
+      title.id = "dock-group-" + group.id;
+      section.setAttribute("aria-labelledby", title.id);
+      section.append(title);
+      for (const {note} of group.cards) {
+        const name = fileName(note.file ?? note.archivePath ?? note.title);
+        if (query && ![name, note.title, note.excerpt].some(value => value.toLocaleLowerCase().includes(query))) continue;
+        const index = rows.length;
+        const row = button("", () => {
+          select(index);
+          return api.locate({ id: note.id });
+        }, "note-rail-row");
+        row.id = `dock-${group.id}-${note.id}`;
+        row.dataset.note = String(note.id);
+        row.tabIndex = -1;
+        row.setAttribute("role", "option");
+        row.append(
+          element("strong", "dock-row-title", name),
+          element("small", "dock-row-excerpt muted", note.excerpt || localized("暂无正文")),
+        );
+        rows.push(row);
+        section.append(row);
       }
-      let cards = await activeNotes();
-      if (!current()) return;
-      const drawer = element("section", "dock-drawer");
-      drawer.onpointerleave = () => { dockTimer = window.setTimeout(() => void setDrawer(false).catch(report), 300); };
-      drawer.onpointerenter = () => clearTimeout(dockTimer);
-      const input = element("input");
-      input.type = "search";
-      bindLabel(input, "placeholder", localized("搜索便签…"));
-      const bar = element("header", "dock-tools");
-      bar.append(input, iconButton("add", localized("新建全局便签"), localized("新建全局便签"), () => api.newGlobalNote()), restoreDockButton());
-      const list = element("div", "note-rail");
-      function draw() {
-        list.replaceChildren();
-        for (const current of [true,false]) {
-          const filtered = cards.filter(({note,current:here}) => (current ? here : !note.attached) && (note.title + note.excerpt).toLocaleLowerCase().includes(input.value.toLocaleLowerCase()));
-          if (!filtered.length) continue;
-          list.append(element("h3", undefined, localized(current ? "当前应用的便签" : "全局便签")));
-          for (const {note} of filtered) {
-            const row = button("", () => api.locate({ id:note.id }), "note-rail-row");
-            row.dataset.note = String(note.id);
-            row.append(element("strong", undefined, documentName(note)), element("small", "muted", note.excerpt));
-            list.append(row);
-          }
-        }
-      }
-      let request = 0;
-      const refresh = async () => {
-        const ticket = ++request;
-        const fresh = await activeNotes();
-        if (current() && ticket === request) { cards = fresh; draw(); }
-      };
-      input.oninput = draw;
-      draw();
-      drawer.append(bar, list); otherPane.replaceChildren(drawer);
-      return refresh;
-    },
+      if (section.childElementCount > 1) list.append(section);
+    }
+    if (!rows.length) {
+      bindLabel(empty, "text", localized(groups.some(group => group.cards.length) ? "没有匹配的便签" : "暂无活跃便签"));
+      list.append(empty);
+    }
+    const index = rows.findIndex(row => row.id === previous);
+    select(rows.length ? Math.max(0, index) : -1);
+  }
+
+  input.addEventListener("input", () => draw());
+  drawer.addEventListener("keydown", event => {
+    if (!current() || event.defaultPrevented || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!rows.length) return;
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      select((selected + step + rows.length) % rows.length, true);
+    } else if (event.key === "Enter" && !header.contains(event.target as Node)) {
+      event.preventDefault();
+      if (!event.repeat) rows[selected]?.click();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (input.value) {
+        input.value = "";
+        draw();
+      } else void restoreDock().catch(report);
+    }
+  });
+
+  draw();
+  drawer.append(header, search, list);
+  otherPane.replaceChildren(drawer);
+  input.focus({ preventScroll: true });
+
+  let request = 0;
+  return async () => {
+    const ticket = ++request;
+    const fresh = await api.activeNotes();
+    if (current() && ticket === request) {
+      cards = fresh;
+      draw(true);
+    }
   };
 }

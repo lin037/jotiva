@@ -295,7 +295,7 @@ pub fn create_from_text(
         remember_host(app, host);
         let state = app.state::<Mutex<Desktop>>();
         let desktop = state.lock().unwrap();
-        if matches!(desktop.mode, Mode::Dock(_)) {
+        if matches!(desktop.mode, Mode::Dock) {
             let mode = desktop.mode;
             drop(desktop);
             report(transition(app, mode, false, true));

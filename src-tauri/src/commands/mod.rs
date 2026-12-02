@@ -50,7 +50,6 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         desktop::dock::workspace_request,
         desktop::dock::take_workspace_requests,
         settings::palette_theme,
-        desktop::dock::dock_drawer,
         desktop::dock::new_global_note,
         quick::register_source,
         quick::attach_note,

@@ -20,13 +20,18 @@ pub fn close_quick(window: &WebviewWindow, epoch: u64) -> Result<(), String> {
         drop(desktop);
         return dismiss(app);
     }
+    let mode = desktop.mode;
+    if !quitting && mode == Mode::Dock {
+        drop(desktop);
+        return super::dock::perform(app, Action::Dock);
+    }
     let note = desktop.current_note();
-    let return_focus = !quitting && desktop.mode != Mode::Hidden;
+    let return_focus = !quitting && mode != Mode::Hidden;
     let (target, origin) = (desktop.target, desktop.origin);
     let independent = desktop.standalone.is_some();
     drop(desktop);
     if !quitting
-        && note.is_some()
+        && matches!(mode, Mode::Edit(_))
         && app
             .state::<Mutex<Settings>>()
             .lock()
@@ -241,7 +246,7 @@ pub fn locate_from(window: &WebviewWindow, id: NoteId) -> Result<(), String> {
     } else if window.label() == windows::QUICK {
         let state = window.state::<Mutex<Desktop>>();
         let desktop = state.lock().unwrap();
-        if matches!(desktop.mode, Mode::Dock(_)) {
+        if matches!(desktop.mode, Mode::Dock) {
             drop(desktop);
             let owner = window.library(|data| data.notes.host(id));
             return note_windows::select_docked(window.app_handle(), id, owner);

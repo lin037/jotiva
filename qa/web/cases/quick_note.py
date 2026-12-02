@@ -94,9 +94,19 @@ def verify_folded_actions(browser, url):
     page.add_init_script(UI_IPC + """
       const originalInvoke = __TAURI_INTERNALS__.invoke;
       let view = {epoch:1, kind:'edit', id:1, pinned:true, source:'会议'};
+      window.dockCards = [
+        {note:{...card,id:7,attached:true,archivePath:'/tmp/会议.md',excerpt:''}, current:true},
+        {note:{...card,id:1}, current:false},
+        {note:{...card,id:8,attached:true}, current:false},
+      ];
+      window.showTestDock = () => {
+        view = {epoch:view.epoch+1, kind:'dock'};
+        testEvent('desktop:quick-view', view);
+      };
       __TAURI_INTERNALS__.invoke = async (cmd, args) => {
         if (cmd === 'context_menu') { window.focusOptions=args.labels; return window.pickStatus ? args.labels.findIndex(v=>v?.includes(window.pickStatus)) : null; }
         if (cmd === 'quick_view') return view;
+        if (cmd === 'locate' && view.kind === 'dock') return originalInvoke(cmd, args);
         if (cmd === 'dismiss_quick' || cmd === 'locate') {
           view = cmd === 'dismiss_quick'
             ? {epoch:view.epoch+1, kind:'summary', pinned:true, docked:false, rail:null,
@@ -155,18 +165,62 @@ def verify_folded_actions(browser, url):
     title.press("Enter")
     expect(page.locator(".cm-content")).to_be_visible()
     assert controls.evaluate_all("buttons => buttons.every((b, i) => b === titleButtons[i])")
-    page.evaluate("window.located = null")
-    page.evaluate("""testEvent('desktop:quick-view',{epoch:20,kind:'dock',expanded:false,hover:true})""")
-    page.locator(".dock-handle").hover()
-    page.wait_for_function("window.drawerRequest?.expanded === true")
-    page.evaluate("""testEvent('desktop:quick-view',{epoch:21,kind:'dock',expanded:true,hover:true})""")
+    page.set_viewport_size({"width": 240, "height": 240})
+    page.evaluate("window.showTestDock()")
     drawer = page.locator(".dock-drawer")
+    expect(drawer).to_be_visible()
+    expect(page.locator(".dock-handle")).to_have_count(0)
+    header = drawer.locator(".quick-titlebar.dock-header")
+    expect(header.get_by_text("便签抽屉")).to_be_visible()
+    search = drawer.get_by_role("searchbox", name="搜索便签…")
+    expect(search).to_be_focused()
+    assert header.evaluate("(el) => getComputedStyle(el).paddingLeft") == "38px"
+    box = search.bounding_box()
+    assert box["y"] >= header.bounding_box()["height"] and box["height"] == 28, box
+    for name in ("新建全局便签", "展开全部便签"):
+        box = header.get_by_role("button", name=name).bounding_box()
+        assert box["width"] == box["height"] == 24 and box["x"] + box["width"] <= 240, (name, box)
+    header.get_by_role("button", name="新建全局便签").click()
+    assert page.evaluate("window.createdGlobal") == 1
+    page.mouse.move(0, 239)
     expect(drawer.get_by_role("heading", name="当前应用的便签")).to_be_visible()
     expect(drawer.get_by_role("heading", name="全局便签")).to_be_visible()
-    drawer.get_by_placeholder("搜索便签…").fill("不存在")
-    expect(drawer.locator(".note-rail-row")).to_have_count(0)
-    drawer.get_by_role("button", name="展开全部便签").click()
+    rows = drawer.get_by_role("listbox").get_by_role("option")
+    expect(rows).to_have_count(2)
+    selected = drawer.locator(".note-rail-row.is-selected")
+    expect(selected).to_have_attribute("data-note", "7")
+    search.press("ArrowUp")
+    expect(selected).to_have_attribute("data-note", "1")
+    search.press("ArrowDown")
+    expect(selected).to_have_attribute("data-note", "7")
+    assert search.evaluate("""el => el.dispatchEvent(new KeyboardEvent('keydown',
+        {key:'ArrowDown', code:'ArrowDown', altKey:true, bubbles:true, cancelable:true}))""")
+    expect(selected).to_have_attribute("data-note", "7")
+    expect(selected).to_have_attribute("aria-selected", "true")
+    search.fill("不存在")
+    expect(rows).to_have_count(0)
+    expect(drawer.get_by_role("status")).to_have_text("没有匹配的便签")
+    page.evaluate("window.lastShortcut = null")
+    search.press("Escape")
+    expect(search).to_have_value("")
+    expect(selected).to_have_attribute("data-note", "7")
+    assert page.evaluate("window.lastShortcut") is None
+    search.press("Escape")
     assert page.evaluate("window.lastShortcut") == "dock"
+    page.evaluate("""window.activeNotes = []; testEvent('desktop:notes-changed', null)""")
+    expect(drawer.get_by_role("status")).to_have_text("暂无活跃便签")
+    page.evaluate("""window.activeNotes = window.dockCards; testEvent('desktop:notes-changed', null)""")
+    expect(rows).to_have_count(2)
+    expect(selected.locator(".dock-row-excerpt")).to_have_text("暂无正文")
+    search.fill("会议.md")
+    expect(rows).to_have_count(1)
+    expect(selected.locator(".dock-row-title")).to_have_text("会议.md")
+    page.evaluate("window.lastShortcut = null")
+    header.get_by_role("button", name="展开全部便签").click()
+    assert page.evaluate("window.lastShortcut") == "dock"
+    search.press("Enter")
+    assert page.evaluate("window.located") == 7
+    expect(drawer).to_be_visible()
     for platform in ("macos", "windows", "linux"):
         sample = context.new_page()
         sample.add_init_script(UI_IPC + f"\nwindow.__jotPlatform.os = '{platform}';")

@@ -55,7 +55,7 @@ export async function mount() {
   feedback.setAttribute("role", "status");
   const autoSaved = () => toast(feedback, localized("已自动保存"));
   const themes = mountAppearance(panels, autoSaved);
-  const bindings = await mountShortcuts(panels.get("shortcuts")!, current, navigation, autoSaved);
+  const bindings = await mountShortcuts(panels.get("shortcuts")!, current, navigation, content, autoSaved);
   const watchWindows = mountWindows(panels.get("windows")!, current.trusted, bindings);
   const loadFiling = mountFilingSettings(panels.get("filing")!);
   const loadImages = mountImageSettings(panels.get("images")!);
@@ -87,6 +87,7 @@ export async function mount() {
     content.scrollTop = 0;
     if (id === "appearance") void themes.load().catch(report);
     watchWindows(id);
+    if (id === "shortcuts") bindings.showShortcutFeedback();
     if (id === "filing") void loadFiling.load();
     if (id === "images") await loadImages.load().catch(report);
   }

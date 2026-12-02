@@ -39,16 +39,7 @@ pub fn quick_view(app: &AppHandle, label: &str) -> QuickView {
                 .filter(|card| card.attached)
                 .map(|card| card.source),
         },
-        Mode::Dock(expanded) => View::Dock {
-            expanded,
-            hover: app
-                .state::<Mutex<Settings>>()
-                .lock()
-                .unwrap()
-                .preferences
-                .notes
-                .dock_hover_expand,
-        },
+        Mode::Dock => View::Dock,
         Mode::Search(tiled) => View::Search {
             tiled,
             host: desktop
@@ -218,8 +209,7 @@ pub(super) fn present(app: &AppHandle, window: &WebviewWindow, focus: bool) -> R
     let dimensions = layout.map(|v| v.size).unwrap_or_default();
     drop(desktop);
     let size = match mode {
-        Mode::Dock(false) => QuickSize::DockHandle,
-        Mode::Dock(true) => QuickSize::DockDrawer(
+        Mode::Dock => QuickSize::DockDrawer(
             active_notes(app.clone())
                 .into_iter()
                 .filter(|n| !n.note.attached || n.current)

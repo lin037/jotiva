@@ -52,7 +52,6 @@ pub const QUICK: &str = "quick";
 #[derive(Clone, Copy)]
 pub enum QuickSize {
     Summary,
-    DockHandle,
     DockDrawer(usize),
     Edit,
     Search,
@@ -264,10 +263,10 @@ pub fn present(
     let preferred = match size {
         QuickSize::Summary => note_size.folded(scale),
         QuickSize::Edit => note_size.expanded(scale),
-        QuickSize::DockHandle => LogicalSize::new(12., 108.),
-        QuickSize::DockDrawer(count) => {
-            LogicalSize::new(264., (104. + count as f64 * 52.).min(screen.height * 0.75))
-        }
+        QuickSize::DockDrawer(count) => LogicalSize::new(
+            280.0,
+            (128.0 + count as f64 * 56.0).clamp(220.0, (screen.height * 0.78).max(220.0)),
+        ),
         QuickSize::Search => scaled(472.0, 416.0),
         QuickSize::Overview => scaled(900.0, 585.0),
     };
@@ -278,7 +277,7 @@ pub fn present(
     let width = preferred.width.min(limit.width);
     let height = preferred.height.min(limit.height);
     let minimum = match size {
-        QuickSize::DockHandle | QuickSize::DockDrawer(_) => LogicalSize::new(12., 44.),
+        QuickSize::DockDrawer(_) => LogicalSize::new(240.0, 180.0),
         QuickSize::Summary => LogicalSize::new(248.0, 44.0),
         _ => LogicalSize::new(248.0, 145.0),
     };
@@ -295,7 +294,7 @@ pub fn present(
     } else {
         height
     };
-    let origin = if matches!(size, QuickSize::DockDrawer(_) | QuickSize::DockHandle) {
+    let origin = if matches!(size, QuickSize::DockDrawer(_)) {
         let left = window
             .state::<Mutex<crate::settings::Settings>>()
             .lock()

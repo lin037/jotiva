@@ -16,7 +16,11 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, referen
                     "-o", str(work / "fixture")], check=True)
     data.mkdir()
     shortcut = "Control+Shift+Space" if repeat_shortcut else "Control+Shift+KeyU"
-    (data / "settings.json").write_text(json.dumps({"quick": shortcut, "standalone": None, "search": None, "dock": None}))
+    (data / "settings.json").write_text(json.dumps({
+        "quick": None, "standalone": shortcut, "search": None,
+        "dock": "Alt+Shift+ArrowRight" if dock else None,
+        "notes": {"close": "collapse" if dock else "dismiss"},
+    }))
     fixture = None
     app = subprocess.Popen([binary])
     def stage(kind):
@@ -78,7 +82,7 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, referen
             stage("change-to-b")
             send("B")
             result = stage("dock-verified")
-            print("Folded picker and single-note dock selection passed.", result, flush=True)
+            print("Native dock layout, group restoration and the two-step note close passed.", result, flush=True)
             return
         if not restart:
             assert ready.endswith(" 1"), "macOS keyboard access required"

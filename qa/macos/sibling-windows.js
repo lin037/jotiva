@@ -97,8 +97,16 @@ async function checkDock() {
     const marker = await wait(async () => (await run("list_notes", {query:"#probe:restore-dock", offset:0})).items[0], "dock ready to restore");
     const detail = JSON.parse((await run("read_note", {id:marker.id})).markdown.split("\n")[1]);
     const firstWindow = "quick-" + first, secondWindow = "quick-" + detail.second;
-    await wait(async () => await visible(firstWindow) && await visible(secondWindow) &&
-      (await run("quick_view")).kind !== "dock", "restored group");
+    let restored;
+    await wait(async () => {
+      restored = {
+        first: await visible(firstWindow), second: await visible(secondWindow),
+        mode: (await run("quick_view")).kind,
+      };
+      return restored.first && restored.second && restored.mode !== "dock";
+    }, "restored group", 7000).catch(error => {
+      throw Error(error.message + " " + JSON.stringify(restored));
+    });
     if (JSON.stringify(await snapshot(firstWindow)) !== JSON.stringify(detail.folded)) throw Error("layout lost on restore");
     if ((await snapshot(secondWindow)).size.height !== detail.folded.size.height) throw Error("second note retained preview height");
     await record("dock-restored", detail);
@@ -106,6 +114,9 @@ async function checkDock() {
     await record("change-to-b", {});
     await wait(async () => await visible(firstWindow) && !await visible(secondWindow), "folded note followed B");
     if ((await snapshot(firstWindow)).size.height !== detail.folded.size.height) throw Error("new host expanded the note");
+    await record("dock-followed", {});
+    await wait(async () => !(await windows()).includes(firstWindow), "second close destroyed the folded window");
+    if ((await run("read_card", {id:first})).attached) throw Error("closed note remained attached");
     await record("dock-verified", detail);
     return;
   }
@@ -128,14 +139,24 @@ async function checkDock() {
     if (label === "quick-" + detail.id) {
       await wait(() => document.querySelector(".quick-folded .quick-status-pill"), "folded on first host");
       await run("show_attachment_picker", {id:detail.id});
+      await wait(async () => (await run("list_notes", {query:"#probe:dock-followed",offset:0})).items.length, "folded note moved to B");
+      await run("locate", {id:detail.id});
+      await wait(editor, "reopened sibling note");
+      const expanded = await run("quick_view");
+      await run("close_quick", {epoch:expanded.epoch});
+      const folded = await wait(async () => {
+        const view = await run("quick_view");
+        return view.kind === "summary" && view;
+      }, "first close folded the sibling note");
+      await run("close_quick", {epoch:folded.epoch});
     }
     return;
   }
   if (label !== "quick") return;
   const control = name => document.querySelector('button[aria-label="' + name + '"]');
   await wait(() => editor() && !document.querySelector(".quick-edit-pane").hidden, "first note");
-  const {id} = await run("quick_view");
-  control("折叠便签").click();
+  const {id, epoch} = await run("quick_view");
+  await run("close_quick", {epoch});
   await wait(() => innerHeight < 120 && control("展开便签"), "fold");
   const beforeDrag = await snapshot(label);
   const scale = await run("plugin:window|scale_factor", {label});
@@ -168,11 +189,21 @@ async function checkDock() {
       JSON.stringify(actual) !== JSON.stringify(folded)) throw Error("picker changed folded window: "+JSON.stringify({actual,folded}));
   }
   const rail = () => document.querySelector(".note-rail");
-  const restore = () => control("展开全部便签").click();
+  const {shortcutError} = await run("read_settings");
+  if (shortcutError) throw Error(shortcutError);
   await run("shortcut", {action:"dock"});
-  const handle = await wait(() => document.querySelector(".dock-handle"), "edge handle");
-  handle.click();
   await wait(() => rail()?.querySelectorAll("[data-note]").length === 1, "one-note drawer");
+  await wait(() => document.hasFocus() && document.activeElement.matches(".dock-search input"), "dock search has focus", 4000);
+  if (document.querySelector(".dock-handle")) throw Error("drawer opened with a separate handle");
+  const search = document.querySelector(".dock-search input").getBoundingClientRect();
+  const header = document.querySelector(".dock-header").getBoundingClientRect();
+  if (search.top < header.bottom || getComputedStyle(document.querySelector(".dock-header")).paddingLeft !== "38px") {
+    throw Error("drawer search overlaps the native titlebar");
+  }
+  for (const name of ["新建全局便签", "展开全部便签"]) {
+    const frame = control(name).getBoundingClientRect();
+    if (frame.width !== 24 || frame.height !== 24 || frame.right > innerWidth) throw Error("Clipped drawer control " + name);
+  }
   rail().querySelector("[data-note]").click();
   const firstWindow = "quick-" + id;
   await wait(() => visible(firstWindow), "single note opened");
@@ -196,7 +227,7 @@ async function checkDock() {
   await wait(async () => !await visible(secondWindow) && !await visible(firstWindow), "second click retracts only the selected note", 4000);
   if (!await visible(label) || rail()?.querySelectorAll("[data-note]").length !== 2) throw Error("retracting the note restored the group");
   await record("restore-dock", {id, second, folded, rail:railFrame, selected:firstFrame});
-  restore();
+  control("展开全部便签").click();
 }
 
 async function checkReferences() {

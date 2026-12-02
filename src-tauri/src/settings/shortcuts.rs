@@ -261,6 +261,23 @@ mod tests {
     }
 
     #[test]
+    fn custom_arrow_dock_binding_and_legacy_note_settings_are_loaded() {
+        let preferences: Preferences = serde_json::from_str(
+            r#"{"dock":"Alt+ArrowRight","notes":{"capture":"attach_current","dockHoverExpand":false,"dockEdge":"left","close":"collapse"}}"#,
+        )
+        .unwrap();
+        let key: Shortcut = "Alt+ArrowRight".parse().unwrap();
+        assert!(matches!(
+            Bindings::parse(&preferences).unwrap().get(key.id()),
+            Some((Action::Dock, _))
+        ));
+        assert_eq!(
+            serde_json::to_value(preferences.notes).unwrap(),
+            serde_json::json!({"dockEdge":"left","close":"collapse"})
+        );
+    }
+
+    #[test]
     fn local_defaults_overrides_and_disabled_bindings_round_trip() {
         let mut preferences: Preferences =
             serde_json::from_str(r#"{"quick":"Control+Shift+Space","search":null,"dock":null}"#)

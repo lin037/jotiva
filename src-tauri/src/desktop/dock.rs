@@ -1,4 +1,4 @@
-use super::presentation::{locate, set_pinned};
+use super::presentation::{locate, restore_host, set_pinned};
 use super::quick_flow::{NewQuick, create_at, start_quick, transition};
 use super::*;
 use crate::library::LibraryAccess;
@@ -132,25 +132,6 @@ pub fn active_notes(app: AppHandle) -> Vec<ActiveNote> {
 }
 
 #[tauri::command]
-pub async fn dock_drawer(window: WebviewWindow, expanded: bool, epoch: u64) -> Result<(), String> {
-    windows::on_main_thread(move || {
-        let app = window.app_handle();
-        let state = app.state::<Mutex<Desktop>>();
-        let desktop = state.lock().unwrap();
-        if window.label() != windows::QUICK
-            || desktop.epoch != epoch
-            || !matches!(desktop.mode, Mode::Dock(_))
-            || !expanded && desktop.dock_note.is_some()
-        {
-            return Ok(());
-        }
-        drop(desktop);
-        transition(app, Mode::Dock(expanded), false, false)
-    })
-    .await
-}
-
-#[tauri::command]
 pub fn new_global_note(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn(async move {
         let destination = NewQuick {
@@ -170,18 +151,6 @@ pub fn perform(app: &AppHandle, action: Action) -> Result<(), String> {
     }
     match action {
         Action::Standalone => start_quick(app),
-        Action::Quick
-            if app
-                .state::<Mutex<Settings>>()
-                .lock()
-                .unwrap()
-                .preferences
-                .notes
-                .capture
-                == crate::settings::Capture::AttachCurrent =>
-        {
-            start_quick(app)
-        }
         Action::Quick => new_global_note(app.clone()),
         Action::FocusNote => {
             let target = Native::focused(false);
@@ -208,7 +177,8 @@ pub fn perform(app: &AppHandle, action: Action) -> Result<(), String> {
         Action::Dock => {
             let state = app.state::<Mutex<Desktop>>();
             let mut desktop = state.lock().unwrap();
-            let mode = if desktop.docked {
+            let restoring = desktop.docked;
+            let mode = if restoring {
                 desktop.docked = false;
                 match desktop.before_dock {
                     Mode::Summary(id) | Mode::Edit(id)
@@ -223,13 +193,22 @@ pub fn perform(app: &AppHandle, action: Action) -> Result<(), String> {
             } else {
                 desktop.before_dock = desktop.mode;
                 desktop.docked = true;
-                Mode::Dock(false)
+                Mode::Dock
             };
             desktop.dock_note = None;
-            let active = desktop.active_host;
+            let active = if restoring {
+                desktop.active_host.or(desktop.target)
+            } else {
+                desktop.active_host
+            };
+            let origin = desktop.origin;
             drop(desktop);
+            // The drawer can own the keyboard. Return it to the host before hiding the drawer.
+            if restoring && Native::focused(false).own_app {
+                restore_host(active, origin);
+            }
             note_windows::follow(app, active, true)?;
-            transition(app, mode, false, true)?;
+            transition(app, mode, mode == Mode::Dock, true)?;
             Ok(())
         }
     }
@@ -237,7 +216,7 @@ pub fn perform(app: &AppHandle, action: Action) -> Result<(), String> {
 
 pub fn refresh_dock(app: &AppHandle) -> Result<(), String> {
     let mode = app.state::<Mutex<Desktop>>().lock().unwrap().mode;
-    if matches!(mode, Mode::Dock(_)) {
+    if matches!(mode, Mode::Dock) {
         transition(app, mode, false, true)?;
     }
     Ok(())

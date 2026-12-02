@@ -44,7 +44,7 @@ enum Mode {
     Summary(NoteId),
     Edit(NoteId),
     Search(bool),
-    Dock(bool),
+    Dock,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -170,14 +170,14 @@ impl Desktop {
     }
 
     fn keeps_visible(&self) -> bool {
-        matches!(self.mode, Mode::Dock(_))
+        matches!(self.mode, Mode::Dock)
             || self.accessibility_panels.contains(&None)
             || self.standalone.is_some()
             || (self.pinned.is_some() && self.pinned == self.current_note())
     }
 
     fn floats_above(&self) -> bool {
-        matches!(self.mode, Mode::Search(_) | Mode::Dock(_))
+        matches!(self.mode, Mode::Search(_) | Mode::Dock)
             || self.target.is_some()
             || self.pinned.is_some()
     }

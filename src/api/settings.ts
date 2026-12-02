@@ -44,7 +44,7 @@ export interface Appearance extends AppearancePreferences {
 
 export type GlobalAction = "quick" | "standalone" | "focusNote" | "search" | "dock";
 export type LocalBindings = Record<string, string | null>;
-export type NotePreferences = { capture: "global" | "attach_current"; dockEdge: "left" | "right"; dockHoverExpand: boolean; close: "dismiss" | "collapse" };
+export type NotePreferences = { dockEdge: "left" | "right"; close: "dismiss" | "collapse" };
 export type GlobalBindings = Record<GlobalAction, string | null> & { notes?: NotePreferences; local?: LocalBindings };
 
 export type ImageMode = "relative" | "fixed" | "http";

@@ -28,8 +28,6 @@ export const copyText = (args: { text: string }) =>
 export const dismissQuick = () =>
   invoke<void>("dismiss_quick");
 
-export const dockDrawer = (args: { expanded: boolean; epoch: number }) =>
-  invoke<void>("dock_drawer", args);
 
 export const documentMenu = (args: { storage: "draft" | "archive" | "file"; mode: string; exists: boolean; editable: boolean; attached: boolean }) =>
   invoke<void>("document_menu", args);

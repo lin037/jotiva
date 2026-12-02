@@ -38,6 +38,10 @@ def verify_language(browser, url):
     expect(workspace.locator('[data-jot-toolbar-command="format.bold"]')).to_have_attribute("aria-label", "Bold")
     workspace.locator('[aria-controls="workspace-terminal"]').hover()
     expect(workspace.locator(".jot-tooltip:popover-open")).to_have_text("Terminal")
+    settings.get_by_role("button", name="Notes & Windows", exact=True).click()
+    expect(settings.get_by_role("heading", name="Note shortcuts", exact=True)).to_be_visible()
+    expect(settings.get_by_role("heading", name="Windows and drawer", exact=True)).to_be_visible()
+    expect(settings.get_by_role("combobox", name="Drawer position")).to_have_value("right")
     settings.get_by_role("button", name="Images", exact=True).click()
     expect(settings.get_by_role("group", name="Default storage method").get_by_role("radio", name="Save to a folder")).to_be_checked()
     expect(settings.get_by_role("heading", name="Folder-specific rules")).to_be_visible()
@@ -79,7 +83,8 @@ def verify_shortcut_settings(browser, url):
     context = browser.new_context()
     context.add_init_script(UI_IPC + r"""
       const nativeInvoke = window.__TAURI_INTERNALS__.invoke;
-      const defaults = {quick:'Control+Shift+Space',search:null,dock:null,local:{}};
+      const defaults = {quick:'Control+Shift+Space',standalone:'Alt+Shift+Space',focusNote:'Control+Shift+KeyJ',
+        search:null,dock:null,notes:{dockEdge:'right',close:'dismiss'},local:{}};
       const saved = () => JSON.parse(localStorage.getItem('qa:keys')) ?? defaults;
       window.addEventListener('storage', e => {
         if(e.key==='qa:keys') window.testEvent('desktop:shortcuts-changed', saved().local);
@@ -144,14 +149,57 @@ def verify_shortcut_settings(browser, url):
     settings.get_by_role("button", name="恢复默认", exact=True).click()
     expect(side).to_have_attribute("aria-keyshortcuts", "Shift+Meta+L")
     expect(quick).to_have_text("⌃⇧空格")
-    settings.get_by_role("button", name="便签与窗口", exact=True).click()
+    windows_tab = settings.get_by_role("button", name="便签与窗口", exact=True)
+    shortcuts_tab = settings.get_by_role("button", name="快捷键", exact=True)
+    windows_tab.click()
+    page = settings.locator(".settings-page:visible")
+    group = page.locator(".settings-group").filter(has=settings.get_by_role("heading", name="便签快捷键"))
+    assert group.locator("[data-command]").evaluate_all("rows => rows.map(row => row.dataset.command)") == [
+        "global:quick", "global:standalone", "global:dock", "global:focusNote",
+    ]
+    inline_dock = group.locator('[data-command="global:dock"] .recording-key')
+    dock = settings.locator("#key-dock")
+    inline_dock.click()
+    expect(inline_dock).to_have_text("正在录入…")
+    expect(dock).to_have_text("正在录入…")
+    settings.keyboard.press("Alt+Shift+Space")
+    expect(group.get_by_text("该快捷键已被「为当前应用新建贴靠便签」使用")).to_be_visible()
+    expect(conflict).to_be_visible()
+    conflict.click()
+    expect(inline_dock).to_have_text("⌥⇧空格")
+    shortcuts_tab.click()
+    expect(dock).to_have_text("⌥⇧空格")
+    expect(settings.locator("#key-standalone")).to_have_text("未设置")
+    dock.click()
+    settings.keyboard.press("Alt+ArrowRight")
+    expect(dock).to_have_text("⌥→")
+    windows_tab.click()
+    expect(inline_dock).to_have_text("⌥→")
+    group.get_by_role("button", name="清除“靠边收起 / 展开”的快捷键").click()
+    expect(inline_dock).to_have_text("未设置")
+    expect(dock).to_have_text("未设置")
+    inline_dock.click()
+    settings.keyboard.press("Alt+ArrowRight")
+    expect(inline_dock).to_have_text("⌥→")
+
+    behaviors = page.locator(".settings-group").filter(has=settings.get_by_role("heading", name="窗口与抽屉"))
+    expect(behaviors.get_by_role("combobox")).to_have_count(2)
+    expect(page.locator("#note-capture, #dock-hover")).to_have_count(0)
     settings.locator("#dock-edge").select_option("left")
+    settings.wait_for_function("JSON.parse(localStorage.getItem('qa:keys')).notes.dockEdge === 'left'")
+    settings.locator("#note-close").select_option("collapse")
+    settings.wait_for_function("JSON.parse(localStorage.getItem('qa:keys')).notes.close === 'collapse'")
     tip = settings.locator(".settings-autosave")
     expect(tip).to_have_text("已自动保存")
     rect = tip.bounding_box()
     group = settings.locator(".settings-page:visible .settings-group").last.bounding_box()
     assert abs(rect["x"] + rect["width"] - group["x"] - group["width"]) < 2
     assert settings.evaluate("innerWidth") - rect["x"] - rect["width"] >= 12
+    settings.reload()
+    windows_tab.click()
+    expect(inline_dock).to_have_text("⌥→")
+    expect(settings.locator("#dock-edge")).to_have_value("left")
+    expect(settings.locator("#note-close")).to_have_value("collapse")
     context.close()
     print("Recording, conflicts, filtering, saving, clearing, reopening and reset passed in WebKit.")
 

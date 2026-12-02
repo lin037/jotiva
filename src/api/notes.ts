@@ -53,7 +53,7 @@ export interface EditorCursor {
 
 export type QuickView = { epoch: number } & (
   | { kind: "hidden" }
-  | { kind: "dock"; expanded:boolean; hover:boolean }
+  | { kind: "dock" }
   | { kind: "summary"; note: Card; pinned: boolean }
   | { kind: "edit"; id: NoteId; pinned: boolean; standalone: boolean; source: string | null; cursor: EditorCursor | null }
   | { kind: "search"; tiled: boolean; host: number | null }

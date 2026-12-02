@@ -49,7 +49,7 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
       {note:{...card,id:7,attached:true,source:'会议'},current:true,pinned:false}
     ];
     if (cmd==='take_workspace_requests') return [];
-    if (cmd==='dock_drawer') { window.drawerRequest=args; return; }
+    if (cmd==='new_global_note') { window.createdGlobal=(window.createdGlobal ?? 0)+1; return; }
     if (cmd==='take_dropped_tabs') return [];
     if (cmd==='initial_note') return 1;
     if (cmd==='open_editor_note' || cmd==='read_note') return note;

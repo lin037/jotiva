@@ -9,26 +9,37 @@ import { events } from "../../api";
 import { button, element, report } from "../../ui/dom";
 
 import type { SettingsView } from "../../api/settings";
-export async function mountShortcuts(page: HTMLElement, current: SettingsView, navigation: HTMLElement, autoSaved: () => void) {
+type Control = {label: string; button: HTMLButtonElement; clear: HTMLButtonElement};
+
+export async function mountShortcuts(page: HTMLElement, current: SettingsView, navigation: HTMLElement, content: HTMLElement, autoSaved: () => void) {
   let preferences: GlobalBindings = { ...current.preferences, local: { ...current.preferences.local } };
   let recording: string | undefined;
   const shortcuts = element("form");
-  const controls = new Map<string, {label: string; button: HTMLButtonElement; clear?: HTMLButtonElement}>();
+  const controls = new Map<string, Control[]>();
   const status = element("p", "settings-detail muted", () => current.shortcutError ?? "");
   status.setAttribute("role", "status");
+  const conflictActions = element("div", "settings-field-controls");
+
+  function mountFeedback(container: HTMLElement) {
+    return () => container.append(status, conflictActions);
+  }
 
   function valueOf(id: string) {
     return id.startsWith("global:") ? preferences[id.slice(7) as GlobalAction]
       : effectiveShortcut(id, preferences.local ?? {});
   }
+  function renderControl(id: string, {button, label, clear}: Control) {
+    const value = valueOf(id);
+    bindLabel(button, "text", () => recording === id ? t("正在录入…") : shortcutLabel(value));
+    bindLabel(button, "aria-label", () => message(label) + " " + button.textContent);
+    button.setAttribute("aria-pressed", String(recording === id));
+    bindLabel(button, "data-tip", () => recording === id ? t("取消") : t("录入"));
+    clear.hidden = value == null;
+  }
+
   function renderBindings() {
-    for (const [id, {button, label, clear}] of controls) {
-      const value = valueOf(id);
-      bindLabel(button, "text", () => recording === id ? t("正在录入…") : shortcutLabel(value));
-      bindLabel(button, "aria-label", () => message(label) + " " + button.textContent);
-      button.setAttribute("aria-pressed", String(recording === id));
-      bindLabel(button, "data-tip", () => recording === id ? t("取消") : t("录入"));
-      if (clear) clear.hidden = value == null;
+    for (const [id, fields] of controls) {
+      for (const control of fields) renderControl(id, control);
     }
   }
 
@@ -46,7 +57,9 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   let committed = preferences;
   async function persist(next: GlobalBindings) {
     navigation.inert = true;
-    shortcuts.inert = true;
+    content.inert = true;
+    conflictActions.replaceChildren();
+    status.classList.remove("image-error");
     try {
       await api.saveSettings({ preferences:next });
       committed = preferences = next;
@@ -56,9 +69,8 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
       preferences = committed;
       bindLabel(status, "text", message(String(error)));
       throw error;
-    } finally { navigation.inert = false; shortcuts.inert = false; renderBindings(); filterShortcuts(); }
+    } finally { navigation.inert = false; content.inert = false; renderBindings(); filterShortcuts(); }
   }
-  const conflictActions = element("div", "settings-field-controls");
   function putKey(next: GlobalBindings, id: string, value: string | null) {
     if (id.startsWith("global:")) return {...next, [id.slice(7)]:value};
     const local = {...next.local};
@@ -70,26 +82,31 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
     conflictActions.replaceChildren();
     const other = value && [...controls.keys()].find(key => key !== id && normalized(valueOf(key) ?? "") === normalized(value));
     if (other) {
-      bindLabel(status, "text", () => t("该快捷键已被「{action}」使用", {action:message(controls.get(other)!.label)}));
+      const [{label}] = controls.get(other)!;
+      bindLabel(status, "text", () => t("该快捷键已被「{action}」使用", {action:message(label)}));
       status.classList.add("image-error");
-      const clear = () => { conflictActions.replaceChildren(); status.textContent = ""; status.classList.remove("image-error"); };
-      const replace = button(localized("替换原快捷键"), async () => {
-        clear();
-        await persist(putKey(putKey(preferences, other, null), id, value));
-      });
-      conflictActions.append(replace, button(localized("取消"), clear));
+      const replace = button(localized("替换原快捷键"), () => persist(putKey(putKey(preferences, other, null), id, value)));
+      conflictActions.append(replace, button(localized("取消"), () => {
+        conflictActions.replaceChildren();
+        bindLabel(status, "text", "");
+        status.classList.remove("image-error");
+      }));
       return;
     }
-    status.classList.remove("image-error");
     await persist(putKey(preferences, id, value));
   }
-  function keyField(id: string, label: string) {
+  function createKeyField(id: string, label: string): HTMLElement {
+    const fields = controls.get(id) ?? [];
     const control = button("", () => record(recording === id ? undefined : id), "recording-key");
     control.id = id.startsWith("global:") ? "key-" + id.slice(7) : "key-local-" + id;
+    if (fields.length) control.id += "-" + (fields.length + 1);
     const clear = button(localized("清除"), () => setKey(id, null));
-    if (clear) bindLabel(clear, "aria-label", () => t("清除“{action}”的快捷键", { action: message(label) }));
-    controls.set(id, {label, button:control, clear});
-    const row = field(() => message(label), clear ? [control, clear] : control, control.id);
+    bindLabel(clear, "aria-label", () => t("清除“{action}”的快捷键", { action: message(label) }));
+    const instance = {label, button:control, clear};
+    fields.push(instance);
+    controls.set(id, fields);
+    renderControl(id, instance);
+    const row = field(() => message(label), [control, clear], control.id);
     row.dataset.command = id;
     return row;
   }
@@ -115,11 +132,13 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
     chip.setAttribute("aria-pressed", String(label === filter));
     filters.append(chip);
   }
-  shortcutActions.append(searchKeys, filters, buttons, status, conflictActions);
+  shortcutActions.append(searchKeys, filters, buttons);
+  const showShortcutFeedback = mountFeedback(shortcutActions);
+  showShortcutFeedback();
   shortcuts.append(shortcutActions);
   const globalGroup = element("section", "settings-group");
   globalGroup.append(element("h2", undefined, localized("全局快捷键")));
-  for (const [id, label] of globalActions) globalGroup.append(keyField("global:" + id, label));
+  for (const [id, label] of globalActions) globalGroup.append(createKeyField("global:" + id, label));
   shortcuts.append(globalGroup);
   const groups = new Map<string, HTMLElement>();
   function group(title: string) {
@@ -132,7 +151,7 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
     }
     return section;
   }
-  for (const row of commands) group(row.group).append(keyField(row.id, row.label));
+  for (const row of commands) group(row.group).append(createKeyField(row.id, row.label));
   const fixed = element("details", "settings-group");
   shortcuts.append(fixed);
   fixed.append(element("summary", undefined, localized("内置导航与系统快捷键（只读）")));
@@ -155,7 +174,6 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   }
   searchKeys.addEventListener("input", filterShortcuts);
   window.addEventListener("jot:language", () => { renderBindings(); filterShortcuts(); });
-  renderBindings();
   shortcuts.addEventListener("submit", event => event.preventDefault());
   function acceptNative(chord: string) {
     const id = recording;
@@ -180,5 +198,8 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   await onWindowEvent(events.shortcutRecorded, event => acceptNative(event.payload));
   page.append(shortcuts);
 
-  return { preferences: () => preferences, persist, stopRecording() { if (recording) void record().catch(report); } };
+  return {
+    preferences: () => preferences, persist, createKeyField, mountFeedback, showShortcutFeedback,
+    stopRecording() { if (recording) void record().catch(report); },
+  };
 }

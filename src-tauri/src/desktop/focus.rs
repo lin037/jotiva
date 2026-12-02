@@ -33,7 +33,7 @@ pub(super) fn restored(origin: NoteId, host: HostId, identity: host::WindowIdent
     }
     sync_recovery(app);
     report(on_host_change(app, 0, false));
-    let _ = app.emit_to(windows::MAIN, events::NOTES_CHANGED, ());
+    let _ = app.emit(events::NOTES_CHANGED, ());
     true
 }
 
@@ -114,7 +114,7 @@ pub(super) fn on_host_change(
         }
         if returned {
             sync_recovery(app);
-            app.emit_to(windows::MAIN, events::NOTES_CHANGED, ())
+            app.emit(events::NOTES_CHANGED, ())
                 .map_err(|err| err.to_string())?;
         }
     }
@@ -204,7 +204,7 @@ pub(super) fn on_host_change(
     }
     {
         let mut desktop = state.lock().unwrap();
-        if matches!(desktop.mode, Mode::Dock(_)) {
+        if matches!(desktop.mode, Mode::Dock) {
             if !target.own_app {
                 let next = (target.id != 0).then_some(target);
                 let changed = desktop.target.map(|t| t.id) != next.map(|t| t.id);
