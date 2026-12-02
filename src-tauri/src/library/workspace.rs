@@ -74,9 +74,13 @@ impl Workspace {
         Ok(())
     }
 
+    pub(crate) fn roots_containing(&self, path: &Path) -> impl Iterator<Item = &PathBuf> {
+        self.roots.iter().filter(move |root| path.starts_with(root))
+    }
+
     pub(crate) fn resolve(&self, path: &Path) -> Result<PathBuf, String> {
         let path = fs::canonicalize(path).map_err(|error| error.to_string())?;
-        if !self.roots.iter().any(|root| path.starts_with(root)) {
+        if self.roots_containing(&path).next().is_none() {
             return Err("文件已移出工作区".into());
         }
         Ok(path)

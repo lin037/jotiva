@@ -217,7 +217,7 @@ pub(super) fn read(doc: &Path, dest: &str, roots: &[PathBuf]) -> Option<(&'stati
         }) {
             return None;
         }
-        // The canonical target must still be inside the document or a configured asset directory.
+        // The canonical target must still be inside the document directory or an allowed root.
         parent.join(relative)
     };
     if !allowed(&path) {

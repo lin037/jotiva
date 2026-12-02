@@ -1,4 +1,4 @@
-use crate::library::LibraryAccess;
+use crate::library::{LibraryAccess, workspace::Workspace};
 mod config;
 use config::{
     Config, Destination, FolderRule, UploadMethod, UploadProfile, UploadSettings,
@@ -75,6 +75,14 @@ impl Images {
             return Err("图片设置已在别处更新，请重新载入后再保存。".into());
         }
         Ok(())
+    }
+
+    fn read_roots(&self, workspace: &Workspace, doc: &Path, destination: &str) -> Vec<PathBuf> {
+        let mut roots = self.saved.directories.clone();
+        if !destination.starts_with("file:") {
+            roots.extend(workspace.roots_containing(doc).cloned());
+        }
+        roots
     }
 
     fn save(&mut self, mut config: Config) -> Result<(), String> {
@@ -549,7 +557,7 @@ pub fn serve(
                     .ok()?;
             let (id, dest) = route.split_once('/')?;
             let doc = document(&app, id.parse().ok()?).ok()?;
-            let roots = app.library(|data| data.images.saved.directories.clone());
+            let roots = app.library(|data| data.images.read_roots(&data.workspace, &doc, dest));
             local::read(&doc, dest, &roots)
         };
         let (code, mime, bytes) = match read() {

@@ -108,6 +108,45 @@ fn relative_fixed_and_grouped_images_remain_readable_without_overwrite() {
 }
 
 #[test]
+fn relative_images_can_use_shared_assets_inside_the_documents_workspace() {
+    let fixture =
+        std::env::temp_dir().join(format!("jot-workspace-images-{}", uuid::Uuid::new_v4()));
+    let project = fixture.join("project");
+    let docs = project.join("评测方案");
+    let assets = project.join("_assets");
+    let other = fixture.join("other-workspace");
+    for directory in [&docs, &assets, &other] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    let project = project.canonicalize().unwrap();
+    let doc = docs.canonicalize().unwrap().join("流程.md");
+    let roots = fixture.join("workspace.json");
+    storage::write_json(&roots, &[project, other.canonicalize().unwrap()]).unwrap();
+    let workspace = crate::library::workspace::Workspace::load(roots).unwrap();
+    let images = Images::load(fixture.join("images.json")).unwrap();
+    let bytes = b"\x89PNG\r\n\x1a\nfixture";
+    let image = assets.join("七大维度架构图.png");
+    fs::write(&image, bytes).unwrap();
+    let absolute = tauri::Url::from_file_path(image.canonicalize().unwrap()).unwrap();
+    let outside = other.join("outside.png");
+    fs::write(&outside, bytes).unwrap();
+    let read = |dest| local::read(&doc, dest, &images.read_roots(&workspace, &doc, dest));
+
+    assert_eq!(
+        read("../_assets/七大维度架构图.png"),
+        Some(("image/png", bytes.to_vec()))
+    );
+    assert!(read("../../other-workspace/outside.png").is_none());
+    assert!(read(absolute.as_str()).is_none());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(outside, assets.join("symlink.png")).unwrap();
+        assert!(read("../_assets/symlink.png").is_none());
+    }
+    fs::remove_dir_all(fixture).unwrap();
+}
+
+#[test]
 #[ignore = "uses a loopback HTTP listener"]
 fn multipart_upload_sends_image_and_validates_returned_destination() {
     for (status, body, success) in [
