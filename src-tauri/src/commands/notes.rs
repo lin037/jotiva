@@ -4,7 +4,7 @@ use crate::{desktop, events};
 
 use crate::library::{
     folders::{Folder, FolderId, FolderInput},
-    notes::{Card, HostId, MoveResult, Note, NoteId, Page, Scope, SearchPage},
+    notes::{Card, HostId, MoveResult, Note, NoteId, Page, RecoveryNote, Scope, SearchPage},
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -17,7 +17,7 @@ pub(crate) async fn list_notes(
     scope: Option<Scope>,
 ) -> Result<Page, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        app.library(|data| data.notes.list(&query, offset, scope.as_ref()))
+        read_note_index(&app, |notes| notes.list(&query, offset, scope.as_ref()))
     })
     .await
     .map_err(|error| error.to_string())
@@ -31,10 +31,81 @@ pub(crate) async fn search_notes(
     page: usize,
 ) -> Result<SearchPage, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        app.library(|data| data.notes.search(&query, host, page))
+        read_note_index(&app, |notes| notes.search(&query, host, page))
     })
     .await
     .map_err(|error| error.to_string())
+}
+
+fn read_note_index<T: Send>(
+    app: &AppHandle,
+    read: impl FnOnce(&crate::library::notes::Notes) -> T + Send,
+) -> T {
+    let (output, changed) = app.library(|data| {
+        let changed = data.notes.reconcile_if_due();
+        (read(&data.notes), changed)
+    });
+    if changed {
+        let _ = app.emit(events::NOTES_CHANGED, ());
+    }
+    output
+}
+
+#[tauri::command]
+pub(crate) async fn list_recovery_notes(app: AppHandle) -> Result<Vec<RecoveryNote>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (items, changed) = app.library(|data| {
+            let changed = data.notes.reconcile_disk();
+            (data.notes.recovery_notes(), changed)
+        });
+        if changed {
+            let _ = app.emit(events::NOTES_CHANGED, ());
+        }
+        items
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn locate_recovery_note(app: AppHandle, id: NoteId) -> Result<bool, String> {
+    let Some(path) = crate::platform::Native::choose_markdown().await? else {
+        return Ok(false);
+    };
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.library(|data| data.notes.locate_recovery(id, std::path::Path::new(&path)))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let _ = app.emit(events::FILES_CHANGED, ());
+    let _ = app.emit(events::NOTES_CHANGED, id);
+    Ok(true)
+}
+
+#[tauri::command]
+pub(crate) async fn restore_recovery_note(app: AppHandle, id: NoteId) -> Result<NoteId, String> {
+    let handle = app.clone();
+    let copy = tauri::async_runtime::spawn_blocking(move || {
+        handle.library(|data| data.notes.restore_recovery(id))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let _ = app.emit(events::FILES_CHANGED, ());
+    let _ = app.emit(events::NOTES_CHANGED, ());
+    Ok(copy)
+}
+
+#[tauri::command]
+pub(crate) async fn forget_recovery_note(app: AppHandle, id: NoteId) -> Result<(), String> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        handle.library(|data| data.notes.forget_recovery(id))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    crate::library::file_actions::notify(&app, vec![id], false);
+    Ok(())
 }
 
 #[tauri::command]

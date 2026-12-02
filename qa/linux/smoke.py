@@ -99,7 +99,17 @@ with tempfile.TemporaryDirectory(dir=cache) as directory, ExitStack() as stack:
     opened_menu = False
     dragged = False
     while time.monotonic() < deadline:
-        results = {json.loads(record.read_bytes())["markdown"] for record in (work / "profile/notes").glob("[0-9]*.json")}
+        results = set()
+        for path in (work / "profile/notes").glob("[0-9]*.json"):
+            try:
+                record = json.loads(path.read_bytes())
+                original = record.get("file") or (record.get("location") or {}).get("path")
+                if original and Path(original).is_file():
+                    results.add(Path(original).read_bytes().decode())
+                else:
+                    results.add(record["markdown"])
+            except FileNotFoundError:
+                continue
         errors = [line for line in results if line.startswith("# QA error")]
         if errors:
             raise RuntimeError(errors)

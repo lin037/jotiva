@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(dir=cache) as directory:
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             records = [json.loads(p.read_bytes()) for p in (home / "data").glob("*/notes/[0-9]*.json")]
-            if {r["file"]: r["markdown"] for r in records if r.get("file")} == files:
+            if {r["file"]: Path(r["file"]).read_bytes().decode() for r in records if r.get("file")} == files:
                 break
             time.sleep(0.15)
         else:

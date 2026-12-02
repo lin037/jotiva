@@ -45,7 +45,7 @@ Application state lives under Tauri's `app_data_dir()` (`~/Library/Application S
 | Path | Contents |
 | --- | --- |
 | `notes/inbox/*.md` | Plain Markdown files in the default Inbox (created empty when you start a window note). |
-| `notes/<id>.json` | Note content snapshot, revision, title, archive path, and source info. |
+| `notes/<id>.json` | Revision, title, path, source, and a content fingerprint. Normal documents load their text from disk. A record can carry recovery text when first publication is pending or the original file is unavailable. |
 | `notes/window-bindings.json`, `notes/sources.json` | Window attachments and registered sources (`notes/closing-sources/` tracks pending unbinds across restarts). |
 | `note-layouts.json` | Per-source note positions, folded state, and original screen bounds for restoring on the current display. |
 | `workspace.json`, `folders.json` | Registered workspace roots (read lazily per expanded level) and archive folder metadata/Jev flags. |
@@ -53,7 +53,7 @@ Application state lives under Tauri's `app_data_dir()` (`~/Library/Application S
 | `themes/` | Imported CSS theme files. |
 | `filing.json` | Jev filing toggle, protocol, service URL, and model name (API keys stay in the OS credential store). |
 
-For large libraries, Jotiva keeps copies of note snapshots under `app_cache_dir()/note-records-v1/` to speed up startup. Clearing this cache causes Jotiva to rebuild it from `notes/<id>.json`.
+For large libraries, Jotiva caches record pages under `app_cache_dir()/note-records-v1/`. Jotiva can rebuild it from the records and documents on disk. It checks registered files when loading the library and using search. Unavailable records appear under **Archive → Recovery**.
 
 ---
 

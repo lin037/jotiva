@@ -18,6 +18,7 @@ import { sourceTree, treeRow } from "./source-tree";
 import type { OpenTerminal } from "./terminal";
 import { workspaceFiles } from "./workspace-files";
 import { sidebarSplitter } from "./sidebar-splitter";
+import { showRecoveryNotes } from "./recovery-dialog";
 
 export async function librarySidebar(
   open: (id: NoteId, mode?: OpenMode) => unknown,
@@ -37,6 +38,7 @@ export async function librarySidebar(
   }
   const files = workspaceFiles(open, flush, newTerminal, () => current);
   const archive = element("div", "archive-tree");
+  const recovery = button(localized("待恢复"), () => showRecoveryNotes(open), "library-recovery");
   const tree = element("div", "library-tree");
   tree.id = "workspace-files-tree";
   tree.setAttribute("role", "region");
@@ -132,7 +134,7 @@ export async function librarySidebar(
       }
       return branch;
     });
-    archive.replaceChildren(...branches);
+    archive.replaceChildren(...branches, recovery);
   }
 
   async function createInArchive(row: HTMLElement) {

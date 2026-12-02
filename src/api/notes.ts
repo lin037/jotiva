@@ -37,6 +37,21 @@ export interface NotePage {
   more: boolean;
 }
 
+export interface RecoveryNote {
+  id: NoteId;
+  title: string;
+  path: string;
+  hasSnapshot: boolean;
+  matchingInboxId?: NoteId;
+}
+
+export const recoveryNotes = {
+  list: () => invoke<RecoveryNote[]>("list_recovery_notes"),
+  locate: (id: NoteId) => invoke<boolean>("locate_recovery_note", { id }),
+  restore: (id: NoteId) => invoke<NoteId>("restore_recovery_note", { id }),
+  forget: (id: NoteId) => invoke<void>("forget_recovery_note", { id }),
+};
+
 export interface SearchPage<Item = Card> {
   current: Item[];
   attached: Item[];

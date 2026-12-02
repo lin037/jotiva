@@ -7,7 +7,7 @@ import argparse
 import tempfile
 import time
 
-from .harness import HERE, TARGET, build_test_app
+from .harness import HERE, TARGET, build_test_app, record_markdown
 
 
 def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, references, host_relaunch, overview):
@@ -26,8 +26,8 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, referen
     def stage(kind):
         end = time.monotonic() + 34
         while time.monotonic() < end:
-            for path in (data / "notes").glob("*.json"):
-                text = json.loads(path.read_bytes()).get("markdown", "")
+            for path in (data / "notes").glob("[0-9]*.json"):
+                text = record_markdown(path)
                 tag, _, payload = text.partition("\n")
                 if tag == "#probe:error":
                     raise AssertionError((payload, [p.name for p in (data / "notes" / "inbox").glob("probe-*.md")]) if dock else payload)

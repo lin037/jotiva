@@ -61,7 +61,11 @@ try {
     const notes = path.join(data, "notes");
     const records = existsSync(notes) ? readdirSync(notes).filter(f => /^\d+\.json$/.test(f)) : [];
     const results = records.flatMap(f => {
-      try { return [JSON.parse(readFileSync(path.join(notes,f), "utf8")).markdown]; } catch { return []; }
+      try {
+        const record = JSON.parse(readFileSync(path.join(notes, f), "utf8"));
+        const original = record.file ?? record.location?.path;
+        return [original && existsSync(original) ? readFileSync(original, "utf8") : record.markdown];
+      } catch { return []; }
     }).filter(Boolean);
     const error = results.find(s => s.startsWith("# QA error"));
     if (error) throw Error(error);

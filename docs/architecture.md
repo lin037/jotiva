@@ -45,7 +45,7 @@ Jotiva 将**文档实体（文档 ID）**与**系统窗口句柄**彻底解耦�
 | 路径 | 用途 |
 | --- | --- |
 | `notes/inbox/*.md` | 默认归档收件箱中的真实 Markdown 文件（新建窗口便签时即创建空文件）。 |
-| `notes/<id>.json` | 便签正文快照、修订号、标题、归档路径与来源记录。 |
+| `notes/<id>.json` | 修订号、标题、路径、来源和正文校验值。正常文档从磁盘读取正文。首次保存待完成或原文件失联时，记录可保留用于恢复的正文。 |
 | `notes/window-bindings.json`、`notes/sources.json` | 窗口关联状态与手动登记来源；`notes/closing-sources/` 记录解除中状态以便重启续接。 |
 | `note-layouts.json` | 按来源和便签保存折叠状态、位置及当时的屏幕范围，恢复时按当前屏幕换算。 |
 | `workspace.json`、`folders.json` | 工作区根目录列表（展开目录时按级懒读取）及归档目录显示名、说明与分类开关。 |
@@ -53,7 +53,7 @@ Jotiva 将**文档实体（文档 ID）**与**系统窗口句柄**彻底解耦�
 | `themes/` | 导入的 CSS 主题文件。 |
 | `filing.json` | Jev 归档开关、协议、服务地址与模型名（API 密钥不落明文文件，仅存系统凭据库）。 |
 
-大资料库还会在 Tauri 的 `app_cache_dir()/note-records-v1/` 保存用于加快启动的便签快照。可以清理该目录，Jotiva 会从 `notes/<id>.json` 重建。
+大资料库还会在 Tauri 的 `app_cache_dir()/note-records-v1/` 缓存记录页。可以清理该目录，Jotiva 会用原始记录和磁盘文档重建。已登记文件在打开资料库和使用搜索时会与磁盘核对，无法读取的记录列在「归档 → 待恢复」。
 
 ---
 

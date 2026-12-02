@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from .harness import HERE, PROJECT, TARGET, build_test_app
+from .harness import HERE, PROJECT, TARGET, build_test_app, record_markdown
 
 WARM_SAMPLES = 12
 
@@ -60,7 +60,7 @@ def exercise(work, application, data, quick_key, smoke):
                 identity = int(file.stem)
                 if identity <= last_id:
                     continue
-                markdown = json.loads(file.read_text())["markdown"]
+                markdown = record_markdown(file)
                 if markdown.startswith("#probe:error\n"):
                     raise RuntimeError(markdown)
                 if markdown.startswith(f"#probe:{kind}\n"):
@@ -68,7 +68,7 @@ def exercise(work, application, data, quick_key, smoke):
                     print(f"Passed {kind}", flush=True)
                     return json.loads(markdown.split("\n", 1)[1])
             time.sleep(.035)
-        stages = [json.loads(path.read_text())["markdown"].split("\n", 1)[0] for path in note_files()]
+        stages = [record_markdown(path).split("\n", 1)[0] for path in note_files()]
         recorded = [stage for stage in stages if stage.startswith("#probe:")]
         raise RuntimeError(f"Waiting for {kind} after {time.monotonic() - started:.1f}s, app status {app.poll()}, recorded {recorded}")
 
@@ -256,7 +256,7 @@ def exercise(work, application, data, quick_key, smoke):
         assert 0 <= float(sent.split()[3]) - native["typedAt"] < 650
         wait_quick_closed(host, native["id"])
         saved_path = notes / f'{native["id"]}.json'
-        assert "save-through-close" in json.loads(saved_path.read_text())["markdown"]
+        assert "save-through-close" in record_markdown(saved_path)
         assert send("s", True).startswith("key posted ")
         keyboard = wait("key-close")
         assert keyboard["id"] != native["id"] and keyboard["page"] != native["page"]
@@ -266,13 +266,13 @@ def exercise(work, application, data, quick_key, smoke):
         assert sent.startswith("key posted "), sent
         assert 0 <= float(sent.split()[2]) - keyboard["typedAt"] < 650
         wait_quick_closed(host, keyboard["id"])
-        assert "save-through-key-close" in json.loads(saved_path.read_text())["markdown"]
+        assert "save-through-key-close" in record_markdown(saved_path)
         assert send("s", True).startswith("key posted ")
         try:
             reopened = wait("reopened-after-close")
         except RuntimeError as error:
             views = (send("status", True), send("geometry", True), send("menu-close", True))
-            recent = [(p.stem, json.loads(p.read_bytes())["markdown"][:45]) for p in note_files()[-5:]]
+            recent = [(p.stem, record_markdown(p)[:45]) for p in note_files()[-5:]]
             raise RuntimeError(f"{error}; reopened window {views}, latest notes {recent}") from error
         assert reopened["id"] not in (native["id"], keyboard["id"]) and reopened["page"] != keyboard["page"]
         assert "origin" not in json.loads(saved_path.read_text())
@@ -301,8 +301,7 @@ def exercise(work, application, data, quick_key, smoke):
         assert 0 <= float(sent.split()[2]) - quitting["typedAt"] < 650
         assert app.wait(timeout=6) == 0
         assert quitting["newShortcutWorked"]
-        saved = json.loads((notes / f'{quitting["id"]}.json').read_text())
-        assert "save-through-quit" in saved["markdown"]
+        assert "save-through-quit" in record_markdown(notes / f'{quitting["id"]}.json')
         return {
             **timings,
             "startup_webviews": initial["windows"]["webviews"],

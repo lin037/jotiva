@@ -68,7 +68,6 @@ def exercise(work, server):
         "id": 42, "name": persisted.name, "source": "Jot", "markdown": persisted_markdown,
         "version": 5, "updated": 1, "location": {"folder": None, "path": str(persisted)},
     }))
-    persisted_snapshot = persisted_record.read_bytes()
     (data / "workspace.json").write_text(json.dumps([str(root)]))
     (data / "settings.json").write_text(json.dumps({"quick":"Control+Shift+KeyU", "search":None, "dock":None}))
     filing_settings = data / "filing.json"
@@ -110,7 +109,8 @@ def exercise(work, server):
         (archive / "review.md").unlink()
         archive.rmdir()
         stage(data, app, "storage-saved")
-    removable.unlink()
+        removable.unlink()
+        stage(data, app, "storage-missing")
     with launch(binary) as app:
         recovered = stage(data, app, "storage-reopened")
     assert set(recovered) == {"original", "copy", "external", "offline"}
@@ -126,7 +126,9 @@ def exercise(work, server):
     assert not removable.exists()
     assert Path(recovered["offline"]["path"]).parent.samefile(original.parent)
     assert recovered["offline"]["markdown"] == "offline snapshot"
-    assert persisted.read_text() == persisted_markdown and persisted_record.read_bytes() == persisted_snapshot
+    migrated = json.loads(persisted_record.read_bytes())
+    assert persisted.read_text() == persisted_markdown
+    assert migrated["id"] == 42 and migrated["version"] == 5 and migrated["markdown"] == "" and "diskHash" in migrated
     assert filing_settings.read_bytes() == existing_filing
     print("Passed settings centering, folder-specific image routing, native screenshot paste, file preview after restart, persisted storage and conflict recovery.")
 

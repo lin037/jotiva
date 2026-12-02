@@ -88,6 +88,7 @@ Jotiva auto-saves shortly after you pause typing, or immediately when you press 
 Jotiva separates active project directories from incoming quick thoughts so you can write first and organize later:
 - **Workspace**: Folders you actively maintain (codebases, blogs, vaults). Removing a folder from the workspace **only removes its sidebar entry—it never deletes files on disk**. Dragging a file to another folder moves it on disk.
 - **Archive**: New quick notes start in **Archive → Inbox**. When you are ready to organize them, move them manually from the status bar path menu or context menu (**Move to archive folder…**), or let **Jev filing** suggest the right folder.
+- **Recovery**: Under **Archive → Recovery**, locate a document that has moved or restore its saved text to the Inbox when a copy is available. **Forget record** removes the Jotiva record and its saved text.
 
 Right-click the file tree background to add a folder. Use the context menu or F2 to rename a workspace folder inline. Drop Markdown or text files from your file manager onto a workspace or archive folder, or copy the files, select the folder, and paste. Jotiva opens the copies and adds a number to duplicate filenames. Drag the divider above Window Notes to resize the file tree and notes panel. Drag the divider between the attached and offline sections to resize them. When Offline is collapsed, drag its divider up to expand it.
 

@@ -100,11 +100,25 @@ def launch(binary):
             app.wait(timeout=10)
 
 
+def record_markdown(path):
+    try:
+        record = json.loads(path.read_bytes())
+        original = record.get("file") or (record.get("location") or {}).get("path")
+        if original:
+            try:
+                return Path(original).read_bytes().decode()
+            except FileNotFoundError:
+                pass
+        return record.get("markdown", "")
+    except FileNotFoundError:
+        return ""
+
+
 def stage(data, app, name):
     deadline = time.monotonic() + 40
     while app.poll() is None and time.monotonic() < deadline:
         for path in (data / "notes").glob("[0-9]*.json"):
-            markdown = json.loads(path.read_bytes())["markdown"]
+            markdown = record_markdown(path)
             tag, _, payload = markdown.partition("\n")
             if tag == "#probe:error":
                 raise AssertionError(payload)

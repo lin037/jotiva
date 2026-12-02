@@ -1,3 +1,4 @@
+use super::record::{StoredNote, body_hash, file_stamp, read_markdown};
 use super::*;
 
 impl Notes {
@@ -22,6 +23,10 @@ impl Notes {
             Err(error) => return Err(error),
         };
         let next_id = saved_sources.last_key_value().map_or(1, |(id, _)| id + 1);
+        let next_id = fs::read(folder.join(".next-id"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<NoteId>(&bytes).ok())
+            .map_or(next_id, |saved| next_id.max(saved));
         let binding_file = folder.join("window-bindings.json");
         let bindings = match fs::read(&binding_file) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
@@ -42,6 +47,9 @@ impl Notes {
             by_host: HashMap::new(),
             by_origin: HashMap::new(),
             next_id,
+            observed_files: HashMap::new(),
+            unavailable: BTreeMap::new(),
+            last_reconcile: None,
         };
         let mut stages = Vec::new();
         let mut records = Vec::new();
@@ -81,6 +89,7 @@ impl Notes {
             .as_deref()
             .and_then(|dir| restore::directory(dir, records.len()));
         let restored = restore::read(&records, notes.restore_cache.as_deref());
+        let restored = notes.hydrate_records(restored);
         notes.restore_notes(restored)?;
         // A crash after committing metadata may leave our staging hard link.
         for (id, stage) in stages {
@@ -111,6 +120,72 @@ impl Notes {
         Ok(notes)
     }
 
+    fn hydrate_records(&mut self, mut records: Vec<StoredNote>) -> Vec<Note> {
+        self.relink_legacy_inbox(&mut records);
+        let files = restore::batches(&records, records.len() > 64, |batch| {
+            batch
+                .iter()
+                .map(|record| {
+                    record
+                        .note
+                        .disk_path()
+                        .map(|path| (file_stamp(path), read_markdown(path)))
+                })
+                .collect()
+        });
+        let mut notes = Vec::with_capacity(records.len());
+        for (
+            StoredNote {
+                mut note,
+                disk_hash,
+            },
+            file,
+        ) in records.into_iter().zip(files)
+        {
+            match file {
+                Some((stamp, Ok(markdown))) => {
+                    let changed = disk_hash.map_or_else(
+                        || note.markdown != markdown,
+                        |hash| hash != body_hash(&markdown),
+                    );
+                    note.markdown = markdown;
+                    if changed {
+                        note.version += 1;
+                    }
+                    // Only compact a legacy snapshot after checking that it matches the file.
+                    // A differing legacy snapshot remains available if the file disappears.
+                    let needs_write = if disk_hash.is_some() {
+                        changed
+                    } else {
+                        !changed
+                    };
+                    if needs_write {
+                        if let Err(error) = self.write_record(&note, true) {
+                            eprintln!("无法更新便签 {} 的文档记录：{error}", note.id);
+                        } else {
+                            restore::invalidate(self.restore_cache.as_deref(), note.id);
+                        }
+                    }
+                    if let Some(stamp) = stamp {
+                        self.observed_files.insert(note.id, stamp);
+                    }
+                }
+                Some((_, Err(_))) => {
+                    // Legacy and previously retained recovery records still carry their text.
+                    self.unavailable.insert(note.id, true);
+                }
+                None if note.version != 0 && !note.markdown.is_empty() => {
+                    if let Err(error) = self.publish_inbox(&mut note) {
+                        eprintln!("无法完成便签 {} 的首次保存：{error}", note.id);
+                    }
+                }
+                None => {}
+            }
+            notes.push(note);
+        }
+        notes
+    }
+
     pub(super) fn restore_notes(&mut self, notes: Vec<Note>) -> io::Result<()> {
         // Insertions retain directory order. Only search-text preparation is independent.
         let parallel = notes.len() >= 4
@@ -131,6 +206,47 @@ impl Notes {
             self.index(entry, text);
         }
         Ok(())
+    }
+
+    fn relink_legacy_inbox(&self, notes: &mut [StoredNote]) {
+        let mut paths = HashMap::<PathBuf, usize>::new();
+        for path in notes.iter().filter_map(|record| record.note.disk_path()) {
+            *paths.entry(path.to_owned()).or_default() += 1;
+        }
+        let legacy = self.folder.join("其他");
+        for record in notes {
+            let note = &mut record.note;
+            let Some(location) = note.location.as_ref().filter(|loc| loc.folder.is_none()) else {
+                continue;
+            };
+            let original = &location.path;
+            if note.file.is_some()
+                || original.parent() != Some(legacy.as_path())
+                || note.markdown.trim().is_empty()
+                || paths.get(original) != Some(&1)
+                || !matches!(fs::symlink_metadata(original), Err(e) if e.kind() == io::ErrorKind::NotFound)
+            {
+                continue;
+            }
+            let Some(name) = original.file_name() else {
+                continue;
+            };
+            let path = self.inbox.join(name);
+            if paths.contains_key(&path) || check_markdown(&path, &note.markdown).is_err() {
+                continue;
+            }
+            let mut relocated = note.clone();
+            relocated.location = Some(NoteLocation {
+                folder: None,
+                path: path.clone(),
+            });
+            if self.write_record(&relocated, true).is_ok() {
+                paths.insert(path, 1);
+                restore::invalidate(self.restore_cache.as_deref(), note.id);
+                record.disk_hash = Some(body_hash(&relocated.markdown));
+                *note = relocated;
+            }
+        }
     }
 
     pub fn new_note(&mut self, host: Option<HostId>, source: String) -> NoteId {
@@ -173,7 +289,7 @@ impl Notes {
 
     pub fn missing_file_snapshot(&self, id: NoteId) -> Option<Note> {
         let note = &self.records.get(&id)?.note;
-        matches!(note.disk_path()?.try_exists(), Ok(false)).then(|| note.clone())
+        (self.unavailable.contains_key(&id) && !note.markdown.is_empty()).then(|| note.clone())
     }
 
     pub fn filing_text(&self, id: NoteId, version: u64) -> Option<&str> {
@@ -209,6 +325,8 @@ impl Notes {
 
     pub fn forget(&mut self, id: NoteId) {
         restore::invalidate(self.restore_cache.as_deref(), id);
+        self.unavailable.remove(&id);
+        self.observed_files.remove(&id);
         let entry = &self.records[&id];
         if let Some(path) = entry.note.disk_path() {
             self.by_path.remove(path);
@@ -272,11 +390,17 @@ impl Notes {
                 fs::hard_link(&stage, path)
             })?
         };
+        let original_name = note.name.clone();
         if title.is_some() {
             note.name = file_stem(&path);
         }
         note.location = Some(NoteLocation { folder: None, path });
-        write_json(&self.metadata_path(note.id), note)?;
+        if let Err(error) = self.write_record(note, true) {
+            note.location = None;
+            note.name = original_name;
+            return Err(error);
+        }
+        restore::invalidate(self.restore_cache.as_deref(), note.id);
         // The persisted location is authoritative. Startup can remove this link if cleanup fails.
         let _ = fs::remove_file(stage);
         Ok(())
@@ -284,6 +408,16 @@ impl Notes {
 
     pub fn metadata_path(&self, id: NoteId) -> PathBuf {
         self.folder.join(format!("{id}.json"))
+    }
+
+    pub(super) fn write_record(&self, note: &Note, body_on_disk: bool) -> io::Result<()> {
+        write_json(&self.metadata_path(note.id), &note.record(body_on_disk))
+    }
+
+    pub(super) fn write_association(&self, note: &Note) -> io::Result<()> {
+        let body_on_disk = !self.unavailable.contains_key(&note.id)
+            && note.disk_path().is_some_and(|path| path.is_file());
+        self.write_record(note, body_on_disk)
     }
 
     pub fn under(&self, path: &Path) -> Vec<Note> {
@@ -383,7 +517,7 @@ impl Notes {
         note: Note,
         host: Option<HostId>,
     ) -> Result<(), String> {
-        if let Err(error) = write_json(&self.metadata_path(note.id), &note) {
+        if let Err(error) = self.write_record(&note, true) {
             let location = note
                 .location
                 .as_ref()
@@ -406,12 +540,14 @@ impl Notes {
         if !crate::library::workspace::is_document(&path) || !path.is_file() {
             return Err("请选择 .md、.markdown 或 .txt 文件".into());
         }
-        let markdown = fs::read_to_string(&path)
+        let stamp = file_stamp(&path);
+        let markdown = read_markdown(&path)
             .map_err(|error| format!("无法读取 {}：{error}", path.display()))?;
         if let Some(&id) = self.by_path.get(&path) {
-            if self.records[&id].note.markdown != markdown {
+            if self.unavailable.contains_key(&id) || self.records[&id].note.markdown != markdown {
                 self.update_from_disk(id, markdown)?;
             }
+            self.remember_file(id, stamp);
             return Ok(id);
         }
         let id = self.next_id;
@@ -430,10 +566,11 @@ impl Notes {
             name: in_inbox.then(|| file_stem(&path)).flatten(),
             file: (!in_inbox).then_some(path),
         };
-        write_json(&self.folder.join(format!("{id}.json")), &note)
+        self.write_record(&note, true)
             .map_err(|error| error.to_string())?;
         self.next_id += 1;
         self.insert(note, None);
+        self.remember_file(id, stamp);
         Ok(id)
     }
 
@@ -443,23 +580,185 @@ impl Notes {
         note.markdown = markdown;
         note.version += 1;
         // The note was edited outside Jotiva. Preserve its position in the Jotiva recency index.
-        write_json(&self.folder.join(format!("{id}.json")), &note)
+        self.write_record(&note, true)
             .map_err(|error| error.to_string())?;
         self.insert(note, entry.host);
         Ok(())
     }
 
     pub fn refresh_from_disk(&mut self, id: NoteId) -> Result<(&Note, bool), String> {
-        let entry = self.records.get(&id).ok_or("找不到便签")?;
-        if let Some(path) = entry.note.disk_path() {
-            let markdown = fs::read_to_string(path)
-                .map_err(|error| format!("无法读取 {}：{error}", path.display()))?;
-            if entry.note.markdown != markdown {
-                self.update_from_disk(id, markdown)?;
-                return Ok((&self.records[&id].note, true));
+        let path = self.records.get(&id).ok_or("找不到便签")?.note.disk_path();
+        let Some(path) = path else {
+            return Ok((&self.records[&id].note, false));
+        };
+        let stamp = file_stamp(path);
+        let markdown = match read_markdown(path) {
+            Ok(markdown) => markdown,
+            Err(error) => {
+                let message = format!("无法读取 {}：{error}", path.display());
+                self.mark_unavailable(id);
+                return Err(message);
+            }
+        };
+        let changed =
+            self.unavailable.contains_key(&id) || self.records[&id].note.markdown != markdown;
+        if changed {
+            self.update_from_disk(id, markdown)?;
+        }
+        self.remember_file(id, stamp);
+        Ok((&self.records[&id].note, changed))
+    }
+
+    fn remember_file(&mut self, id: NoteId, stamp: Option<u64>) {
+        self.unavailable.remove(&id);
+        if let Some(stamp) = stamp {
+            self.observed_files.insert(id, stamp);
+        } else {
+            self.observed_files.remove(&id);
+        }
+    }
+
+    fn mark_unavailable(&mut self, id: NoteId) {
+        self.observed_files.remove(&id);
+        if self.unavailable.get(&id) != Some(&true) {
+            let note = &self.records[&id].note;
+            let saved = note.markdown.is_empty() || self.write_record(note, false).is_ok();
+            if saved {
+                restore::invalidate(self.restore_cache.as_deref(), id);
+            }
+            self.unavailable.insert(id, saved);
+        }
+    }
+
+    pub fn reconcile_if_due(&mut self) -> bool {
+        if self
+            .last_reconcile
+            .is_some_and(|last| last.elapsed() < std::time::Duration::from_secs(2))
+        {
+            return false;
+        }
+        self.reconcile_disk()
+    }
+
+    pub fn reconcile_disk(&mut self) -> bool {
+        let changed: Vec<_> = self
+            .records
+            .iter()
+            .filter_map(|(&id, entry)| {
+                let path = entry.note.disk_path()?;
+                let stamp = file_stamp(path);
+                (stamp.is_none() || stamp != self.observed_files.get(&id).copied()).then_some(id)
+            })
+            .collect();
+        let mut updated = false;
+        for id in changed {
+            let was_unavailable = self.unavailable.contains_key(&id);
+            match self.refresh_from_disk(id) {
+                Ok((_, changed)) => updated |= changed,
+                Err(_) => updated |= !was_unavailable && self.unavailable.contains_key(&id),
             }
         }
-        Ok((&self.records[&id].note, false))
+        self.last_reconcile = Some(Instant::now());
+        updated
+    }
+
+    pub fn recovery_notes(&self) -> Vec<RecoveryNote> {
+        let legacy_inbox = self.folder.join("其他");
+        self.recent
+            .iter()
+            .rev()
+            .filter_map(|(_, id)| {
+                if !self.unavailable.contains_key(id) {
+                    return None;
+                }
+                let entry = &self.records[id];
+                let path = entry.note.disk_path()?;
+                let has_snapshot = !entry.note.markdown.is_empty();
+                let matching_inbox_id =
+                    if has_snapshot && path.parent() == Some(legacy_inbox.as_path()) {
+                        path.file_name()
+                            .and_then(|name| self.by_path.get(&self.inbox.join(name)))
+                            .copied()
+                            .filter(|other| {
+                                !self.unavailable.contains_key(other)
+                                    && self.records[other].note.markdown == entry.note.markdown
+                            })
+                    } else {
+                        None
+                    };
+                Some(RecoveryNote {
+                    id: *id,
+                    title: entry.card.title.clone(),
+                    path: path.to_owned(),
+                    has_snapshot,
+                    matching_inbox_id,
+                })
+            })
+            .collect()
+    }
+
+    fn require_unavailable(&mut self, id: NoteId) -> Result<(), String> {
+        let path = self.disk_path(id).ok_or("找不到待恢复的文档")?;
+        if read_markdown(path).is_ok() {
+            let _ = self.refresh_from_disk(id);
+            return Err("原文档已可以读取".into());
+        }
+        self.mark_unavailable(id);
+        Ok(())
+    }
+
+    pub fn locate_recovery(&mut self, id: NoteId, path: &Path) -> Result<(), String> {
+        self.require_unavailable(id)?;
+        let mut note = self.records[&id].note.clone();
+        let path = path.canonicalize().map_err(|error| error.to_string())?;
+        if !crate::library::workspace::is_document(&path) {
+            return Err("请选择 .md、.markdown 或 .txt 文件".into());
+        }
+        if self.by_path.contains_key(&path) {
+            return Err("所选文档已有记录，请打开现有文档或忘记旧记录".into());
+        }
+        let stamp = file_stamp(&path);
+        note.markdown = read_markdown(&path).map_err(|error| error.to_string())?;
+        if path.parent() == Some(self.inbox.as_path()) {
+            note.name = file_stem(&path);
+            note.file = None;
+            note.location = Some(NoteLocation { folder: None, path });
+        } else if let Some(location) = &mut note.location
+            && location.path.parent() == path.parent()
+        {
+            note.name = file_stem(&path);
+            location.path = path;
+        } else {
+            note.location = None;
+            note.file = Some(path);
+        }
+        note.version += 1;
+        self.write_record(&note, true)
+            .map_err(|error| error.to_string())?;
+        self.update_metadata(note);
+        self.remember_file(id, stamp);
+        Ok(())
+    }
+
+    pub fn restore_recovery(&mut self, id: NoteId) -> Result<NoteId, String> {
+        self.require_unavailable(id)?;
+        let entry = &self.records[&id];
+        if entry.note.markdown.is_empty() {
+            return Err("没有可恢复的正文副本".into());
+        }
+        let title = note_name(&entry.card.title).unwrap_or_else(|| "文档".into());
+        let title = format!("{title} {}", crate::i18n::t("恢复副本"));
+        self.create_named(title, entry.note.markdown.clone(), None)
+    }
+
+    pub fn forget_recovery(&mut self, id: NoteId) -> Result<(), String> {
+        self.require_unavailable(id)?;
+        check_directory(&self.folder).map_err(|error| error.to_string())?;
+        write_json(&self.folder.join(".next-id"), &self.next_id)
+            .and_then(|()| fs::remove_file(self.metadata_path(id)))
+            .map_err(|error| error.to_string())?;
+        self.forget(id);
+        Ok(())
     }
 
     pub fn move_to(&mut self, id: NoteId, folder: Option<&Folder>) -> Result<MoveResult, String> {
@@ -491,7 +790,7 @@ impl Notes {
         let location = self.create_archive_file(folder, &entry.card.title, &note.markdown)?;
         note.name = file_stem(&location.path);
         note.location = Some(location);
-        if let Err(error) = write_json(&self.folder.join(format!("{id}.json")), &note) {
+        if let Err(error) = self.write_record(&note, true) {
             if let Some(location) = &note.location {
                 let _ = remove_matching(&location.path, &note.markdown);
             }
@@ -568,7 +867,7 @@ impl Notes {
             replace_markdown(path, previous, &note.markdown)
                 .map_err(|error| format!("无法保存 Markdown：{error}"))?;
         }
-        if let Err(error) = write_json(&self.metadata_path(id), &note) {
+        if let Err(error) = self.write_record(&note, note.disk_path().is_some()) {
             if let Some(path) = note.disk_path() {
                 let rollback = if first_title {
                     remove_matching(path, &note.markdown)
@@ -599,7 +898,9 @@ impl Notes {
                 .remove(&old_key);
         }
         let version = note.version;
+        let stamp = note.disk_path().and_then(file_stamp);
         self.insert(note, host);
+        self.remember_file(id, stamp);
         Ok(version)
     }
 }

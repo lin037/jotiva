@@ -559,6 +559,9 @@ async function verifyStorage() {
   }
   const missing = await run("open_library_file", {path:root + "/removable.md"});
   await record("storage-saved", {external: external.id, copy, original, missing});
+  await waitFor(async () => (await run("list_recovery_notes")).some(note => note.id === missing && note.hasSnapshot),
+    "the available text was retained before restart");
+  await record("storage-missing", {});
 }
 
 async function verifyFolderImport() {

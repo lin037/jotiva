@@ -286,7 +286,8 @@ fn update_paths(
             } else {
                 note.file = Some(path);
             }
-            edits.push(MetadataEdit::put(metadata, &note)?);
+            let has_file = note.disk_path().is_some_and(Path::is_file);
+            edits.push(MetadataEdit::put(metadata, &note.record(has_file))?);
             changed.push(note);
         } else {
             edits.push(MetadataEdit::change(metadata, None)?);
@@ -360,7 +361,7 @@ fn perform_workspace(
     relocate(workspace, folders, notes, source, to)
 }
 
-fn notify(app: &AppHandle, removed: Vec<NoteId>, folders_changed: bool) {
+pub(crate) fn notify(app: &AppHandle, removed: Vec<NoteId>, folders_changed: bool) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if !removed.is_empty() {

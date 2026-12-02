@@ -276,7 +276,7 @@ impl Notes {
             note.origin = None;
             note.source = "Jotiva".into();
             if note.version != 0 {
-                written &= write_json(&self.folder.join(format!("{id}.json")), &note).is_ok();
+                written &= self.write_association(&note).is_ok();
             }
             self.insert(note, None);
         }
@@ -312,7 +312,7 @@ impl Notes {
     ) -> Result<(), String> {
         let id = note.id;
         if note.version != 0 {
-            write_json(&self.folder.join(format!("{id}.json")), &note).map_err(|error| {
+            self.write_association(&note).map_err(|error| {
                 crate::i18n::t("无法保存便签与窗口：{error}").replace("{error}", &error.to_string())
             })?;
         }

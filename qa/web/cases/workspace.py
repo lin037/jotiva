@@ -651,3 +651,47 @@ def verify_reference_panel(browser, url):
     page.wait_for_function("window.newGlobal")
     expect(center).to_have_count(0)
     page.close()
+
+
+def verify_recovery_notes(browser, url):
+    page = browser.new_page()
+    page.add_init_script(UI_IPC + """
+      const native = window.__TAURI_INTERNALS__.invoke;
+      window.recoveryFixture = [
+        {id:12,title:'旧收件箱.md',path:'/notes/其他/旧收件箱.md',hasSnapshot:true,matchingInboxId:1},
+        {id:13,title:'离线.md',path:'/offline/离线.md',hasSnapshot:false},
+      ];
+      window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+        if (cmd === 'list_recovery_notes') return window.recoveryFixture;
+        if (cmd === 'forget_recovery_note') {
+          window.recoveryFixture = window.recoveryFixture.filter(note => note.id !== args.id);
+          return;
+        }
+        if (cmd === 'locate_recovery_note') { window.locatedRecovery = args.id; return false; }
+        if (cmd === 'restore_recovery_note') { window.restoredRecovery = args.id; return 1; }
+        return native(cmd, args);
+      };
+    """)
+    page.goto(url)
+    page.get_by_role("button", name="归档", exact=True).click()
+    trigger = page.get_by_role("button", name="待恢复", exact=True)
+    trigger.click()
+    dialog = page.get_by_role("dialog", name="待恢复")
+    old = dialog.get_by_role("listitem").filter(has_text="旧收件箱.md")
+    offline = dialog.get_by_role("listitem").filter(has_text="离线.md")
+    expect(old.get_by_role("button", name="打开收件箱文档")).to_be_visible()
+    expect(offline.get_by_role("button", name="恢复副本")).to_have_count(0)
+    offline.get_by_role("button", name="重新定位…").click()
+    page.wait_for_function("window.locatedRecovery === 13")
+    old.get_by_role("button", name="忘记记录…").click()
+    confirmation = page.get_by_role("dialog", name="忘记「旧收件箱.md」的记录？")
+    expect(confirmation.get_by_text("此操作会移除保存的正文副本。")).to_be_visible()
+    confirmation.get_by_role("button", name="取消").click()
+    expect(old).to_be_visible()
+    offline.get_by_role("button", name="忘记记录…").click()
+    page.get_by_role("dialog", name="忘记「离线.md」的记录？").get_by_role("button", name="忘记记录", exact=True).click()
+    expect(offline).to_have_count(0)
+    old.get_by_role("button", name="恢复副本").click()
+    page.wait_for_function("window.restoredRecovery === 12")
+    expect(dialog).to_have_count(0)
+    page.close()

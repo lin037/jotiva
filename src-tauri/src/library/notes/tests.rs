@@ -374,6 +374,9 @@ fn many_bindings_keep_a_direct_host_index_and_search_page() {
         by_host: HashMap::new(),
         by_origin: HashMap::new(),
         next_id: 1,
+        observed_files: HashMap::new(),
+        unavailable: BTreeMap::new(),
+        last_reconcile: None,
     };
     for id in 1..=10_000 {
         notes.next_id = id + 1;
@@ -489,6 +492,9 @@ fn discarded_empty_draft_releases_its_host_entry() {
         by_host: HashMap::new(),
         by_origin: HashMap::new(),
         next_id: 1,
+        observed_files: HashMap::new(),
+        unavailable: BTreeMap::new(),
+        last_reconcile: None,
     };
     let id = notes.new_note(Some(42), "会议".into());
     assert_eq!(notes.latest(42), Some(id));
@@ -746,4 +752,182 @@ fn an_archived_note_can_follow_a_new_window_without_rewriting_the_file() {
     assert_eq!(notes.host(first), Some(31));
     assert_eq!(notes.note(first).unwrap().markdown, "# 会后跟进");
     fs::remove_dir_all(data).unwrap();
+}
+
+#[test]
+fn startup_finishes_an_interrupted_first_save_and_reuses_the_published_file() {
+    let root = std::env::temp_dir().join(format!("jot-first-save-{}", uuid::Uuid::new_v4()));
+    let mut notes = Notes::load(root.clone()).unwrap();
+    let id = notes.new_note(None, "Jotiva".into());
+    let mut draft = notes.note(id).unwrap();
+    draft.markdown = "# First save\n\nBody".into();
+    draft.version = 1;
+    write_json(&notes.metadata_path(id), &draft).unwrap();
+    let stage = root.join(format!(".{id}.inbox"));
+    fs::write(&stage, &draft.markdown).unwrap();
+    let path = notes.inbox_directory().join("First save.md");
+    fs::hard_link(&stage, &path).unwrap();
+    drop(notes);
+
+    for _ in 0..2 {
+        let notes = Notes::load(root.clone()).unwrap();
+        assert_eq!(notes.disk_path(id), Some(path.as_path()));
+        assert_eq!(fs::read_to_string(&path).unwrap(), draft.markdown);
+        assert_eq!(fs::read_dir(notes.inbox_directory()).unwrap().count(), 1);
+        assert!(!stage.exists());
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn startup_relinks_only_an_unclaimed_legacy_inbox_file_with_matching_content() {
+    let root = std::env::temp_dir().join(format!("jot-legacy-inbox-{}", uuid::Uuid::new_v4()));
+    let mut notes = Notes::load(root.clone()).unwrap();
+    let inbox = notes.inbox_directory();
+    let legacy = inbox.with_file_name("其他");
+    fs::create_dir(&legacy).unwrap();
+    let fixture = |notes: &mut Notes, name: &str| {
+        let id = notes.new_note(None, "Jotiva".into());
+        let mut note = notes.note(id).unwrap();
+        note.markdown = format!("Body of {name}");
+        note.version = 1;
+        note.location = Some(NoteLocation {
+            folder: None,
+            path: legacy.join(name),
+        });
+        write_json(&notes.metadata_path(id), &note).unwrap();
+        fs::write(inbox.join(name), &note.markdown).unwrap();
+        id
+    };
+    let moved = fixture(&mut notes, "Moved.md");
+    let old_duplicate = fixture(&mut notes, "Duplicate.md");
+    let new_duplicate = notes.open_file(&inbox.join("Duplicate.md")).unwrap();
+    let changed = fixture(&mut notes, "Changed.md");
+    fs::write(inbox.join("Changed.md"), "Different file").unwrap();
+    drop(notes);
+
+    let mut notes = Notes::load(root.clone()).unwrap();
+    assert_eq!(notes.open_file(&inbox.join("Moved.md")).unwrap(), moved);
+    assert_eq!(
+        notes.disk_path(new_duplicate),
+        Some(inbox.join("Duplicate.md").as_path())
+    );
+    assert_eq!(
+        notes.disk_path(old_duplicate),
+        Some(legacy.join("Duplicate.md").as_path())
+    );
+    assert!(
+        notes
+            .recovery_notes()
+            .iter()
+            .any(|note| note.id == old_duplicate && note.matching_inbox_id == Some(new_duplicate))
+    );
+    assert_eq!(
+        notes.disk_path(changed),
+        Some(legacy.join("Changed.md").as_path())
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn file_backed_records_keep_metadata_and_index_current_markdown() {
+    let root = std::env::temp_dir().join(format!("jot-file-records-{}", uuid::Uuid::new_v4()));
+    let mut notes = Notes::load(root.clone()).unwrap();
+    let path = root.join("external.md");
+    fs::write(&path, "original body").unwrap();
+    let id = notes.open_file(&path).unwrap();
+    // Simulate the record format written by earlier versions.
+    write_json(&notes.metadata_path(id), &notes.note(id).unwrap()).unwrap();
+    drop(notes);
+
+    let mut notes = Notes::load(root.clone()).unwrap();
+    let record: record::StoredNote =
+        serde_json::from_slice(&fs::read(notes.metadata_path(id)).unwrap()).unwrap();
+    assert!(record.note.markdown.is_empty() && record.disk_hash.is_some());
+    assert_eq!(notes.list("original body", 0, None).items[0].id, id);
+
+    fs::write(&path, "changed outside").unwrap();
+    assert!(notes.reconcile_disk());
+    assert!(notes.list("original body", 0, None).items.is_empty());
+    assert_eq!(notes.list("changed outside", 0, None).items[0].id, id);
+    assert!(notes.save(id, 1, "stale editor".into()).is_err());
+    assert_eq!(notes.save(id, 2, "saved in app".into()).unwrap(), 3);
+    let record: record::StoredNote =
+        serde_json::from_slice(&fs::read(notes.metadata_path(id)).unwrap()).unwrap();
+    assert!(record.note.markdown.is_empty() && record.disk_hash.is_some());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "saved in app");
+
+    fs::write(&path, "changed while closed").unwrap();
+    drop(notes);
+    let notes = Notes::load(root.clone()).unwrap();
+    assert_eq!(notes.note(id).unwrap().version, 4);
+    assert_eq!(notes.list("changed while closed", 0, None).items[0].id, id);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn unavailable_records_can_preserve_text_relink_or_restore_and_are_not_searchable() {
+    let root = std::env::temp_dir().join(format!("jot-recovery-{}", uuid::Uuid::new_v4()));
+    let mut notes = Notes::load(root.clone()).unwrap();
+    let original = root.join("external.md");
+    let moved = root.join("moved.md");
+    fs::write(&original, "recoverable text").unwrap();
+    let id = notes.open_file(&original).unwrap();
+    assert!(notes.forget_recovery(id).is_err());
+    fs::rename(&original, &moved).unwrap();
+    assert!(notes.reconcile_disk());
+    assert!(!notes.reconcile_disk());
+    assert!(notes.list("recoverable text", 0, None).items.is_empty());
+    assert!(
+        notes
+            .search("recoverable text", None, 0)
+            .documents
+            .is_empty()
+    );
+    assert!(notes.recovery_notes()[0].has_snapshot);
+    drop(notes);
+
+    let mut notes = Notes::load(root.clone()).unwrap();
+    assert!(notes.recovery_notes()[0].has_snapshot);
+    let restored = notes.restore_recovery(id).unwrap();
+    let restored_path = notes.disk_path(restored).unwrap();
+    assert_eq!(
+        fs::read_to_string(restored_path).unwrap(),
+        "recoverable text"
+    );
+    assert_eq!(notes.recovery_notes()[0].id, id);
+    assert!(
+        notes
+            .locate_recovery(id, &restored_path.to_owned())
+            .is_err()
+    );
+    notes.locate_recovery(id, &moved).unwrap();
+    assert_eq!(notes.open_file(&moved).unwrap(), id);
+    assert!(notes.recovery_notes().is_empty());
+    assert!(!original.exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn offline_disappearance_without_a_snapshot_is_listed_and_forgetting_retires_id() {
+    let root = std::env::temp_dir().join(format!("jot-missing-offline-{}", uuid::Uuid::new_v4()));
+    let mut notes = Notes::load(root.clone()).unwrap();
+    let original = root.join("offline.md");
+    let moved = root.join("offline-moved.md");
+    fs::write(&original, "original body").unwrap();
+    let id = notes.open_file(&original).unwrap();
+    drop(notes);
+
+    fs::rename(&original, &moved).unwrap();
+    let mut notes = Notes::load(root.clone()).unwrap();
+    assert_eq!(notes.recovery_notes()[0].id, id);
+    assert!(!notes.recovery_notes()[0].has_snapshot);
+    assert!(notes.restore_recovery(id).is_err());
+    notes.forget_recovery(id).unwrap();
+    assert_eq!(fs::read_to_string(&moved).unwrap(), "original body");
+    assert!(!notes.metadata_path(id).exists());
+    drop(notes);
+    let mut notes = Notes::load(root.clone()).unwrap();
+    assert!(notes.open_file(&moved).unwrap() > id);
+    fs::remove_dir_all(root).unwrap();
 }

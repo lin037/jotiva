@@ -85,6 +85,7 @@ impl Notes {
             .filter_map(|(_, id)| {
                 let entry = &self.records[id];
                 (entry.note.version != 0
+                    && !self.unavailable.contains_key(id)
                     && entry.matches(scope)
                     && entry.searchable.contains(&query))
                 .then_some(&entry.card)
@@ -124,6 +125,7 @@ impl Notes {
                 };
                 if destination != group
                     || entry.note.version == 0
+                    || self.unavailable.contains_key(id)
                     || !entry.searchable.contains(&query)
                 {
                     continue;

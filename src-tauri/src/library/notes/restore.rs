@@ -1,7 +1,7 @@
 use crate::platform::{Native, StorageBackend};
 // JSON records are authoritative. This disposable read cache amortizes the cost of
 // opening many small files without changing the write, migration or recovery formats.
-use super::{Note, NoteId};
+use super::{NoteId, record::StoredNote};
 use crate::storage::{check_directory, write_atomic};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -32,17 +32,17 @@ fn regular_bytes(path: &Path, limit: u64) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= limit).then_some(bytes)
 }
 
-fn read_record((id, path): &Record) -> Option<Note> {
+fn read_record((id, path): &Record) -> Option<StoredNote> {
     let note = regular_bytes(path, u64::MAX)
-        .and_then(|bytes| serde_json::from_slice::<Note>(&bytes).ok())
-        .filter(|note| note.id == *id);
+        .and_then(|bytes| serde_json::from_slice::<StoredNote>(&bytes).ok())
+        .filter(|record| record.note.id == *id);
     if note.is_none() {
         eprintln!("无法读取便签记录 {}，已保留原文件", path.display());
     }
     note
 }
 
-fn read_files(records: &[&Record]) -> Vec<Note> {
+fn read_files(records: &[&Record]) -> Vec<StoredNote> {
     batches(records, records.len() > 64, |part| {
         part.iter().filter_map(|r| read_record(r)).collect()
     })
@@ -100,15 +100,15 @@ fn fingerprint(records: &[&Record]) -> Option<(DefaultHasher, u64)> {
     Some((hash, size))
 }
 
-fn cached(path: &Path, mut hash: DefaultHasher, records: &[&Record]) -> Option<Vec<Note>> {
+fn cached(path: &Path, mut hash: DefaultHasher, records: &[&Record]) -> Option<Vec<StoredNote>> {
     let bytes = regular_bytes(path, PAGE_BYTES + 8)?;
     let (digest, json) = bytes.split_at_checked(8)?;
     hash.write(json);
     if digest != hash.finish().to_le_bytes() {
         return None;
     }
-    let notes: Vec<Note> = serde_json::from_slice(json).ok()?;
-    (notes.len() == records.len() && notes.iter().zip(records).all(|(n, r)| n.id == r.0))
+    let notes: Vec<StoredNote> = serde_json::from_slice(json).ok()?;
+    (notes.len() == records.len() && notes.iter().zip(records).all(|(n, r)| n.note.id == r.0))
         .then_some(notes)
 }
 
@@ -134,7 +134,7 @@ pub(super) fn directory(dir: &Path, records: usize) -> Option<PathBuf> {
     Some(dir)
 }
 
-pub(super) fn read(records: &[Record], dir: Option<&Path>) -> Vec<Note> {
+pub(super) fn read(records: &[Record], dir: Option<&Path>) -> Vec<StoredNote> {
     let Some(dir) = dir else {
         return read_files(&records.iter().collect::<Vec<_>>());
     };
@@ -168,7 +168,7 @@ pub(super) fn read(records: &[Record], dir: Option<&Path>) -> Vec<Note> {
         if let Some((hash, len)) = &signature {
             remaining -= len;
             if let Some(notes) = cached(&path, hash.clone(), &group) {
-                loaded.extend(notes.into_iter().map(|n| (n.id, n)));
+                loaded.extend(notes.into_iter().map(|n| (n.note.id, n)));
                 continue;
             }
         }
@@ -188,7 +188,7 @@ pub(super) fn read(records: &[Record], dir: Option<&Path>) -> Vec<Note> {
         } else {
             let _ = fs::remove_file(&path);
         }
-        loaded.extend(notes.into_iter().map(|n| (n.id, n)));
+        loaded.extend(notes.into_iter().map(|n| (n.note.id, n)));
     }
     // Legacy migration and duplicate-path resolution retain directory enumeration order.
     records
@@ -215,7 +215,10 @@ mod tests {
             r#"{"id":1,"source":"Jotiva","markdown":"original","version":1,"updated":1}"#,
         )
         .unwrap();
-        assert_eq!(read(&[(1, path)], dir.as_deref())[0].markdown, "original");
+        assert_eq!(
+            read(&[(1, path)], dir.as_deref())[0].note.markdown,
+            "original"
+        );
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
         fs::remove_dir_all(root).unwrap();
     }
@@ -239,7 +242,12 @@ mod tests {
             })
             .collect();
         let first = read(&records, Some(&cache));
-        assert!(first.iter().map(|n| n.id).eq(records.iter().map(|r| r.0)));
+        assert!(
+            first
+                .iter()
+                .map(|n| n.note.id)
+                .eq(records.iter().map(|r| r.0))
+        );
         let page = page_path(&cache, 0);
         let mut group: Vec<_> = records.iter().filter(|r| r.0 < PAGE).collect();
         group.sort_by_key(|r| r.0);
@@ -267,11 +275,8 @@ mod tests {
         records.retain(|r| r.0 != 9);
         let restored = read(&records, Some(&cache));
         assert_eq!(restored.len(), MIN_RECORDS - 1);
-        assert!(
-            restored
-                .iter()
-                .all(|n| n.id != 9 && n.markdown == if n.id == 0 { "edited" } else { "before" })
-        );
+        assert!(restored.iter().all(|n| n.note.id != 9
+            && n.note.markdown == if n.note.id == 0 { "edited" } else { "before" }));
         invalidate(Some(&cache), 0);
         assert!(!page.exists());
         read(&[], Some(&cache));

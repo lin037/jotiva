@@ -1,4 +1,5 @@
 use crate::platform::{Native, StorageBackend};
+mod record;
 mod restore;
 #[cfg(test)]
 mod search_bench;
@@ -7,7 +8,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs, io,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -74,6 +75,17 @@ pub struct Card {
 pub struct Page {
     pub items: Vec<Card>,
     pub more: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryNote {
+    pub id: NoteId,
+    pub title: String,
+    pub path: PathBuf,
+    pub has_snapshot: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matching_inbox_id: Option<NoteId>,
 }
 
 #[derive(Default, Serialize)]
@@ -258,6 +270,9 @@ pub struct Notes {
     by_host: HashMap<HostId, BTreeSet<(u64, NoteId)>>,
     by_origin: HashMap<NoteId, BTreeSet<(u64, NoteId)>>,
     next_id: NoteId,
+    observed_files: HashMap<NoteId, u64>,
+    unavailable: BTreeMap<NoteId, bool>,
+    last_reconcile: Option<Instant>,
 }
 
 fn same_regular_file(left: &Path, right: &Path) -> io::Result<bool> {
