@@ -1,4 +1,5 @@
 use crate::platform::{Native, StorageBackend};
+mod disk;
 mod record;
 mod restore;
 #[cfg(test)]
