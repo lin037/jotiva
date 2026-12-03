@@ -6,7 +6,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 
 > [!TIP]
 > **Typical Mouse-Free Workflow**
-> 1. **Capture beside a window**: Press `Control+Shift+Space` beside your active window to jot a note → press `Cmd+Shift+R` / `Ctrl+Shift+R` in an attached note to return to its host.
+> 1. **Capture beside a window**: Press `Alt+Shift+Space` beside your active window to jot a note → press `Cmd+Shift+R` / `Ctrl+Shift+R` in an attached note to return to its host.
 > 2. **Jump back to context**: Press `Cmd+K` / `Ctrl+K` in Jotiva to search notes, press `Enter` to return to the host window, or choose **Edit in main window** to expand the draft.
 > 3. **Navigate & edit**: Press `F6` to cycle through regions, or use `Alt+1` / `Alt+2` / `Alt+3` to focus the editor, workspace, or archive directly → `Cmd+/` / `Ctrl+/` to toggle Live Preview and full source → `Tab` / `Enter` and table shortcuts to edit tables → `` Ctrl+Shift+` `` to open a terminal in the active document's folder.
 

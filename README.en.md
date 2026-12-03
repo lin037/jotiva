@@ -34,8 +34,8 @@ Jotiva is built around five core capabilities that solve these exact friction po
 
 | Core Pillar | How It Works in Jotiva | Problem Solved |
 | --- | --- | --- |
-| **1. Window-Attached Quick Notes** | Press `Control+Shift+Space` to pin a note beside your active window. It hides when you switch away, reappears when you return, and lets you jump back to that window anytime. | No constant `Alt+Tab` / `Cmd+Tab` switching, and no always-on-top windows blocking unrelated apps. |
-| **2. Jev Smart Filing** | Quick notes save to disk immediately. When ready, click **File with Jev** to get folder suggestions based on your note's content and your folder descriptions. | Zero organizational overhead while capturing thoughts; fast, structured filing when you finish. |
+| **1. Window-Attached Quick Notes** | Press `Alt+Shift+Space` to pin a note beside your active window. It hides when you switch away, reappears when you return, and lets you jump back to that window anytime. | No constant `Alt+Tab` / `Cmd+Tab` switching, and no always-on-top windows blocking unrelated apps. |
+| **2. AI Filing** | Quick notes save to disk immediately. When ready, click **AI Filing** to get folder suggestions based on your note's content and your folder descriptions. | Zero organizational overhead while capturing thoughts; fast, structured filing when you finish. |
 | **3. Mouse-Free Workflow** | Summon notes, return focus to the host app, search, switch UI regions (`F6`), edit tables, and open the integrated terminal—all from the keyboard. | Keep your hands on the keyboard without breaking focus while coding, reading, or writing. |
 | **4. Instant Live Rendering** | Powered by an incremental Rust/Wasm engine. Syntax markers appear only at the cursor and fold away elsewhere; tables, LaTeX math, and Mermaid diagrams render in place. | No split-pane clutter. Long documents open fast, typing stays responsive, and you edit what you see. |
 | **5. Per-Folder Image Management** | Set image storage rules per directory (subfolder beside the doc, shared assets folder, or HTTP upload) with automatic subfolder inheritance and optional compression. | Lab notes, blogs, and project docs each follow their own image workflow automatically on paste. |
@@ -46,17 +46,17 @@ Jotiva is built around five core capabilities that solve these exact friction po
 
 ### 1. Quick Notes: Attached to Your Active Window
 
-Say you have two browser windows open—one for an error report, another for API documentation. Press `Control+Shift+Space` in each window to attach a dedicated note beside it:
+Say you have two browser windows open—one for an error report, another for API documentation. Press `Alt+Shift+Space` in each window to attach a dedicated note beside it:
 
 - **Follows the window, stays out of the way**: Different windows of the same app can hold separate notes, and one window can hold several. Unpinned notes hide when you leave the window and reappear when you come back. Press `Esc` to collapse a note into a summary bar, click the pin icon to keep it above all windows, or attach any existing sidebar document beside a reference window.
 - **Jump from a note back to its window**: Press `Cmd+K` / `Ctrl+K` to search across **Current window**, **Notes in other windows**, and **Documents**. Selecting an attached note brings you straight back to its host window. If that window was closed, the note waits safely under **Awaiting reattachment**.
 - **Always a real local `.md` file**: Choose **Edit in main window** from the note menu to continue expanding those quick lines in the main workspace—editing the exact same Markdown file on disk.
 
-### 2. Jev Filing & Local Workspace: Capture Without Friction, File with Order
+### 2. AI Filing & Local Workspace: Capture Without Friction, File with Order
 
 Jotiva edits standard `.md`, `.markdown`, and UTF-8 `.txt` files directly on disk, separating **Workspace** (active project folders) from **Archive** (incoming quick notes and filed references):
 
-- **Write first, file with Jev**: New quick notes land in **Archive → Unfiled** so you never have to pick a folder before typing. With optional **Jev filing** enabled (off by default), just add a short description to your archive folders. Clicking **File with Jev** sends an excerpt and candidate folder descriptions to suggest the best destination, moving the file only after you confirm.
+- **Write first, file later**: New quick notes land in **Archive → Unfiled** so you never have to pick a folder before typing. With optional **AI Filing** enabled (off by default), just add a short description to your archive folders. Click **AI Filing** to get a folder suggestion and confirm before moving the file. Download Jotiva Cascade for local suggestions, or connect Jev SystemOne or OpenAI Chat.
 - **Zero-lock-in project folders**: Add codebases, blogs, or note directories to the Workspace sidebar to create, rename, edit, or drag-move files in place. Removing a workspace folder only removes its sidebar shortcut—never your files.
 - **Multi-window & conflict-safe saving**: Open multiple standalone document windows side by side. Non-overlapping edits across windows merge automatically; if an external change or conflict occurs, **Keep a copy and reload** protects your unsaved work.
 
@@ -64,7 +64,7 @@ Jotiva edits standard `.md`, `.markdown`, and UTF-8 `.txt` files directly on dis
 
 Every step from jotting a thought to running build scripts is reachable without touching the mouse:
 
-- **Capture and return focus in one keystroke**: Press `Control+Shift+Space` to jot a note, then press `Cmd+Enter` (macOS) or `Ctrl+Enter` (Windows / Linux) to hand keyboard focus right back to the host window.
+- **Capture and return focus in one keystroke**: Press `Alt+Shift+Space` to jot a note, then press `Cmd+Shift+R` (macOS) or `Ctrl+Shift+R` (Windows / Linux) to hand keyboard focus right back to the host window.
 - **Region & table navigation**: Search notes and files with `Cmd+K` / `Ctrl+K`; jump between the editor, file tree, archive, and outline with `F6` (or `Cmd+1` / `2` / `3`); navigate and insert/delete table rows and columns directly via keyboard shortcuts.
 - **Integrated terminal at the active document's path**: Press `` Ctrl+Shift+` `` to open a terminal in the current file's folder for blog previews or Git commands. Sessions stay alive across tab switches, and scripts can use `JOTIVA_INBOX_DIR` to drop generated `.md` files straight into **Unfiled**.
 - **Command palette & customizable bindings**: Run editor actions via `Ctrl+Shift+P` and rebind common shortcuts under **Settings → Shortcuts**.
