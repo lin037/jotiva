@@ -352,8 +352,9 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
       ? /^Digit([1-9])$/.exec(event.code) : null;
     if (digit) {
       const position = Number(digit[1]);
-      // The native heading menu owns Command+1–6 on macOS.
-      if (event.altKey !== (desktopPlatform.shortcutSymbols && position <= 6)) return;
+      // Leave the plain primary chord to the heading menu for levels 1–6.
+      const needsAlt = !desktopPlatform.shortcutSymbols || position <= 6;
+      if (event.altKey !== needsAlt) return;
       event.preventDefault();
       void runWhenReady(() => {
         const entry = records.filter(entry => "pinned" in entry)[position - 1];

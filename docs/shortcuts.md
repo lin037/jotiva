@@ -6,9 +6,9 @@
 
 > [!TIP]
 > **双手不离键盘的典型工作流**
-> 1. **随窗速记**：在工作窗口旁按 `Alt+Shift+Space` 唤出便签记一笔 → 按 `⇧⌘R` / `Ctrl+Shift+R` 将贴靠便签的焦点交还原窗口。
+> 1. **随窗速记**：在工作窗口旁按 `Option+Shift+Space`（macOS）或 `Alt+Shift+Space`（Windows / Linux）唤出便签记一笔 → 按 `⇧⌘R` / `Ctrl+Shift+R` 将贴靠便签的焦点交还原窗口。
 > 2. **找回现场**：事后在 Jotiva 按 `⌘K` / `Ctrl+K` 搜索便签，回车直接跳回原窗口，或选「在主窗口编辑」继续深写。
-> 3. **面板与长文流转**：按 `F6` 循环切换焦点，或用 `Alt+1` / `Alt+2` / `Alt+3` 直接跳到正文、工作区、归档 → 按 `⌘/` / `Ctrl+/` 切换即时渲染与完整源码 → 在表格里用 `Tab` / `Enter` 导航并增删行列 → 按 `` ⌃⇧` `` / `` Ctrl+Shift+` `` 调出当前目录终端。
+> 3. **面板与长文流转**：按 `F6` 循环切换焦点，或用 `Option+1/2/3`（macOS）或 `Alt+1/2/3`（Windows / Linux）直接跳到正文、工作区、归档 → 按 `⌘/` / `Ctrl+/` 切换即时渲染与完整源码 → 在表格里用 `Tab` / `Enter` 导航并增删行列 → 按 `` ⌃⇧` `` / `` Ctrl+Shift+` `` 调出当前目录终端。
 
 ---
 
@@ -19,6 +19,7 @@
 | 新建便签（全局热键） | `Control+Shift+Space` | `Ctrl+Shift+Space` |
 | 为当前应用新建贴靠便签 | `Option+Shift+Space` | `Alt+Shift+Space` |
 | 在 Jotiva 内查找便签和文档 | `⌘K` | `Ctrl+K` |
+| 在「便签」查找中快速打开前 9 张正在使用的便签 | `⌥⌘1`–`⌥⌘6` / `⌘7`–`⌘9` | `Ctrl+Alt+1`–`Ctrl+Alt+9` |
 | 从其他应用打开查找浮窗（全局热键） | `⌃⇧K` | `Ctrl+Shift+K` |
 | 返回宿主窗口 / 将焦点交还原窗口 | `⇧⌘R` | `Ctrl+Shift+R` |
 | 返回主窗口 | `` ⌘` `` | `` Ctrl+` `` |
@@ -62,14 +63,14 @@
 | 操作 | macOS | Windows / Linux |
 | --- | --- | --- |
 | 切换「即时预览」与「完整源码」 | `⌘/` | `Ctrl+/` |
-| 打开编辑器命令面板 | `⌃⇧P` | `Ctrl+Shift+P` |
-| 查找当前文档 / 查找与替换 | `⌘F` / `⌃⇧H` | `Ctrl+F` / `Ctrl+Shift+H` |
-| 下一个 / 上一个匹配项 | `⌃G` / `⌃⇧G` | `Ctrl+G` / `Ctrl+Shift+G` |
+| 打开编辑器命令面板 | `⇧⌘P` | `Ctrl+Shift+P` |
+| 查找当前文档 / 查找与替换 | `⌘F` / `⌥⌘F` | `Ctrl+F` / `Ctrl+H` |
+| 下一个 / 上一个匹配项 | `⌘G` / `⇧⌘G` | `Ctrl+G` / `Ctrl+Shift+G` |
 | 跳转到指定行 | `⌃⇧L` | `Ctrl+Shift+L` |
 | 折叠或展开当前标题章节 | `⌃⇧O` | `Ctrl+Shift+O` |
 | 粗体 / 斜体 | `⌘B` / `⌘I` | `Ctrl+B` / `Ctrl+I` |
-| 行内代码 / 插入或编辑链接 | `⌃⇧C` / `⌃⇧K` | `Ctrl+Shift+C` / `Ctrl+Shift+K` |
-| 设为 1 至 6 级标题 | `⌘1`–`⌘6` | `Ctrl+Alt+1`–`Ctrl+Alt+6` |
+| 行内代码 / 插入或编辑链接 | `⌃⇧C` / `⌥⇧K` | `Ctrl+Shift+C` / `Alt+Shift+K` |
+| 设为 1 至 6 级标题 | `⌘1`–`⌘6` | `Ctrl+1`–`Ctrl+6` |
 | 切换任务列表 / 勾选或取消完成状态 | `⌃⇧9` / `⌘⌥Enter` | `Ctrl+Shift+9` / `Ctrl+Alt+Enter` |
 | 撤销 / 重做 | `⌘Z` / `⇧⌘Z` | `Ctrl+Z` / `Ctrl+Y` |
 | 跳到行首或行末 / 文首或文末 | `⌘←` `⌘→` / `⌘↑` `⌘↓` | `Home` `End` / `Ctrl+Home` `Ctrl+End` |

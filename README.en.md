@@ -2,10 +2,10 @@
   <img src="src/assets/jot.svg" alt="Jotiva" width="76" height="76">
 </p>
 <h1 align="center">Jotiva</h1>
-<p align="center"><strong>A Markdown scratchpad beside your work window. Jot down an idea, then let a model help you file it.</strong></p>
+<p align="center"><strong>Jot a note beside your work window, then keep writing in a local Markdown file.</strong></p>
 <p align="center">A free, open-source desktop Markdown note-taking and writing app for macOS, Windows, and Linux.</p>
 <p align="center">
-  <a href="https://github.com/lin037/jotiva/releases"><strong>Download</strong></a> ·
+  <a href="https://github.com/lin037/jotiva/releases/latest"><strong>Download</strong></a> ·
   <a href="docs/en/HelloJotiva.md">Sample Note</a> ·
   <a href="docs/en/user-guide.md">User Guide</a> ·
   <a href="docs/en/shortcuts.md">Shortcuts</a> ·
@@ -26,58 +26,60 @@
   <img src="docs/assets/screenshots/macos-themes.webp" alt="Jotiva on macOS showing Default Light, Ink and Steel Light, and Blueprint Dark alongside a quick note" width="960">
 </p>
 
-## Why Jotiva: More Than Just an Editor
+## Platform Support & Getting Started
 
-Standard Markdown editors only care about what happens *after* you create a file. Real work starts earlier: you are debugging in a browser or reading API docs and need to jot down a few lines right there; quick notes pile up because you do not want to stop and organize folders mid-thought; reaching for the mouse breaks your typing flow; and pasting screenshots into different projects always requires fixing image paths by hand.
+| Platform | Requirements & Window Attachment |
+| --- | --- |
+| **macOS** | macOS 14+ (Universal for Apple silicon & Intel). Grant Accessibility permission under **Settings → Window attachments** to attach notes to other windows. |
+| **Windows** | Windows x64 (requires Microsoft Edge WebView2). Pick a target window from the list or drag a document onto it. |
+| **Linux** | Linux x86_64. Window attachment works on EWMH-compatible X11 sessions; native Wayland supports standalone notes and main windows. |
 
-Jotiva is built around five core capabilities that solve these exact friction points:
+1. Download the installer for your platform from the [latest stable release](https://github.com/lin037/jotiva/releases/latest). See the [installation guide](docs/en/user-guide.md#installation) for setup.
+2. Download and unzip [HelloJotiva.zip](https://github.com/lin037/jotiva/releases/latest/download/HelloJotiva.zip). Open `docs/en/HelloJotiva.md` in Jotiva to try tables, tasks, and local images, or [preview the sample on GitHub](docs/en/HelloJotiva.md).
 
-| Core Pillar | How It Works in Jotiva | Problem Solved |
-| --- | --- | --- |
-| **1. Window-Attached Quick Notes** | Press `Alt+Shift+Space` to pin a note beside your active window. It hides when you switch away, reappears when you return, and lets you jump back to that window anytime. | No constant `Alt+Tab` / `Cmd+Tab` switching, and no always-on-top windows blocking unrelated apps. |
-| **2. AI Filing** | Quick notes save to disk immediately. When ready, click **AI Filing** to get folder suggestions based on your note's content and your folder descriptions. | Zero organizational overhead while capturing thoughts; fast, structured filing when you finish. |
-| **3. Mouse-Free Workflow** | Summon notes, return focus to the host app, search, switch UI regions (`F6`), edit tables, and open the integrated terminal—all from the keyboard. | Keep your hands on the keyboard without breaking focus while coding, reading, or writing. |
-| **4. Instant Live Rendering** | Powered by an incremental Rust/Wasm engine. Syntax markers appear only at the cursor and fold away elsewhere; tables, LaTeX math, and Mermaid diagrams render in place. | No split-pane clutter. Long documents open fast, typing stays responsive, and you edit what you see. |
-| **5. Per-Folder Image Management** | Set image storage rules per directory (subfolder beside the doc, shared assets folder, or HTTP upload) with automatic subfolder inheritance and optional compression. | Lab notes, blogs, and project docs each follow their own image workflow automatically on paste. |
+The features below describe the current source. See the release notes for what is available in each installer.
 
----
+## Product Demo (2:06)
 
-## Five Core Capabilities in Detail
+https://github.com/user-attachments/assets/ea493f74-81ef-4c1c-a88b-c0b335f949dd
 
-### 1. Quick Notes: Attached to Your Active Window
+<sub>Chinese on-screen text. Credits: [Gymnopédie No. 1](https://incompetech.com/music/royalty-free/index.html?Search=Search&isrc=USUAN1100787) (Erik Satie, performed by Kevin MacLeod, excerpted and mixed) and Boat Under The Bridge (Hendrick Tomas, cropped and color adjusted) are credited in the original video under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Sound effects by [Kenney](https://kenney.nl/assets/interface-sounds) and Joseph Sardin (BigSoundBank).</sub>
 
-Say you have two browser windows open—one for an error report, another for API documentation. Press `Alt+Shift+Space` in each window to attach a dedicated note beside it:
+## Features
+
+### 1. Window-Attached Quick Notes
+
+In the window you want to attach a note to, press `Option+Shift+Space` on macOS or `Alt+Shift+Space` on Windows / Linux. Use `Ctrl+Shift+Space` to create a global note.
 
 - **Follows the window, stays out of the way**: Different windows of the same app can hold separate notes, and one window can hold several. Unpinned notes hide when you leave the window and reappear when you come back. Press `Esc` to collapse a note into a summary bar, click the pin icon to keep it above all windows, or attach any existing sidebar document beside a reference window.
-- **Jump from a note back to its window**: Press `Cmd+K` / `Ctrl+K` to search across **Current window**, **Notes in other windows**, and **Documents**. Selecting an attached note brings you straight back to its host window. If that window was closed, the note waits safely under **Awaiting reattachment**.
-- **Always a real local `.md` file**: Choose **Edit in main window** from the note menu to continue expanding those quick lines in the main workspace—editing the exact same Markdown file on disk.
+- **Jump from a note back to its window**: Press `Cmd+K` / `Ctrl+K` to search and filter by **All**, **Notes**, or **Workspace**. Selecting an attached note brings you straight back to its host window. If the window has closed, find its notes under **Window notes → Closed apps**.
+- **Keep writing in the main window**. Choose **Edit in main window** from the note menu to continue working in the same Markdown file.
 
-### 2. AI Filing & Local Workspace: Capture Without Friction, File with Order
+### 2. AI Filing and Local Files
 
 Jotiva edits standard `.md`, `.markdown`, and UTF-8 `.txt` files directly on disk, separating **Workspace** (active project folders) from **Archive** (incoming quick notes and filed references):
 
-- **Write first, file later**: New quick notes land in **Archive → Unfiled** so you never have to pick a folder before typing. With optional **AI Filing** enabled (off by default), just add a short description to your archive folders. Click **AI Filing** to get a folder suggestion and confirm before moving the file. Download Jotiva Cascade for local suggestions, or connect Jev SystemOne or OpenAI Chat.
-- **Zero-lock-in project folders**: Add codebases, blogs, or note directories to the Workspace sidebar to create, rename, edit, or drag-move files in place. Removing a workspace folder only removes its sidebar shortcut—never your files.
-- **Multi-window & conflict-safe saving**: Open multiple standalone document windows side by side. Non-overlapping edits across windows merge automatically; if an external change or conflict occurs, **Keep a copy and reload** protects your unsaved work.
+- **Write first, file later**. New quick notes land in **Archive → Unfiled**. Enable optional **AI Filing**, describe the folders it can suggest, and confirm a suggestion before moving the file. Download Jotiva Cascade to use it offline, or configure an online service.
+- **Work in your existing folders**. Add a repository, blog, or notes folder to the Workspace sidebar and edit its files in place. Removing a workspace folder takes it out of the sidebar.
+- **Multi-window editing and conflict recovery**. Jotiva can merge edits to different parts of a file. If changes conflict, choose **Keep a copy and reload**.
 
-### 3. Mouse-Free Workflow: Full Keyboard Control
+### 3. Keyboard Shortcuts
 
-Every step from jotting a thought to running build scripts is reachable without touching the mouse:
-
-- **Capture and return focus in one keystroke**: Press `Alt+Shift+Space` to jot a note, then press `Cmd+Shift+R` (macOS) or `Ctrl+Shift+R` (Windows / Linux) to hand keyboard focus right back to the host window.
-- **Region & table navigation**: Search notes and files with `Cmd+K` / `Ctrl+K`; jump between the editor, file tree, archive, and outline with `F6` (or `Cmd+1` / `2` / `3`); navigate and insert/delete table rows and columns directly via keyboard shortcuts.
+- **Return to the host window after writing**. In an attached note, press `Cmd+Shift+R` (macOS) or `Ctrl+Shift+R` (Windows / Linux) to hand keyboard focus right back to the host window.
+- **Move between the editor and sidebar**. Press `F6` to cycle through regions, or use `1`, `2`, or `3` with `Option` on macOS or `Alt` on Windows / Linux to focus the editor, Workspace, or Archive.
 - **Integrated terminal at the active document's path**: Press `` Ctrl+Shift+` `` to open a terminal in the current file's folder for blog previews or Git commands. Sessions stay alive across tab switches, and scripts can use `JOTIVA_INBOX_DIR` to drop generated `.md` files straight into **Unfiled**.
-- **Command palette & customizable bindings**: Run editor actions via `Ctrl+Shift+P` and rebind common shortcuts under **Settings → Shortcuts**.
+- **Command palette & customizable bindings**: Open the command palette with `Cmd+Shift+P` / `Ctrl+Shift+P` and rebind common shortcuts under **Settings → Shortcuts**.
 
-### 4. Instant Live Rendering: In-Place Editing at Rust/Wasm Speed
+### 4. Markdown Live Preview
 
 Quick notes, workspace tabs, and standalone document windows share the same editor core: CodeMirror handles typing, IME input, and undo history, while Jotiva's Rust/Wasm engine parses Markdown incrementally in a background worker.
 
 - **Distraction-free Live Preview**: Markdown syntax reveals only inside the active block around your cursor and hides when you move away. Click directly into table cells to edit or tick checkboxes to update the file. Toggle full Markdown source anytime with `Cmd+/` or `Ctrl+/`.
 - **Complete technical writing toolkit**: Write inline and block LaTeX math, code blocks (wrapped or horizontally scrollable), theme-aware Mermaid diagrams (flowcharts, sequence diagrams, Gantt charts), collapsible headings, and a live document outline in one `.md` file.
-- **Viewport-first speed & state preservation**: Keystrokes appear immediately while the background worker parses affected text first. Switching tabs preserves your exact scroll position, selection, and undo history.
+- **Long documents**. The editor updates the visible area first and keeps the scroll position, selection, and undo history when switching tabs. Enable typewriter mode to keep the caret near the middle while typing.
+- **Document export**. Use **File → Export…** to preview the layout and export the entire document as a PDF, paginated PNGs, or one long PNG. [Export guide](docs/en/user-guide.md#export-pdf-and-images)
 
-### 5. Image Management: Per-Folder Rules on Paste
+### 5. Per-Folder Image Management
 
 Different folders need different asset layouts. Configure image behavior globally or per folder, and subfolders automatically inherit the nearest parent folder's rule:
 
@@ -97,22 +99,11 @@ Jotiva separates **color themes** from **personal typography settings** so switc
 
 ---
 
-## Platform Support & Getting Started
-
-| Platform | Requirements & Window Attachment |
-| --- | --- |
-| **macOS** | macOS 14+ (Universal for Apple silicon & Intel). Grant Accessibility permission under **Settings → Window attachments** to attach notes to other windows. |
-| **Windows** | Windows x64 (requires Microsoft Edge WebView2). Pick a target window from the list or drag a document onto it. |
-| **Linux** | Linux x86_64. Window attachment works on EWMH-compatible X11 sessions; native Wayland supports standalone notes and main windows. |
-
-1. Download the installer for your platform from [GitHub Releases](https://github.com/lin037/jotiva/releases).
-2. [Preview the HelloJotiva sample](docs/en/HelloJotiva.md). Open `docs/en/HelloJotiva.md` from the source archive in Jotiva to edit the table, check off tasks, and try formulas, Mermaid, and local images.
-3. Explore the docs: [User Guide](docs/en/user-guide.md) · [Shortcuts](docs/en/shortcuts.md) · [Themes](docs/en/themes.md)
-
 ## Contributing & License
 
-Want to build from source, explore the internals, or contribute?
+Start here to build from source or contribute.
+
 - [Developer Guide](docs/en/developer-guide.md) · [Architecture](docs/en/architecture.md) · [Source architecture map](ARCHITECTURE.md) · [Verification & Releasing](docs/en/verification.md) · [Contributing](docs/en/contributing.md)
-- If Jotiva helps your workflow, consider giving it a **Star** or sharing ideas in [GitHub Discussions](https://github.com/lin037/jotiva/discussions).
+- If Jotiva helps your workflow, consider giving it a **Star** or sharing ideas in [GitHub Discussions](https://github.com/lin037/jotiva/discussions). Report problems under [Issues](https://github.com/lin037/jotiva/issues/new/choose).
 
 Jotiva is open-source software licensed under the [MIT License](LICENSE).

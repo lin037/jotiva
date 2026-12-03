@@ -6,9 +6,9 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 
 > [!TIP]
 > **Typical Mouse-Free Workflow**
-> 1. **Capture beside a window**: Press `Alt+Shift+Space` beside your active window to jot a note → press `Cmd+Shift+R` / `Ctrl+Shift+R` in an attached note to return to its host.
+> 1. **Capture beside a window**: Press `Option+Shift+Space` on macOS or `Alt+Shift+Space` on Windows / Linux to jot a note beside your active window → press `Cmd+Shift+R` / `Ctrl+Shift+R` in an attached note to return to its host.
 > 2. **Jump back to context**: Press `Cmd+K` / `Ctrl+K` in Jotiva to search notes, press `Enter` to return to the host window, or choose **Edit in main window** to expand the draft.
-> 3. **Navigate & edit**: Press `F6` to cycle through regions, or use `Alt+1` / `Alt+2` / `Alt+3` to focus the editor, workspace, or archive directly → `Cmd+/` / `Ctrl+/` to toggle Live Preview and full source → `Tab` / `Enter` and table shortcuts to edit tables → `` Ctrl+Shift+` `` to open a terminal in the active document's folder.
+> 3. **Navigate & edit**: Press `F6` to cycle through regions, or use `Option+1/2/3` on macOS or `Alt+1/2/3` on Windows / Linux to focus the editor, workspace, or archive directly → `Cmd+/` / `Ctrl+/` to toggle Live Preview and full source → `Tab` / `Enter` and table shortcuts to edit tables → `` Ctrl+Shift+` `` to open a terminal in the active document's folder.
 
 ---
 
@@ -19,6 +19,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 | Open Quick Note (global) | `Control+Shift+Space` | `Ctrl+Shift+Space` |
 | New note attached to the current app | `Option+Shift+Space` | `Alt+Shift+Space` |
 | Find notes and documents within Jotiva | `⌘K` | `Ctrl+K` |
+| Open one of the first 9 active notes in the Notes search tab | `⌥⌘1`–`⌥⌘6` / `⌘7`–`⌘9` | `Ctrl+Alt+1`–`Ctrl+Alt+9` |
 | Open floating search from another app (global) | `⌃⇧K` | `Ctrl+Shift+K` |
 | Return focus to host window | `⇧⌘R` | `Ctrl+Shift+R` |
 | Return to main window | `` ⌘` `` | `` Ctrl+` `` |
@@ -62,14 +63,14 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 | Action | macOS | Windows / Linux |
 | --- | --- | --- |
 | Toggle Live Preview and full Markdown source | `⌘/` | `Ctrl+/` |
-| Open editor command palette | `⌃⇧P` | `Ctrl+Shift+P` |
-| Find in document / Find and replace | `⌘F` / `⌃⇧H` | `Ctrl+F` / `Ctrl+Shift+H` |
-| Next / previous match | `⌃G` / `⌃⇧G` | `Ctrl+G` / `Ctrl+Shift+G` |
+| Open editor command palette | `⇧⌘P` | `Ctrl+Shift+P` |
+| Find in document / Find and replace | `⌘F` / `⌥⌘F` | `Ctrl+F` / `Ctrl+H` |
+| Next / previous match | `⌘G` / `⇧⌘G` | `Ctrl+G` / `Ctrl+Shift+G` |
 | Go to line | `⌃⇧L` | `Ctrl+Shift+L` |
 | Toggle current heading fold | `⌃⇧O` | `Ctrl+Shift+O` |
 | Bold / Italic | `⌘B` / `⌘I` | `Ctrl+B` / `Ctrl+I` |
-| Inline code / Insert or edit link | `⌃⇧C` / `⌃⇧K` | `Ctrl+Shift+C` / `Ctrl+Shift+K` |
-| Heading 1–6 | `⌘1`–`⌘6` | `Ctrl+Alt+1`–`Ctrl+Alt+6` |
+| Inline code / Insert or edit link | `⌃⇧C` / `⌥⇧K` | `Ctrl+Shift+C` / `Alt+Shift+K` |
+| Heading 1–6 | `⌘1`–`⌘6` | `Ctrl+1`–`Ctrl+6` |
 | Toggle task list / Toggle task completion | `⌃⇧9` / `⌘⌥Enter` | `Ctrl+Shift+9` / `Ctrl+Alt+Enter` |
 | Undo / Redo | `⌘Z` / `⇧⌘Z` | `Ctrl+Z` / `Ctrl+Y` |
 | Line start/end / Document start/end | `⌘←` `⌘→` / `⌘↑` `⌘↓` | `Home` `End` / `Ctrl+Home` `Ctrl+End` |

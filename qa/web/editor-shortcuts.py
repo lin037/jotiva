@@ -107,8 +107,7 @@ def verify_markdown(page, url, windows=False):
         page.wait_for_function("text => window.savedNote.markdown === text", arg=markdown, timeout=6000)
 
     for level in range(1, 7):
-        modifier = primary + ("+Alt" if windows else "")
-        page.keyboard.press(f"{modifier}+Digit{level}")
+        page.keyboard.press(f"{primary}+Digit{level}")
         saved("#" * level + " hello")
     page.keyboard.press(primary + "+a")
     page.keyboard.insert_text("hello")
@@ -122,6 +121,29 @@ def verify_markdown(page, url, windows=False):
     page.keyboard.press(primary + "+z")
     saved("- [x] hello")
     if windows:
+        page.evaluate("""async () => {
+          const card = await window.__TAURI_INTERNALS__.invoke('read_card', {id: 1});
+          window.activeNotes = Array.from({length: 9}, (_, index) => ({
+            note: {...card, id: 11 + index, title: '测试便签 ' + (index + 1)}, pinned: false,
+          }));
+        }""")
+        finder = page.locator(".workspace-search")
+        query = finder.get_by_role("combobox")
+        active = finder.get_by_role("group", name="桌面全局便签")
+        page.keyboard.press("Control+k")
+        finder.get_by_role("tab", name="便签", exact=True).click()
+        expect(active.get_by_role("option")).to_have_count(9)
+        query.press("Control+1")
+        expect(active).to_be_visible()
+        assert page.evaluate("window.located === undefined")
+        query.press("Control+Alt+1")
+        page.wait_for_function("window.located === 11")
+        content.focus()
+        page.keyboard.press("Control+k")
+        expect(active.get_by_role("option")).to_have_count(9)
+        query.press("Control+Alt+9")
+        page.wait_for_function("window.located === 19")
+        print("Windows keyboard profile: Ctrl+1–6 sets headings and Ctrl+Alt+1–9 opens active notes.")
         return
 
     def replace(value):
