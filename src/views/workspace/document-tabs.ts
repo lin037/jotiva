@@ -4,7 +4,7 @@ import type { OpenTerminal } from "./terminal";
 import { notes, type NoteId } from "../../api";
 import type { TabSession } from "../../editor/note-editor";
 import { copyText, popupMenu } from "../../desktop/context-menu";
-import { noteActions } from "../../features/document-bar/menu";
+import { noteActions, exportFileAction, type ExportFile } from "../../features/document-bar/menu";
 import { button, element, report } from "../../ui/dom";
 
 export type OpenMode = "keep" | "preview" | "select";
@@ -17,7 +17,7 @@ interface Tab {
 }
 
 // The order on screen is independent of the order in which documents were last visited.
-export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void>, close: (ids: NoteId[]) => Promise<void>, save: (id: NoteId) => Promise<void>, newTerminal: OpenTerminal) {
+export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void>, close: (ids: NoteId[]) => Promise<void>, save: (id: NoteId) => Promise<void>, newTerminal: OpenTerminal, exportFile: ExportFile) {
   const bar = element("nav", "document-tabs");
   bar.setAttribute("role", "tablist");
   bindLabel(bar, "aria-label", localized("已打开的文档"));
@@ -81,6 +81,7 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
           await copyText((await notes.read(id)).markdown);
         } },
         duplicate,
+        exportFileAction(() => exportFile(() => id)),
         { label: t("在此处新建终端"), run: () => newTerminal({ kind: "document", id }) },
         { label: t("在新窗口打开"), run: async () => { await save(id); await api.openDocumentWindow({ id }); } },
         null, { label: t("关闭标签"), run: () => close([id]) },

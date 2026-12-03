@@ -11,6 +11,7 @@ import { saveBeforeClose } from "../../desktop/window-actions";
 import { NoteEditor } from "../../editor/note-editor";
 import { clearError, element, report, root } from "../../ui/dom";
 import { documentStatus } from "../../ui/document-status";
+import { exportTasksButton } from "../../features/document-bar/export-tasks";
 import { openCommandPalette } from "../../features/note-center/center";
 import { noteList } from "../../features/note-list/list";
 import { documentPath } from "../../features/document-bar/menu";
@@ -176,7 +177,7 @@ export async function mount() {
     }
     const next = chrome?.id === view.id ? chrome : noteChrome(view.id);
     editChrome = next;
-    const { footer, metadata, counter, status } = documentStatus();
+    const { footer, metadata, counter, status } = documentStatus(exportTasksButton());
     status.classList.add("quick-status");
     const path = documentPath();
     metadata.append(path.control);

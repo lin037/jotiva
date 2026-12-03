@@ -88,6 +88,7 @@ impl Settings {
         // The active-notes scope now uses the regular search shortcut.
         preferences.local.remove("overview");
         let bindings = Bindings::parse(&preferences)?;
+        bindings.preserve_custom_shortcuts(&mut preferences);
         Ok(Self {
             file,
             preferences,

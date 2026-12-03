@@ -4,12 +4,14 @@ import type { Appearance } from "./settings";
 import type { LocalBindings } from "./settings";
 import type { QuickView } from "./notes";
 import type { FilingModelStatus, SettingsTarget, Status } from "./settings";
+import type { ExportTask } from "./exports";
 
 export const events = {
   appearanceChanged: "desktop:appearance-changed",
   attachmentFinished: "desktop:attachment-finished",
   droppedTabs: "desktop:dropped-tabs",
   editorAction: "desktop:editor-action",
+  exportsChanged: "desktop:exports-changed",
   filesChanged: "desktop:files-changed",
   filingModelStatus: "desktop:filing-model-status",
   foldersChanged: "desktop:folders-changed",
@@ -34,6 +36,7 @@ interface Payloads {
   [events.attachmentFinished]: { Ok: string } | { Err: string };
   [events.droppedTabs]: null;
   [events.editorAction]: string;
+  [events.exportsChanged]: ExportTask[];
   [events.filesChanged]: null;
   [events.filingModelStatus]: FilingModelStatus;
   [events.foldersChanged]: null;

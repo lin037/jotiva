@@ -1,6 +1,7 @@
 Jotiva | Open source licenses
 
 Rust standard library notices for the app and its editor are in COPYRIGHT-library.html.
+Mozilla PDF.js 6.5.438 is used to rasterize document exports. See PDFjs-APACHE.txt.
 
 Editor fonts and WebAssembly dependencies
 
@@ -15438,7 +15439,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
-npm @jot-md/editor 0.5.0
+npm @jot-md/editor 0.5.1
 npm @jot-md/editor-protocol 0.3.1
 
 MIT License

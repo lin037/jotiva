@@ -1,0 +1,31 @@
+@layer jot-ui {
+  .jot-progress-sweep { position: relative; isolation: isolate; overflow: hidden; }
+  .jot-progress-sweep[data-progress]::before,
+  .jot-progress-sweep[data-progress]::after {
+    content: "";
+    position: absolute;
+    inset-block-end: var(--jot-progress-inset, 2px);
+    block-size: 2px;
+    border-radius: var(--jot-radius-small);
+    pointer-events: none;
+  }
+  .jot-progress-sweep[data-progress]::before {
+    inset-inline: 0;
+    background: color-mix(in srgb, var(--jot-color-accent) 24%, transparent);
+  }
+  .jot-progress-sweep[data-progress]::after {
+    left: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, var(--jot-color-accent) 35%,
+      color-mix(in srgb, var(--jot-color-accent) 65%, var(--jot-color-text)), var(--jot-color-accent) 65%, transparent);
+    animation: jot-progress-sweep 1.3s linear infinite;
+  }
+  @keyframes jot-progress-sweep {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(250%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .jot-progress-sweep[data-progress]::after { left: 30%; animation: none; }
+  }
+
+}

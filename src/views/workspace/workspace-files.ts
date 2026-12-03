@@ -14,10 +14,9 @@ import { button, element, report } from "../../ui/dom";
 import type { OpenTerminal } from "./terminal";
 import { treeRow } from "./source-tree";
 import { manageFolderImages } from "../../features/image-rules/dialog";
+import { exportFileAction, type ExportFile } from "../../features/document-bar/menu";
 
-
-
-export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknown, flush: (paths: string[]) => Promise<void>, newTerminal: OpenTerminal, currentNote: () => NoteId | undefined) {
+export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknown, flush: (paths: string[]) => Promise<void>, newTerminal: OpenTerminal, currentNote: () => NoteId | undefined, exportFile: ExportFile) {
   const panel = element("div", "workspace-files");
   bindLabel(panel, "aria-label", localized("工作区文件"));
   const expanded = new Set<string>();
@@ -204,6 +203,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     ] : [
       { label: t("打开"), run: async () => openNote(await openLibraryFile(path)) },
       { label: t("在新窗口打开"), run: async () => api.openDocumentWindow({ id: await openLibraryFile(path) }) },
+      exportFileAction(() => exportFile(() => openLibraryFile(path))),
       ...(desktopPlatform.hostWindows ? [{ label: t("贴靠到应用…"), run: async () => attachOnSwitch(await openLibraryFile(path)) }] : []),
     ];
     popupMenu(event, [

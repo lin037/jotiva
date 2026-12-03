@@ -4,7 +4,7 @@ import { t, bindLabel, localized } from "../../i18n";
 import { desktopPlatform, displayPath } from "../../desktop/platform";
 import { copyText, popupMenu } from "../../desktop/context-menu";
 import { manageFolderImages } from "../../features/image-rules/dialog";
-import { noteActions } from "../../features/document-bar/menu";
+import { noteActions, exportFileAction, type ExportFile } from "../../features/document-bar/menu";
 import { attachOnSwitch } from "./document-drag";
 import { folders, notes, openLibraryFile, type Folder, type NoteId } from "../../api";
 import { iconButton } from "../../ui/chrome";
@@ -27,6 +27,7 @@ export async function librarySidebar(
   moveArchive: (id: NoteId, folder: number | null) => unknown,
   saveOpenNote: (id: NoteId) => Promise<void>,
   newTerminal: OpenTerminal,
+  exportFile: ExportFile,
 ) {
   const sidebar = element("aside", "library-sidebar jot-sidebar");
   sidebar.id = "workspace-library";
@@ -36,7 +37,7 @@ export async function librarySidebar(
   async function flush(paths: string[]) {
     if (current !== undefined && currentPath && paths.includes(currentPath)) await saveOpenNote(current);
   }
-  const files = workspaceFiles(open, flush, newTerminal, () => current);
+  const files = workspaceFiles(open, flush, newTerminal, () => current, exportFile);
   const archive = element("div", "archive-tree");
   const recovery = recoveryFiles(open);
   const tree = element("div", "library-tree");
@@ -193,7 +194,7 @@ export async function librarySidebar(
       ...(desktopPlatform.hostWindows ? [{ label: t("贴靠到应用…"), run: async () => attachOnSwitch(await resolveId()) }] : []), null,
       { label: t("重命名…"), run: () => renameFile(row) },
       ...(row.dataset.archivePath ? [{ label: t("移到归档目录…"), run: async () => moveArchive(await resolveId(), group?.id ?? null) }] : []),
-      actions.duplicate, terminal, null,
+      actions.duplicate, exportFileAction(() => exportFile(resolveId)), terminal, null,
       { label: desktopPlatform.reveal, run: () => api.revealFile({ path }) },
       { label: t("复制绝对路径"), run: () => copyText(displayPath(path)) },
       { label: t("复制相对路径"), run: () => copyText(name) }, null, actions.trash,

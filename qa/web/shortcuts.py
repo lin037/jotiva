@@ -14,7 +14,7 @@ BINDINGS = [
     ("Meta+Shift+KeyL", "sidebar"), ("Meta+Comma", "settings"),
     ("Meta+KeyQ", "quit"), ("Meta+KeyW", "closeActive"), ("Meta+Backquote", "main"),
     ("Alt+Meta+KeyP", "pin"), ("Meta+Shift+KeyR", "returnHost"), ("Meta+Shift+KeyP","command.palette"), ("Meta+Backslash", "tile"),
-    ("Meta+Digit1", "editor"), ("Meta+Digit2", "workspace"), ("Meta+Digit3", "archive"),
+    ("Alt+Digit1", "editor"), ("Alt+Digit2", "workspace"), ("Alt+Digit3", "archive"),
     ("Control+Tab", "nextTab"), ("Control+Shift+Tab", "previousTab"),
 ]
 BUILD = """
@@ -41,8 +41,10 @@ DISPATCH = """async ({ chord, options = {}, prevent = false }) => {
 def verify(page):
     for chord, action in BINDINGS:
         assert page.evaluate(DISPATCH, {"chord": chord}) == {"hits": [action], "consumed": True}, chord
-    for chord in ("Control+PageUp", "Control+PageDown", "Meta+Shift+KeyO"):
+    for chord in ("Control+PageUp", "Control+PageDown", "Meta+Shift+KeyO", "Meta+Digit1", "Meta+Digit2", "Meta+Digit3"):
         assert page.evaluate(DISPATCH, {"chord": chord}) == {"hits": [], "consumed": False}
+    for digit in range(1, 4):
+        assert page.evaluate(DISPATCH, {"chord": f"Alt+Meta+Digit{digit}"}) == {"hits": [], "consumed": False}
     assert page.evaluate(DISPATCH, {"chord": "Escape"}) == {"hits": ["escape"], "consumed": True}
 
     for options in ({"repeat": True}, {"isComposing": True}):

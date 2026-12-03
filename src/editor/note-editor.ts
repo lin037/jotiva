@@ -19,6 +19,8 @@ import { trackListMarkers } from "./list-layout";
 import { retainScrollEnd } from "./scroll-end";
 import { bindEditorShortcuts } from "./shortcuts";
 import { filingPopover } from "./filing-popover";
+import { documentSyntax } from "./document-syntax";
+import { requestDocumentExport } from "./export-job";
 import "./editor.css";
 
 type DocumentStorage = "draft" | "archive" | "file";
@@ -196,16 +198,9 @@ export class NoteEditor {
           documentId: String(id) as DocumentId,
           generation: 1,
           source: initial,
-          syntaxProfile: {
-            id: "default",
-            version: 1,
-            enabledExtensions: [
-              { id: "commonmark-fence-language", version: "1.0.0" },
-              { id: "html-inline", version: "1.0.0" },
-            ],
-          },
+          syntaxProfile: documentSyntax,
         },
-        input: { onInputTransaction: () => session?.changed() },
+        input: { typewriter: preferences.typewriter, onInputTransaction: () => session?.changed() },
         onError: report,
       });
       editor.commands.unregister("mode.preview");
@@ -239,6 +234,7 @@ export class NoteEditor {
       let previous = currentAppearance();
       session.#stopAppearance = onAppearanceChange((appearance, themeChanged) => {
         const { editing } = appearance;
+        ready.input.setTypewriterMode(editing.typewriter ?? false);
         ready.setLocale(language);
         if (themeChanged || appearance.language !== previous.language ||
           (appearance.baseSize ?? appearance.systemSize) !== (previous.baseSize ?? previous.systemSize) ||
@@ -606,8 +602,20 @@ export class NoteEditor {
     this.editor.focus();
   }
 
+  async exportSnapshot() {
+    const [card] = await Promise.all([notes.card(this.id), this.editor.input.settled()]);
+    this.#keys.signal.throwIfAborted();
+    return { noteId: this.id, source: this.editor.confirmedValue, title: card.title };
+  }
+
   command(id: string) {
+    if (id.startsWith("format.heading-") &&
+        document.activeElement?.closest('[data-window-shortcuts="search"], dialog[open], .terminal-screen')) return false;
     if (id === "mode.cycle") { void this.cycleMode().catch(report); return true; }
+    if (id === "export") {
+      if (!this.#closing) void requestDocumentExport(() => this.exportSnapshot()).catch(report);
+      return true;
+    }
     if (id === "tile") {
       void this.save().then(() => api.tileDocument({ id: this.id })).catch(report);
       return true;

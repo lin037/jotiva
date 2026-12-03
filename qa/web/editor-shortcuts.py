@@ -43,6 +43,11 @@ def verify(page, url):
     assert "查找活跃便签" not in registered
     page.keyboard.press("Escape")
     content.focus()
+    quick_open = page.locator(".workspace-search").get_by_role("combobox")
+    quick_open.focus()
+    page.evaluate("testEvent('desktop:editor-action','format.heading-2')")
+    quick_open.press("Escape")
+    expect(content).to_have_text("hello")
     page.keyboard.press("Meta+/")
     page.wait_for_function("menu.mode === 'source'")
     page.evaluate("changeKeys({'mode.cycle':'Control+F8','format.bold':'Control+F9','search.open':'Control+F10'})")
@@ -101,6 +106,13 @@ def verify_markdown(page, url, windows=False):
     def saved(markdown):
         page.wait_for_function("text => window.savedNote.markdown === text", arg=markdown, timeout=6000)
 
+    for level in range(1, 7):
+        modifier = primary + ("+Alt" if windows else "")
+        page.keyboard.press(f"{modifier}+Digit{level}")
+        saved("#" * level + " hello")
+    page.keyboard.press(primary + "+a")
+    page.keyboard.insert_text("hello")
+    saved("hello")
     page.keyboard.press("Control+Shift+Digit9")
     saved("- [ ] hello")
     page.keyboard.press(primary + "+Alt+Enter")

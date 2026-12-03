@@ -93,6 +93,11 @@ unsafe extern "C" {
     pub(super) fn jot_choose_css() -> *mut c_char;
     pub(super) fn jot_file_error(message: *const c_char);
     pub(super) fn jot_choose_folder() -> *mut c_char;
+    pub(super) fn jot_choose_export(
+        directory: *const c_char,
+        name: *const c_char,
+        extension: *const c_char,
+    ) -> *mut c_char;
     pub(super) fn jot_pasteboard_file_paths(dragging: bool) -> *mut std::ffi::c_char;
     pub(super) fn jot_popup_menu(
         window: *mut c_void,

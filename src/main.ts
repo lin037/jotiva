@@ -16,11 +16,20 @@ const views = {
 const label = getCurrentWindow().label;
 const quick = label === "quick" || /^quick-[1-9]\d*$/.test(label);
 const id = /^document-([1-9]\d*)$/.exec(label)?.[1];
-bindTooltips();
-bindFocusRegions();
+const exporting = label.startsWith("export-");
+if (!exporting) {
+  bindTooltips();
+  bindFocusRegions();
+}
 if (label === "main" || quick || id) bindFileDrop();
 const attachment = /^attach-([1-9]\d*)-(?:main|quick(?:-[1-9]\d*)?|document-[1-9]\d*)$/.exec(label);
-if (attachment) {
+if (exporting) {
+  void import("./editor/export-runner").then(view => view.runExport(label.slice("export-".length)))
+    .catch(async error => {
+      console.error(error);
+      await (await import("./api/exports")).finishDocumentExport({ failure: "interrupted" });
+    });
+} else if (attachment) {
   void Promise.all([import("./views/workspace/source-dialog"), bindAppearance()])
     .then(([view]) => view.mountAttachmentPicker(Number(attachment[1]))).catch(report);
 } else if (id) {

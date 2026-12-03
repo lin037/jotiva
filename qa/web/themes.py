@@ -371,6 +371,34 @@ def check_installed_themes(browser, url):
     print("Theme installation, conflict actions, live replacement, rename, and global overrides passed.")
 
 
+def check_typewriter(settings, workspace, quick, document):
+    settings.get_by_role("button", name="编辑选项", exact=True).click()
+    toggle = settings.get_by_role("checkbox", name="打字机模式", exact=True)
+    expect(toggle).not_to_be_checked()
+    editors = [page.locator(".cm-content") for page in (workspace, quick, document)]
+    insets = [editor.evaluate("element => getComputedStyle(element).paddingBlockStart") for editor in editors]
+    toggle.check()
+    for editor, inset in zip(editors, insets):
+        expect(editor).to_have_attribute("data-jot-typewriter", "")
+        expect(editor).to_have_css("padding-block-start", inset)
+        editor.page.wait_for_function("""() => {
+          const scroll = document.querySelector('.cm-scroller');
+          const input = document.querySelector('.cm-content');
+          return parseFloat(getComputedStyle(input).paddingBlockEnd) === scroll.clientHeight / 2;
+        }""")
+    document.reload()
+    expect(editors[2]).to_have_attribute("data-jot-typewriter", "")
+    workspace.evaluate("testEvent('desktop:editor-action', 'mode.cycle')")
+    expect(workspace.locator("[data-jot-editor-mode='source']")).to_be_visible()
+    expect(editors[0]).to_have_attribute("data-jot-typewriter", "")
+    toggle.uncheck()
+    for editor in editors:
+        expect(editor).not_to_have_attribute("data-jot-typewriter", "")
+    workspace.evaluate("testEvent('desktop:editor-action', 'mode.cycle')")
+    expect(workspace.locator("[data-jot-editor-mode='live-preview']")).to_be_visible()
+    settings.get_by_role("button", name="界面外观", exact=True).click()
+
+
 def verify(browser, url):
     check_installed_themes(browser, url)
     check_diagram_presets(browser, url)
@@ -392,6 +420,7 @@ def verify(browser, url):
         expect(page.locator(".secondary-titlebar")).to_be_visible()
         expect(page.locator(".caption-controls")).to_have_count(0)
 
+    check_typewriter(settings, workspace, quick, document)
     root = workspace.locator("html")
     baseline = root.evaluate("el => getComputedStyle(el).backgroundColor")
     check_dialog_backdrop(workspace, "rgba(0, 0, 0, 0.25)")

@@ -2,13 +2,14 @@ import { bindLabel, localized, t, type Label } from "../i18n";
 import { button, element } from "../ui/dom";
 import { hoverPopover } from "../ui/help-tip";
 import "./filing-popover.css";
+import "../ui/progress-sweep.css";
 
 export function filingPopover(start: (focus: boolean) => Promise<void>, onDismiss: () => void) {
   let available = true;
   const trigger = button(localized("AI 智能归档"), event => {
     if (available) return start(event.detail === 0);
     close(true);
-  }, "workspace-move jot-filing-trigger");
+  }, "workspace-move jot-filing-trigger jot-progress-sweep");
   const panel = element("div", "jot-help-popover jot-filing-popover");
 
   const idle = localized("点击获取归档建议。");
@@ -36,7 +37,7 @@ export function filingPopover(start: (focus: boolean) => Promise<void>, onDismis
     bindLabel(detail, "text", options.detail ?? "");
     actions.replaceChildren(...(options.actions ?? []));
     actions.hidden = !options.actions?.length;
-    trigger.toggleAttribute("data-analyzing", options.analyzing === true);
+    trigger.toggleAttribute("data-progress", options.analyzing === true);
     if (focusWithin) panel.focus({ preventScroll: true });
     popup.place();
   }

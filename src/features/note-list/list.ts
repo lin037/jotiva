@@ -348,12 +348,15 @@ export function noteList(onChoose: (id: NoteId, card: SearchHit) => unknown, {
       return;
     }
     if (event.target !== input && !list.contains(event.target as Node)) return;
-    const digit = filter === "notes" && !isCommandQuery() && primaryPressed(event) && !event.altKey && !event.shiftKey
+    const digit = filter === "notes" && !isCommandQuery() && primaryPressed(event) && !event.shiftKey
       ? /^Digit([1-9])$/.exec(event.code) : null;
     if (digit) {
+      const position = Number(digit[1]);
+      // The native heading menu owns Command+1–6 on macOS.
+      if (event.altKey !== (desktopPlatform.shortcutSymbols && position <= 6)) return;
       event.preventDefault();
       void runWhenReady(() => {
-        const entry = records.filter(entry => "pinned" in entry)[Number(digit[1]) - 1];
+        const entry = records.filter(entry => "pinned" in entry)[position - 1];
         if (entry) return choose(entry);
       });
       return;

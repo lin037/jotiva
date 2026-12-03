@@ -13,6 +13,7 @@ import { NoteEditor } from "../../editor/note-editor";
 import { iconButton } from "../../ui/chrome";
 import { element, report, root } from "../../ui/dom";
 import { documentStatus } from "../../ui/document-status";
+import { exportTasksButton } from "../../features/document-bar/export-tasks";
 import { documentPath } from "../../features/document-bar/menu";
 import { folderEditor, moveDocument } from "../../features/folder-dialog/dialog";
 import "../../styles/workspace.css";
@@ -21,7 +22,7 @@ export async function mount(id: NoteId) {
   secondaryTitlebar(document.title);
   root.className = "document-pane jot-document-window";
   const paper = element("main", "editor-root");
-  const { footer, metadata, counter, status } = documentStatus();
+  const { footer, metadata, counter, status } = documentStatus(exportTasksButton());
   let move: ReturnType<typeof moveDocument> | undefined;
   const filePath = documentPath({
     current: () => editor,

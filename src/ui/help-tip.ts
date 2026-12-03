@@ -51,7 +51,6 @@ export function hoverPopover(trigger: HTMLButtonElement, popover: HTMLElement, l
   popover.setAttribute("role", "dialog");
   popover.id = "jot-help-" + ++nextId;
   popover.tabIndex = -1;
-  bindLabel(popover, "aria-label", label);
   trigger.dataset.hoverPopover = "";
   trigger.setAttribute("aria-expanded", "false");
   trigger.setAttribute("aria-haspopup", "dialog");
@@ -94,6 +93,8 @@ export function hoverPopover(trigger: HTMLButtonElement, popover: HTMLElement, l
     const host = trigger.closest("dialog[open], :popover-open") ?? document.body;
     if (popover.parentElement !== host) host.append(popover);
     if (!open()) {
+      // Closed popovers are detached, so their labels miss live language updates.
+      bindLabel(popover, "aria-label", label);
       popover.showPopover();
       document.addEventListener("pointerdown", onOutside, true);
       document.addEventListener("focusin", onFocus, true);

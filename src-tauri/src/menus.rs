@@ -104,6 +104,7 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
             &item("jot-open-file", "打开文档…")?,
             &item("jot-add-workspace", "添加文件夹到工作区…")?,
             &item("jot-save", "保存")?,
+            &item("document:export", "导出…")?,
             &item("jot-move", "移动便签…")?,
             &item("jot-file-note", "AI 智能归档")?,
         ],

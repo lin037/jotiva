@@ -102,7 +102,7 @@ def verify_tree_focus(browser, url):
     for theme in ("light", "dark"):
         page.emulate_media(color_scheme=theme)
         for key, root in [("2", '[data-directory="/work"]'), ("3", '[data-archive-folder=""]')]:
-            page.keyboard.press("Meta+" + key)
+            page.keyboard.press("Alt+" + key)
             row = page.locator(root)
             expect_hover_appearance(row)
             if row.get_attribute("aria-expanded") != "true":
@@ -111,7 +111,7 @@ def verify_tree_focus(browser, url):
             expect(file).to_be_visible()
             page.keyboard.press("ArrowDown")
             expect_hover_appearance(file)
-            page.keyboard.press("Meta+1")
+            page.keyboard.press("Alt+1")
             expect(editor).to_be_focused()
         page.get_by_role("button", name="文档窗口操作").press("Enter")
         expect_hover_appearance(page.locator("#document-windows:popover-open button").first)
@@ -548,7 +548,7 @@ def verify_workspace(browser, url):
     expect(note_results.get_by_role("option")).to_have_count(5)
     assert query.evaluate("""el => el.dispatchEvent(new KeyboardEvent('keydown',
         {key:'ArrowRight', code:'ArrowRight', altKey:true, bubbles:true, cancelable:true}))""")
-    query.press("Meta+1")
+    query.press("Meta+Alt+1")
     page.wait_for_function("window.located === 1")
     page.evaluate("window.activeNotes = []; testEvent('desktop:notes-changed', null)")
     expect(desktop_notes).to_have_count(0)

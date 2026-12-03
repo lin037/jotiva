@@ -49,6 +49,17 @@ pub const MAIN: &str = "main";
 pub const SETTINGS: &str = "settings";
 pub const QUICK: &str = "quick";
 
+pub(crate) fn export_renderer(app: &AppHandle, label: &str) -> tauri::Result<()> {
+    builder(app, label)
+        .visible(false)
+        .focused(false)
+        .skip_taskbar(true)
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+        .inner_size(1000.0, 900.0)
+        .build()
+        .map(|_| ())
+}
+
 #[derive(Clone, Copy)]
 pub enum QuickSize {
     Summary,

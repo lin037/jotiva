@@ -10,16 +10,18 @@ import { bindWindowShortcuts, shortcutHint } from "../../desktop/shortcuts";
 import { watchUpdates } from "../../desktop/updates";
 import { saveBeforeClose } from "../../desktop/window-actions";
 import { NoteEditor } from "../../editor/note-editor";
+import { requestDocumentExport, savedExportSnapshot } from "../../editor/export-job";
 import { bindWindowMenu, icon, iconButton } from "../../ui/chrome";
 import { button, element, report, root } from "../../ui/dom";
 import { documentStatus } from "../../ui/document-status";
+import { exportTasksButton } from "../../features/document-bar/export-tasks";
 import { noteCenter } from "../../features/note-center/center";
 import { referencePanel } from "./reference-panel";
 import { currentAppearance, onAppearanceChange } from "../../appearance/preferences";
 import { tabNavigation } from "./navigation";
 import { documentTabs, type OpenMode } from "./document-tabs";
 import { documentDrag } from "./document-drag";
-import { documentPath } from "../../features/document-bar/menu";
+import { documentPath, type ExportFile } from "../../features/document-bar/menu";
 import { folderEditor, moveDocument } from "../../features/folder-dialog/dialog";
 import { librarySidebar } from "./library-sidebar";
 import type { TerminalLocation } from "../../api/windows";
@@ -35,7 +37,7 @@ export async function mount() {
   const workspace = element("div", "workspace");
   const documentPane = element("main", "document-pane");
   const tabs = documentTabs((id, mode): Promise<void> => open(id, mode),
-    (ids): Promise<void> => closeTabs(ids), saveOpenNote, openTerminal);
+    (ids): Promise<void> => closeTabs(ids), saveOpenNote, openTerminal, resolveId => exportFile(resolveId));
   const { open, openTabs, closeActive, closeTabs, navigateTab, enqueue, idle } =
     tabNavigation(tabs, () => editor?.id, present);
   onAppearanceChange(({ editing }) => { if (editing.previewTabs === false) tabs.pin(); });
@@ -65,7 +67,7 @@ export async function mount() {
     if (id !== null) await open(id);
   }), button(localized("新建文档"), create));
   empty.append(startActions);
-  const { footer, metadata, counter, status } = documentStatus();
+  const { footer, metadata, counter, status } = documentStatus(exportTasksButton());
   const windowMenu = element("div", "jot-window-menu");
   windowMenu.id = "document-windows";
   windowMenu.popover = "auto";
@@ -73,7 +75,8 @@ export async function mount() {
   windowMenu.setAttribute("role", "group");
   bindLabel(windowMenu, "aria-label", localized("当前文档的窗口操作"));
   const hostLabel = element("div", "workspace-host-label");
-  editorRoot.hidden = footer.hidden = true;
+  editorRoot.hidden = true;
+  footer.setAttribute("data-no-document", "");
   documentPane.append(tabs.bar, editorRoot, empty, footer);
   let editor: NoteEditor | undefined;
   let card: Card | undefined;
@@ -92,8 +95,12 @@ export async function mount() {
   async function saveOpenNote(id: NoteId) {
     if (editor?.id === id) await editor.save();
   }
+  const exportFile: ExportFile = resolveId => requestDocumentExport(async () => {
+    const id = await resolveId();
+    return editor?.id === id ? editor.exportSnapshot() : savedExportSnapshot(id);
+  });
   const library = await librarySidebar(open, folder => { void editFolder(folder).catch(report); },
-    addSource, (id, folder) => move(id, folder), saveOpenNote, openTerminal);
+    addSource, (id, folder) => move(id, folder), saveOpenNote, openTerminal, exportFile);
   await onWindowEvent(events.sourceAttached, ({ payload }) => {
     void Promise.all([library.showSource(payload), refreshCard()]).catch(report);
   });
@@ -211,7 +218,8 @@ export async function mount() {
     windowMenu.hidePopover();
     editorRoot.replaceChildren();
     bindLabel(status, "text", localized("正在打开…"));
-    editorRoot.hidden = footer.hidden = id === undefined;
+    editorRoot.hidden = id === undefined;
+    footer.toggleAttribute("data-no-document", id === undefined);
     empty.hidden = id !== undefined;
     if (id === undefined) {
       if (!outline.hidden) closeInspector();
@@ -222,7 +230,8 @@ export async function mount() {
       editor = await NoteEditor.open(editorRoot, id, status, { counter, mode: session?.mode, history: session?.history, onEdit: () => tabs.pin(id) });
     } catch (error) {
       tabs.remove(id);
-      editorRoot.hidden = footer.hidden = true;
+      editorRoot.hidden = true;
+      footer.setAttribute("data-no-document", "");
       if (!outline.hidden) closeInspector();
       empty.hidden = false;
       throw error;

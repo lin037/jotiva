@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 from cases.caret import check_heading_caret
 from cases.first_input import check_first_input, check_open_metadata
 from cases.outline import check_outline, sample_document
+from cases.export_document import EXPORT_IPC, check_export_and_gallery, export_fixture, export_sample
 from fixtures import DOCUMENT_IPC
 from harness import PROJECT, webkit_session
 
@@ -166,8 +167,8 @@ def check_tabs_and_edges(page):
     before = page.evaluate("workerMetrics.created")
     page.evaluate("() => { window.droppedTabs = Array.from({length:20}, (_,i) => 30+i).concat(30).map(id => ({id, title:'文档 '+id})); notify('desktop:dropped-tabs'); }")
     active = page.get_by_role("tab", name="文档 30", exact=True)
-    page.wait_for_function("document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 30'")
-    assert page.get_by_role("tab").count() == 21
+    page.wait_for_function("document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.textContent === '文档 30'")
+    assert page.locator(".document-tabs").get_by_role("tab").count() == 21
     assert page.evaluate("workerMetrics.live === 1 && workerMetrics.created === " + str(before + 1))
     page.wait_for_timeout(350)
     for end in (True, False, True, False):
@@ -220,9 +221,9 @@ def check_tabs_and_edges(page):
     selection = page.evaluate("getSelection().toString()")
     assert selection
     page.keyboard.press("Control+Shift+Tab")
-    page.wait_for_function("document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 1'")
+    page.wait_for_function("document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.textContent === '文档 1'")
     page.keyboard.press("Control+Tab")
-    page.wait_for_function("menu.mode === 'source' && document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 30'")
+    page.wait_for_function("menu.mode === 'source' && document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.textContent === '文档 30'")
     page.wait_for_function("text => getSelection().toString() === text", arg=selection)
     assert page.locator(".cm-scroller").evaluate("e => e.scrollTop > e.clientHeight")
     # Closing a background label does not create an editor or change the current selection.
@@ -231,24 +232,24 @@ def check_tabs_and_edges(page):
     assert active.get_attribute("aria-selected") == "true" and page.evaluate("workerMetrics.created") == before
     assert page.evaluate("multipleTabs && !window.wasClosed")
     page.keyboard.press("Meta+w")
-    page.wait_for_function("document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 1'")
+    page.wait_for_function("document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.textContent === '文档 1'")
     assert page.evaluate("workerMetrics.live === 1")
     page.evaluate("() => { window.tabNames={31:'修改后的标题'}; notify('desktop:files-changed'); }")
     page.get_by_role("tab", name="修改后的标题").wait_for()
     # AppKit consumes Cmd+W as a menu equivalent. It sends this same action
     # only for a multi-tab main window; red close still asks to close the window.
     page.evaluate("notify('desktop:editor-action','close-tab')")
-    page.wait_for_function("document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 31'")
+    page.wait_for_function("document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.textContent === '文档 31'")
     assert not page.evaluate("!!window.wasClosed")
     # Tabs 31 and 49 are now the first and last visible labels.
     for key, expected in [("Control+Tab", 33), ("Control+Tab", 34),
                           ("Control+Shift+Tab", 33), ("Control+Shift+Tab", 31),
                           ("Control+Shift+Tab", 49), ("Control+Tab", 31)]:
         page.keyboard.press(key)
-        page.wait_for_function("id => document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 '+id", arg=expected)
+        page.wait_for_function("id => document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.textContent === '文档 '+id", arg=expected)
     created = page.evaluate("""() => {
       const before = workerMetrics.created;
-      const tabs = Array.from(document.querySelectorAll('[role=tab]'));
+      const tabs = Array.from(document.querySelectorAll('.document-tabs [role=tab]'));
       for (const tab of tabs) tab.click();
       // Move backwards through a full wrap, then one more step from the last title.
       for (let i = 0; i <= tabs.length; i++) {
@@ -256,16 +257,16 @@ def check_tabs_and_edges(page):
       }
       return before;
     }""")
-    page.wait_for_function("document.querySelector('[role=tab][aria-selected=true]')?.dataset.note === '48' && document.activeElement?.matches('.cm-content')")
+    page.wait_for_function("document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.dataset.note === '48' && document.activeElement?.matches('.cm-content')")
     assert page.evaluate("workerMetrics.created") == created + 1, "Queued navigation mounted superseded documents"
     page.evaluate("""() => {
-      const target = document.querySelector('[role=tab][data-note="36"]');
+      const target = document.querySelector('.document-tabs [role=tab][data-note="36"]');
       target.click();
       target.closest('.document-tab').querySelector('.document-tab-close').click();
       window.dispatchEvent(new KeyboardEvent("keydown", {key:"Tab", code:"Tab", ctrlKey:true, shiftKey:true, cancelable:true}));
     }""")
-    page.wait_for_function("""!document.querySelector('[role=tab][data-note="36"]') &&
-      document.querySelector('[role=tab][aria-selected=true]')?.dataset.note === '47' && document.activeElement?.matches('.cm-content')""")
+    page.wait_for_function("""!document.querySelector('.document-tabs [role=tab][data-note="36"]') &&
+      document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.dataset.note === '47' && document.activeElement?.matches('.cm-content')""")
     page.reload()
     page.wait_for_function("window.menu?.exists")
     # A single tab leaves the equivalent unconsumed for the system Close Window command.
@@ -276,7 +277,7 @@ def check_tabs_and_edges(page):
     page.reload()
     page.wait_for_function("window.menu?.exists")
     page.evaluate("() => { window.droppedTabs = [{id:31,title:'文档 31'}]; notify('desktop:dropped-tabs'); }")
-    page.wait_for_function("window.multipleTabs && document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 31'")
+    page.wait_for_function("window.multipleTabs && document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.textContent === '文档 31'")
     page.evaluate("notify('tauri://close-requested')")
     page.wait_for_function("window.wasClosed")
     print("20 dropped files used one editor and one worker. Ctrl+Tab and Ctrl+Shift+Tab cycled in display order across both ends and restored mode, selection and scroll. Four rapid boundary jumps stayed within one pixel.", flush=True)
@@ -286,7 +287,7 @@ def check_tab_history(page):
     records.update({id: {"id": id, "source": "Jotiva", "version": 1, "markdown": "相同的起点"} for id in [60, 61]})
 
     def active(id):
-        page.wait_for_function("""id => document.querySelector('[role=tab][aria-selected=true]')?.textContent
+        page.wait_for_function("""id => document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.textContent
             === '文档 '+id && document.activeElement?.isContentEditable""", arg=id)
 
     def select(id):
@@ -336,7 +337,7 @@ def check_tab_history(page):
     page.evaluate("""() => {
       const input = document.querySelector('.cm-content');
       input.dispatchEvent(new CompositionEvent('compositionstart', {bubbles:true}));
-      const other = [...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent === '文档 61');
+      const other = [...document.querySelectorAll('.document-tabs [role=tab]')].find(tab => tab.textContent === '文档 61');
       other.click();
       window.endComposition = () => {
         if (!input.isConnected) throw Error('Editor was disposed before IME confirmation');
@@ -350,7 +351,7 @@ def check_tab_history(page):
     assert page.evaluate("workerMetrics.live === 1 && workerMetrics.peak === 1")
     def menu(id, action):
         page.evaluate("action => window.pickFileAction = action", action)
-        page.locator(f'[role=tab][data-note="{id}"]').click(button="right")
+        page.locator(f'.document-tabs [role=tab][data-note="{id}"]').click(button="right")
 
     insert(page, "!", "end")
     menu(61, "复制文档内容")
@@ -361,13 +362,13 @@ def check_tab_history(page):
     menu(60, "在新窗口打开")
     page.wait_for_function("separateDocument === 60")
     menu(61, "关闭右侧标签")
-    page.wait_for_function("document.querySelectorAll('[role=tab]').length === 2")
+    page.wait_for_function("document.querySelectorAll('.document-tabs [role=tab]').length === 2")
     menu(61, "关闭左侧标签")
-    page.wait_for_function("document.querySelectorAll('[role=tab]').length === 1")
+    page.wait_for_function("document.querySelectorAll('.document-tabs [role=tab]').length === 1")
     drop([60, 1])
     menu(61, "关闭其他标签")
-    page.wait_for_function("document.querySelectorAll('[role=tab]').length === 1")
-    assert page.locator('[role=tab][aria-selected=true]').get_attribute("data-note") == "61"
+    page.wait_for_function("document.querySelectorAll('.document-tabs [role=tab]').length === 1")
+    assert page.locator('.document-tabs [role=tab][aria-selected=true]').get_attribute("data-note") == "61"
     print("Two tabs restored independent Undo and Redo with one live Worker. Switching waited for compositionend. External changes and closed tabs discarded stale history.", flush=True)
 
 
@@ -584,7 +585,7 @@ def check_filing_triggers(page):
     expect(status).to_have_text("已保存")
     action.click()
     expect(prompt).to_contain_text("请输入正文后再归档")
-    expect(action).not_to_have_attribute("data-analyzing", "")
+    expect(action).not_to_have_attribute("data-progress", "")
     assert page.evaluate("filingRequests.length === 0")
     page.keyboard.press("Escape")
     expect(prompt).not_to_be_visible()
@@ -656,10 +657,10 @@ def check_filing_triggers(page):
     action.click()
     page.wait_for_function("typeof releaseFiling === 'function'")
     expect(prompt).to_contain_text("AI 正在分析归档目录")
-    expect(action).to_have_attribute("data-analyzing", "")
+    expect(action).to_have_attribute("data-progress", "")
     expect(status).to_have_text("已保存")
     assert (footer.bounding_box(), action.bounding_box(), status.bounding_box()) == layout
-    assert action.evaluate("node => getComputedStyle(node, '::after').animationName") == "jot-filing-sweep"
+    assert action.evaluate("node => getComputedStyle(node, '::after').animationName") == "jot-progress-sweep"
     assert action.evaluate("node => getComputedStyle(node, '::after').animationDirection") == "normal"
     assert action.evaluate("node => getComputedStyle(node, '::after').backgroundImage.startsWith('linear-gradient')")
     bubble, anchor = prompt.bounding_box(), action.bounding_box()
@@ -673,7 +674,7 @@ def check_filing_triggers(page):
     saved(page, body + "追加修改")
     page.evaluate("window.releaseFiling()")
     expect(prompt).not_to_be_visible()
-    expect(action).not_to_have_attribute("data-analyzing", "")
+    expect(action).not_to_have_attribute("data-progress", "")
     assert page.evaluate("filingDecisions.at(-1)") == {"command":"cancel_filing", "id":1, "version":2, "ticket":6}
     assert page.evaluate("filingRequests") == [{"id":1, "version":2}] * 6
     page.evaluate("notify('tauri://close-requested')")
@@ -705,11 +706,11 @@ def check_missing_history(page, url):
     page.wait_for_function("window.menu?.exists")
     page.evaluate("""() => { window.droppedTabs = [60,61].map(id => ({id,title:'文档 '+id}));
           notify('desktop:dropped-tabs'); }""")
-    page.wait_for_function("document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 60'")
+    page.wait_for_function("document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.textContent === '文档 60'")
     insert(page, "已保存", "end")
     for id in [61, 60, 61]:
         page.get_by_role("tab", name=f"文档 {id}", exact=True).click()
-        page.wait_for_function("""id => document.querySelector('[role=tab][aria-selected=true]')?.textContent === '文档 '+id
+        page.wait_for_function("""id => document.querySelector('.document-tabs [role=tab][aria-selected=true]')?.textContent === '文档 '+id
             && document.activeElement?.isContentEditable""", arg=id)
     assert "已保存" in records[60]["markdown"]
     assert page.evaluate("window.qaMissingHistory === true")
@@ -726,7 +727,7 @@ def check_preview_tabs(page):
     def row(id):
         return page.locator(f'[data-file="/work/{id}.md"]')
     def tab(id):
-        return page.locator(f'[role=tab][data-note="{id}"]')
+        return page.locator(f'.document-tabs [role=tab][data-note="{id}"]')
     def active(id):
         expect(tab(id)).to_have_attribute("aria-selected", "true")
     row(2).click()
@@ -770,13 +771,13 @@ def check_links(page):
     website.click(modifiers=[primary])
     page.wait_for_function("openedLinks?.length === 1")
     assert page.evaluate("openedLinks[0]") == {"id": 1, "destination": "https://example.test/help"}
-    expect(page.get_by_role("tab", include_hidden=True)).to_have_count(1)
+    expect(page.locator(".document-tabs").get_by_role("tab", include_hidden=True)).to_have_count(1)
 
     for count in (2, 3):
         local.click(modifiers=[primary])
         page.wait_for_function("count => openedLinks.length === count", arg=count)
-        expect(page.get_by_role("tab", selected=True)).to_have_text("文档 2")
-        expect(page.get_by_role("tab")).to_have_count(2)
+        expect(page.locator(".document-tabs").get_by_role("tab", selected=True)).to_have_text("文档 2")
+        expect(page.locator(".document-tabs").get_by_role("tab")).to_have_count(2)
         page.get_by_role("tab", name="文档 1").click()
         local.wait_for()
     assert page.evaluate("openedLinks.slice(1)") == [{"id": 1, "destination": "./2.md"}] * 2
@@ -794,6 +795,7 @@ def main():
         "capacity": ("main", "Many tabs and scroll stability in a long document"),
         "filing": ("main", "Filing triggers and manual retry with mocked IPC"),
         "caret": ("main", "Native caret pixels after typing a Markdown heading"),
+        "export": ("main", "Export preview, formats, independent tasks and recovery"),
         "history-compat": ("main", "Diagnostic: replay a missing captureHistory method"),
     }
     parser = argparse.ArgumentParser(description=__doc__)
@@ -807,7 +809,7 @@ def main():
     if options.outline is not None:
         selected.append("outline")
         outline_document = Path(options.outline).read_text(encoding="utf-8") if options.outline else sample_document()
-    selected = selected or ["sync", "history", "resume", "preview", "outline", "open-metadata"]
+    selected = selected or ["sync", "history", "resume", "preview", "outline", "open-metadata", "export"]
     dist = PROJECT / "dist"
     if not (dist / "index.html").is_file():
         parser.error("Run pnpm build first")
@@ -836,7 +838,9 @@ def run(dist, selected, cases, outline_document=None):
             external_edits.clear()
             context = browser.new_context()
             context.expose_function("fixtureNote", fixture_note)
-            context.add_init_script(DOCUMENT_IPC)
+            if case == "export":
+                context.expose_function("fixtureExport", export_fixture())
+            context.add_init_script(DOCUMENT_IPC + (EXPORT_IPC if case == "export" else ""))
             if case == "outline":
                 records[1]["markdown"] = outline_document if outline_document is not None else sample_document()
                 check_outline(context.new_page(), f"{base}?window=main")
@@ -854,6 +858,10 @@ def run(dist, selected, cases, outline_document=None):
                 url = f"{base}?window={cases[case][0]}"
                 if case == "caret":
                     records[1]["markdown"] = ""
+                if case == "export":
+                    records[1]["markdown"] = export_sample()
+                    records[2]["markdown"] = ("# Unopened file\n\n" + ("A long printable paragraph. " * 40 + "\n\n") * 1000
+                                              + "# End of large document\n")
                 if case == "filing":
                     records[1]["markdown"] = ""
                     records[1]["location"] = {"folder": None, "path": "/notes/inbox/新便签.md"}
@@ -870,6 +878,8 @@ def run(dist, selected, cases, outline_document=None):
                     page.wait_for_function("window.menu?.exists")
                     if case == "caret":
                         check_heading_caret(page)
+                    elif case == "export":
+                        check_export_and_gallery(page, base)
                     elif case == "links":
                         check_links(page)
                     elif case == "preview":

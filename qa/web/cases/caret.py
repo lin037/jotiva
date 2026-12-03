@@ -9,7 +9,7 @@ def check_heading_caret(page):
     page.add_style_tag(content=".jot-editor .cm-content {caret-color:rgb(255,0,255)!important}")
     content = page.locator(".cm-content")
     content.focus()
-    page.keyboard.press("Meta+Alt+Digit2")
+    page.keyboard.press("Meta+Digit2")
     page.keyboard.insert_text("标题")
     assert content.inner_text().strip() == "## 标题", content.inner_text()
     page.keyboard.press("Meta+a")

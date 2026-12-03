@@ -193,7 +193,31 @@ fn reserved(key: Shortcut) -> bool {
 }
 
 impl Bindings {
-    // A newly introduced default must not claim a key the user already assigned.
+    pub(super) fn preserve_custom_shortcuts(&self, preferences: &mut Preferences) {
+        // Run on load so a changed default cannot claim an existing user binding.
+        let assigned: HashSet<_> = self
+            .0
+            .iter()
+            .map(|(_, key)| key.id())
+            .chain(
+                preferences
+                    .local
+                    .values()
+                    .flatten()
+                    .filter_map(|key| key.parse::<Shortcut>().ok().map(|key| key.id())),
+            )
+            .collect();
+        for command in commands() {
+            if command
+                .key
+                .as_ref()
+                .and_then(|key| key.parse::<Shortcut>().ok())
+                .is_some_and(|key| assigned.contains(&key.id()))
+            {
+                preferences.local.entry(command.id.clone()).or_insert(None);
+            }
+        }
+    }
 
     pub fn parse(preferences: &Preferences) -> Result<Self, String> {
         let mut bindings = Vec::new();
@@ -360,6 +384,28 @@ mod tests {
         preferences.local.insert(open.id.clone(), None);
         assert_eq!(open.key(&preferences), None);
         assert!(validate_local(&preferences).is_ok());
+    }
+
+    #[test]
+    fn changed_defaults_yield_to_existing_custom_bindings() {
+        let mut preferences = Preferences::default();
+        let heading = commands()
+            .iter()
+            .find(|command| command.id == "format.heading-4")
+            .unwrap();
+        let previous_binding = heading.key(&preferences).unwrap().to_owned();
+        preferences
+            .local
+            .insert("sidebar".into(), Some(previous_binding.clone()));
+        let bindings = Bindings::parse(&preferences).unwrap();
+        bindings.preserve_custom_shortcuts(&mut preferences);
+
+        assert_eq!(heading.key(&preferences), None);
+        assert_eq!(
+            preferences.local["sidebar"].as_deref(),
+            Some(previous_binding.as_str())
+        );
+        validate_local(&preferences).unwrap();
     }
 
     #[test]

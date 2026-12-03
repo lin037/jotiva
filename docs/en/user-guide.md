@@ -72,10 +72,19 @@ Press **`Cmd+O`** / **`Ctrl+O`** to open a local Markdown or UTF-8 `.txt` file, 
 ### In-place Live Preview & full source toggle
 - **Edit what you see**: In Live Preview, Markdown syntax markers appear only around your cursor in regular blocks and hide when you move away. Click directly into table cells to edit them, or tick checkboxes to update the file on disk.
 - **Built for technical writing**: Combine inline and block LaTeX math, code blocks (with line wrapping or horizontal scrolling), theme-matched Mermaid diagrams (flowcharts, sequence diagrams, Gantt charts), tables, task lists, and images in a single `.md` file.
+- **Typewriter mode**: Enable it under **Settings → Editor → Editor preferences**. The caret follows your typing near the center, with extra scroll room below the last line. It works in both Live Preview and Source mode.
 - **Instant source toggle**: Press **`Cmd+/`** / **`Ctrl+/`** anytime to switch to full Markdown source, and press again to return to Live Preview.
 
+### Export PDF and images
+
+Choose **File → Export…** or use the context menu on a workspace file, archive item, or document tab. Select **PDF**, **Page images (PNG)**, or **Long image (PNG)**. The preview updates as you change the layout. The output includes the entire document.
+
+Choose a destination after clicking **Export…**. The dialog starts in Downloads and remembers your last successful destination. PDF and long-image exports save one file. Page images are numbered inside a subfolder named after the document.
+
+Hover over or click **Exports** at the bottom of the window to check progress, cancel or retry a job, or open a completed export.
+
 ### Mouse-free navigation, tabs, and multiple windows
-- **Keyboard region switching**: Press **`F6`** / **`Shift+F6`** (or `Cmd+1` editor, `Cmd+2` workspace, `Cmd+3` archive) to move focus between the editor, file tree, and outline. Navigate and edit tables directly with `Tab`, `Enter`, and table shortcuts (see [Shortcut Reference](shortcuts.md)).
+- **Keyboard region switching** uses **`F6`** / **`Shift+F6`** to cycle through regions. `Alt+1` focuses the editor, `Alt+2` the workspace, and `Alt+3` the archive. On Mac, use Option. Navigate and edit tables directly with `Tab`, `Enter`, and table shortcuts (see [Shortcut Reference](shortcuts.md)).
 - **Workspace sidebar**: Click **Add workspace folder…** to add codebases, blogs, or note directories. Creating a new document writes an empty file immediately and lets you type its name inline (adding a numeric suffix if the name is taken).
 - **Outline & section folding**: Jump through long documents using the right-hand **Document outline**, or fold/unfold sections with `Control+Shift+O` / `Ctrl+Shift+O`.
 - **Preview tabs & side-by-side windows**: Single-clicking a file in the sidebar opens it in an italic **preview tab** that gets reused as you browse. Start editing, double-click the file/tab, or choose **Keep tab** to keep it open (or disable **Preview files on single click** in **Settings → Editor**). Right-click a file or tab and select **Open in new window** to compare two documents side by side.
@@ -115,6 +124,8 @@ Use the status bar or context menu to reveal an unfiled note in your file manage
 ---
 
 ## 4. Per-Folder Image Management
+
+In Live Preview, hover over an image and click the preview icon in its upper-right corner. Zoom in for detail or use the left and right arrow keys to browse the other images in the document.
 
 When you paste a screenshot or insert an image from the toolbar, Jotiva stores it according to **Settings → Images** or the folder's **Image settings…** context menu:
 

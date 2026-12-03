@@ -12,6 +12,7 @@ pub const IMAGE_SETTINGS_CHANGED: &str = "desktop:image-settings-changed";
 pub const SETTINGS_SECTION: &str = "desktop:settings-section";
 pub const SIDEBAR_TOGGLE: &str = "desktop:sidebar-toggle";
 pub const EDITOR_ACTION: &str = "desktop:editor-action";
+pub const EXPORTS_CHANGED: &str = "desktop:exports-changed";
 
 pub const UPDATE_STATUS: &str = "desktop:update-status";
 pub const FILING_MODEL_STATUS: &str = "desktop:filing-model-status";

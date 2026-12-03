@@ -85,6 +85,9 @@ pub(crate) fn run() {
             app.manage(Mutex::new(settings));
             app.manage(terminal::Terminal::default());
             app.manage(updates::Updates::default());
+            app.manage(crate::exports::Exports::load(
+                data.join("export-directory.json"),
+            ));
             app.manage(workspace::DroppedTabs::default());
             app.manage(workspace::NativeDrops::default());
             app.manage(Mutex::new(desktop::Desktop::default()));
@@ -154,6 +157,7 @@ pub(crate) fn run() {
                 let _ = crate::platform::Native::record(None);
             }
             if matches!(event, WindowEvent::Destroyed) {
+                crate::exports::window_destroyed(window.app_handle(), window.label());
                 if window.label() == windows::MAIN {
                     window.state::<terminal::Terminal>().shutdown();
                 }
@@ -162,6 +166,9 @@ pub(crate) fn run() {
                 Native::clear_sources(window.label());
             }
             if matches!(event, WindowEvent::Focused(true))
+                && !window
+                    .label()
+                    .starts_with(crate::exports::RENDERER_LABEL_PREFIX)
                 && !windows::is_quick(window.label())
                 && windows::picker_owner(window.label()).is_none()
                 && window.is_focused().unwrap_or(false)

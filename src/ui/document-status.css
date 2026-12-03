@@ -31,4 +31,8 @@
   .workspace-metadata > .icon-button { flex: none; }
   .workspace-move { display: inline-flex; align-items: center; gap: var(--jot-space-2); min-width: 0; border: 0; background: transparent; }
   .workspace-move.workspace-location { display: block; }
+  .workspace-footer[data-no-document]:not(:has([data-status-action]:not([hidden]))) { display: none; }
+  .workspace-footer[data-no-document] { justify-content: flex-end; }
+  .workspace-footer[data-no-document] .workspace-metadata,
+  .workspace-footer[data-no-document] .workspace-stats > :not([data-status-action]) { display: none; }
 }

@@ -8,7 +8,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 > **Typical Mouse-Free Workflow**
 > 1. **Capture beside a window**: Press `Control+Shift+Space` beside your active window to jot a note → press `Cmd+Shift+R` / `Ctrl+Shift+R` in an attached note to return to its host.
 > 2. **Jump back to context**: Press `Cmd+K` / `Ctrl+K` in Jotiva to search notes, press `Enter` to return to the host window, or choose **Edit in main window** to expand the draft.
-> 3. **Navigate & edit**: Press `F6` (or `Cmd+1` / `2` / `3`) to jump between the editor, file tree, archive, and outline → `Cmd+/` / `Ctrl+/` to toggle Live Preview and full source → `Tab` / `Enter` and table shortcuts to edit tables → `` Ctrl+Shift+` `` to open a terminal in the active document's folder.
+> 3. **Navigate & edit**: Press `F6` to cycle through regions, or use `Alt+1` / `Alt+2` / `Alt+3` to focus the editor, workspace, or archive directly → `Cmd+/` / `Ctrl+/` to toggle Live Preview and full source → `Tab` / `Enter` and table shortcuts to edit tables → `` Ctrl+Shift+` `` to open a terminal in the active document's folder.
 
 ---
 
@@ -46,7 +46,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 | Save immediately | `⌘S` | `Ctrl+S` |
 | Close tab or window | `⌘W` | `Ctrl+W` |
 | Cycle right / left in tab order | `⌃Tab` / `⌃⇧Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
-| Focus directly: Editor / Workspace / Archive | `⌘1` / `⌘2` / `⌘3` | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` |
+| Focus directly: Editor / Workspace / Archive | `⌥1` / `⌥2` / `⌥3` | `Alt+1` / `Alt+2` / `Alt+3` |
 | Cycle focus across regions (editor / tree / outline) | `F6` / `⇧F6` | `F6` / `Shift+F6` |
 | Choose focus region from list | `⌥F6` | `Alt+F6` |
 | Toggle left sidebar | `⇧⌘L` | `Ctrl+Alt+L` |
@@ -69,7 +69,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 | Toggle current heading fold | `⌃⇧O` | `Ctrl+Shift+O` |
 | Bold / Italic | `⌘B` / `⌘I` | `Ctrl+B` / `Ctrl+I` |
 | Inline code / Insert or edit link | `⌃⇧C` / `⌃⇧K` | `Ctrl+Shift+C` / `Ctrl+Shift+K` |
-| Heading 1–6 | `⌃⇧1` – `⌃⇧6` | `Ctrl+Shift+1` – `Ctrl+Shift+6` |
+| Heading 1–6 | `⌘1`–`⌘6` | `Ctrl+Alt+1`–`Ctrl+Alt+6` |
 | Toggle task list / Toggle task completion | `⌃⇧9` / `⌘⌥Enter` | `Ctrl+Shift+9` / `Ctrl+Alt+Enter` |
 | Undo / Redo | `⌘Z` / `⇧⌘Z` | `Ctrl+Z` / `Ctrl+Y` |
 | Line start/end / Document start/end | `⌘←` `⌘→` / `⌘↑` `⌘↓` | `Home` `End` / `Ctrl+Home` `Ctrl+End` |

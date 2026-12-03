@@ -4,6 +4,7 @@ mod ai;
 mod commands;
 mod desktop;
 mod events;
+mod exports;
 mod host;
 mod i18n;
 mod images;

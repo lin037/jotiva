@@ -13,6 +13,7 @@ export interface EditingPreferences {
   previewTabs: boolean;
   headingScale: HeadingScale | null;
   ruledPaper: boolean;
+  typewriter: boolean;
 }
 
 export interface AppearancePreferences {

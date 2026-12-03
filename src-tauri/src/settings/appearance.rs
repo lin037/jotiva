@@ -59,6 +59,7 @@ pub struct Editing {
     pub preview_tabs: bool,
     pub heading_scale: Option<[f64; 6]>,
     pub ruled_paper: bool,
+    pub typewriter: bool,
 }
 
 impl Default for Editing {
@@ -71,6 +72,7 @@ impl Default for Editing {
             preview_tabs: true,
             heading_scale: None,
             ruled_paper: false,
+            typewriter: false,
         }
     }
 }
@@ -586,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn existing_editor_preferences_can_add_heading_scales_and_paper() {
+    fn existing_editor_preferences_can_add_heading_scales_paper_and_typewriter() {
         let file = std::env::temp_dir().join(format!("jot-appearance-{}.json", std::process::id()));
         let saved =
             serde_json::from_str(r#"{"editing":{"toolbar":false},"stylesheet":null}"#).unwrap();
@@ -604,6 +606,7 @@ mod tests {
         preferences.language = crate::i18n::Language::English;
         assert!(preferences.editing.heading_scale.is_none());
         assert!(!preferences.editing.ruled_paper);
+        assert!(!preferences.editing.typewriter);
         assert!(!preferences.editing.toolbar);
         assert!(preferences.editing.preview_tabs);
         assert!(appearance.saved.workspace.sidebar.is_none());
@@ -614,6 +617,7 @@ mod tests {
             })
             .unwrap();
         preferences.editing.ruled_paper = true;
+        preferences.editing.typewriter = true;
         preferences.editing.heading_scale = Some([1.9, 1.5, 1.3, 1.2, 1.05, 1.0]);
         appearance.save(preferences.clone()).unwrap();
         preferences.editing.heading_scale.as_mut().unwrap()[0] = 2.41;
@@ -625,6 +629,7 @@ mod tests {
             crate::i18n::Language::English
         ));
         assert!(persisted.preferences.editing.ruled_paper);
+        assert!(persisted.preferences.editing.typewriter);
         assert!(!persisted.preferences.editing.toolbar);
         assert_eq!(persisted.workspace.sidebar, Some(253));
         assert_eq!(persisted.workspace.inspector, Some(202));

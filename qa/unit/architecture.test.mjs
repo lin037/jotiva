@@ -102,7 +102,8 @@ test("registered Tauri commands and typed IPC argument names agree", () => {
       assert.ok(ts.isStringLiteral(command), path);
       const name = command.text;
       invoked.push(name);
-      const args = body && name !== "store_note_image" ? checker.getTypeAtLocation(body).getProperties().map(p => p.name).sort() : [];
+      const bodyType = body && checker.getTypeAtLocation(body);
+      const args = bodyType && bodyType.getSymbol()?.name !== "ArrayBuffer" ? bodyType.getProperties().map(p => p.name).sort() : [];
       assert.deepEqual(args, expected.get(name), name);
     });
   }

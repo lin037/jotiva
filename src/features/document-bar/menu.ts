@@ -8,6 +8,12 @@ import { copyText, popupMenu } from "../../desktop/context-menu";
 import { element } from "../../ui/dom";
 import { fileDialog } from "../../ui/file-dialog";
 
+export type ExportFile = (resolveId: () => NoteId | Promise<NoteId>) => unknown;
+
+export function exportFileAction(run: () => unknown) {
+  return { label: t("导出…"), run };
+}
+
 export async function trashNote(name: string, resolveId: () => NoteId | Promise<NoteId>, save?: (id: NoteId) => Promise<void>) {
   const trash = desktopPlatform.trash;
   if (await fileDialog(t("将“{name}”移到{trash}？", { name, trash }), t("移到{trash}", { trash })) === undefined) return;
@@ -65,7 +71,7 @@ export function documentPath(manage?: {
     void popupMenu(event, [
       ...location,
       ...(!active.file ? [{ label: t("移到归档目录…"), run: () => manage.move(active.id, active.folder) }] : []),
-      null, actions.rename, actions.duplicate, null, actions.trash,
+      null, actions.rename, actions.duplicate, exportFileAction(() => editor.command("export")), null, actions.trash,
     ]);
   }
   control.addEventListener("click", show);

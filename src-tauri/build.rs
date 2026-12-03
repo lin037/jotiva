@@ -5,6 +5,7 @@ fn build_macos() {
         "Security",
         "LocalAuthentication",
         "AppKit",
+        "WebKit",
         "UniformTypeIdentifiers",
         "ApplicationServices",
         "Carbon",
