@@ -47,7 +47,7 @@ export function icon(icon: keyof typeof glyphs) {
 }
 
 /** The accessible name describes the action. The localized hint should fit in a few words. */
-export function iconButton(name: keyof typeof glyphs, label: Label, hint: Label, action: () => unknown, key?: string) {
+export function iconButton(name: keyof typeof glyphs, label: Label, hint: Label, action: (event: MouseEvent) => unknown, key?: string) {
   const control = button("", action, "icon-button", hint);
   bindLabel(control, "aria-label", label);
   if (key) {

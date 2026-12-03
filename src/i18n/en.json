@@ -949,6 +949,8 @@
   "请求体是图片本身。": "The request body contains the image bytes.",
   "图片放在表单的 {field} 字段，链接从返回的 JSON 里取 {path}。": "The image goes in the form field {field}. The link comes from {path} in the JSON response.",
   "待恢复": "Recovery",
+  "恢复选项": "Recovery options",
+  "无法读取待恢复记录": "Could not load recovery records.",
   "重新定位…": "Locate file…",
   "重新定位原文档": "Locate the original document",
   "选择文件…": "Choose file…",

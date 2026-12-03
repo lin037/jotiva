@@ -1,8 +1,4 @@
 @layer jot-ui {
-  .library-recovery { margin: var(--jot-space-2); }
-  .recovery-notes-list { list-style: none; margin: 0; padding: 0; }
-  .recovery-note { padding: var(--jot-space-3) 0; }
-  .recovery-note + .recovery-note { border-block-start: var(--jot-line-width) solid var(--jot-color-line); }
   .main-view { display: flex; flex-direction: column; }
 
   .workspace-titlebar {
@@ -188,6 +184,19 @@
   .library-notes .note-row:is(:hover, :focus):enabled,
   .library-notes:focus-within .note-row.selected { color: var(--jot-color-text); background: var(--jot-color-hover); }
   .library-notes .note-row[aria-current="true"] { color: var(--jot-color-text); background: var(--jot-color-active); }
+  .archive-recovery-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--jot-space-1);
+    padding-block: var(--jot-space-1);
+  }
+  .archive-recovery-copy { display: grid; gap: var(--jot-space-1); min-width: 0; }
+  .archive-recovery-copy > strong, .archive-recovery-detail { margin-inline: var(--jot-space-3); }
+  .archive-recovery-copy > strong { padding-block: var(--jot-space-2); font-weight: var(--jot-weight-medium); }
+  .archive-recovery-detail { font-size: var(--jot-type-small); overflow-wrap: anywhere; }
+  .archive-recovery-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .archive-recovery-actions { display: flex; align-items: center; gap: var(--jot-space-1); }
   .library-empty, .library-notes .results > p { margin: var(--jot-space-2) var(--jot-space-3); font-size: var(--jot-type-small); }
 
   .source-panel {

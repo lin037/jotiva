@@ -18,7 +18,7 @@ import { sourceTree, treeRow } from "./source-tree";
 import type { OpenTerminal } from "./terminal";
 import { workspaceFiles } from "./workspace-files";
 import { sidebarSplitter } from "./sidebar-splitter";
-import { showRecoveryNotes } from "./recovery-dialog";
+import { recoveryFiles } from "./recovery-files";
 
 export async function librarySidebar(
   open: (id: NoteId, mode?: OpenMode) => unknown,
@@ -38,7 +38,7 @@ export async function librarySidebar(
   }
   const files = workspaceFiles(open, flush, newTerminal, () => current);
   const archive = element("div", "archive-tree");
-  const recovery = button(localized("待恢复"), () => showRecoveryNotes(open), "library-recovery");
+  const recovery = recoveryFiles(open);
   const tree = element("div", "library-tree");
   tree.id = "workspace-files-tree";
   tree.setAttribute("role", "region");
@@ -134,7 +134,7 @@ export async function librarySidebar(
       }
       return branch;
     });
-    archive.replaceChildren(...branches, recovery);
+    archive.replaceChildren(...branches, recovery.branch);
   }
 
   async function createInArchive(row: HTMLElement) {
@@ -214,8 +214,9 @@ export async function librarySidebar(
     bindLabel(add, "data-tip", () => workspace ? t("添加目录") : t("导入目录"));
     drawFolders();
     if (workspace) await files.refresh();
+    else await recovery.refresh();
   }
-  const refreshArchive = () => Promise.all(Array.from(lists.values(), list => list.refresh()));
+  const refreshArchive = () => Promise.all([...Array.from(lists.values(), list => list.refresh()), recovery.refresh()]);
   await onDesktopEvent(events.filesChanged, () => {
     if (!inWorkspace && !sidebar.hidden) void refreshArchive().catch(report);
   });
