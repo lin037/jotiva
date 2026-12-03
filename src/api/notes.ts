@@ -6,6 +6,12 @@ export type NoteId = number;
 
 export const openLibraryFile = (path: string) => invoke<NoteId>("open_library_file", { path });
 
+export type FileSearchScope = "all" | "notes" | "workspace";
+interface SearchFile {
+  path: string;
+  unfiled: boolean;
+}
+
 export interface Card {
   id: NoteId;
   version: number;
@@ -30,7 +36,7 @@ export interface Note {
 }
 
 export type ActiveNote = { note:Card; current:boolean; pinned:boolean };
-export const activeNotes = () => invoke<ActiveNote[]>("active_notes");
+export const activeNotes = (args: { query?: string } = {}) => invoke<ActiveNote[]>("active_notes", args);
 
 export interface NotePage {
   items: Card[];
@@ -71,7 +77,7 @@ export type QuickView = { epoch: number } & (
   | { kind: "dock" }
   | { kind: "summary"; note: Card; pinned: boolean }
   | { kind: "edit"; id: NoteId; pinned: boolean; standalone: boolean; source: string | null; cursor: EditorCursor | null }
-  | { kind: "search"; tiled: boolean; host: number | null }
+  | { kind: "search"; host: number | null }
 );
 
 export type Scope =
@@ -115,7 +121,7 @@ export const sources = {
 
 export const notes = {
   search: (query: string, host: number | null, page: number) => invoke<SearchPage>("search_notes", { query, host, page }),
-  searchFiles: (query: string, workspaceOnly = false) => invoke<string[]>("search_document_files", { query, workspaceOnly }),
+  searchFiles: (query: string, scope: FileSearchScope) => invoke<SearchFile[]>("search_document_files", { query, scope }),
   list: (query: string, offset: number, scope: Scope | null = null) => invoke<NotePage>("list_notes", { query, offset, scope }),
   read: (id: NoteId) => invoke<Note>("read_note", { id }),
   card: (id: NoteId) => invoke<Card>("read_card", { id }),
@@ -218,8 +224,8 @@ export const openEditorNote = (args: { id: number }) =>
 export const openNoteLink = (args: { id: number; destination: string }) =>
   invoke<void>("open_note_link", args);
 
-export const overviewPin = (args: { id: number; pinned: boolean }) =>
-  invoke<void>("overview_pin", args);
+export const pinActiveNote = (args: { id: number; pinned: boolean }) =>
+  invoke<void>("pin_active_note", args);
 
 export const pasteDocuments = (args: { destination: ImportDestination }) =>
   invoke<void>("paste_documents", args);

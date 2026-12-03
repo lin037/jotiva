@@ -61,7 +61,14 @@ impl Notes {
     }
 
     pub fn card(&self, id: NoteId) -> Option<Card> {
-        self.records.get(&id).map(|entry| entry.card.clone())
+        self.card_matching(id, "")
+    }
+
+    pub(crate) fn card_matching(&self, id: NoteId, query: &str) -> Option<Card> {
+        self.records
+            .get(&id)
+            .filter(|entry| entry.searchable.contains(query))
+            .map(|entry| entry.card.clone())
     }
 
     pub fn list(&self, query: &str, offset: usize, scope: Option<&Scope>) -> Page {

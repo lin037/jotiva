@@ -34,12 +34,13 @@ def verify(page, url):
     page.wait_for_function("window.menu?.editable")
     content.focus()
     page.keyboard.press("Meta+Shift+P")
-    palette = page.locator(".command-results")
+    palette = page.get_by_role("listbox", name="命令面板")
     expect(palette).to_be_visible()
     catalog = json.loads((PROJECT / "src/desktop/shortcut-editor.json").read_text())
     registered = set(palette.get_by_role("option").all_text_contents())
     assert {row["label"] for row in catalog if row["id"] != "command.palette"} <= registered
-    assert {"新建全局便签", "靠边收起", "便签总览", "AI 智能归档"} <= registered
+    assert {"新建全局便签", "靠边收起", "AI 智能归档"} <= registered
+    assert "查找活跃便签" not in registered
     page.keyboard.press("Escape")
     content.focus()
     page.keyboard.press("Meta+/")

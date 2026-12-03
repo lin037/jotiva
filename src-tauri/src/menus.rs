@@ -233,7 +233,6 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
             &item("jot-attach", "把便签贴靠到应用…")?,
             &item("jot-locate", "显示关联的应用窗口")?,
             &item("jot-toggle-references", "显示或隐藏素材便签栏")?,
-            &item("jot-overview", "便签总览")?,
             &item("jot-dock", "靠边收起 / 展开")?,
         ],
     )?;
@@ -466,8 +465,7 @@ fn editor_action(app: &AppHandle, action: &str) -> Result<(), String> {
                 .map_err(|error| error.to_string())
         }
         _ => match action {
-            "find" => desktop::show_find(app, false),
-            "overview" => desktop::show_find(app, true),
+            "find" => desktop::show_find(app),
             _ => Ok(()),
         },
     }
@@ -527,7 +525,6 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "jot-next-tab" => editor_action(app, "next-tab"),
         "jot-previous-tab" => editor_action(app, "previous-tab"),
         "jot-toggle-references" => desktop::dock::request_workspace(app, "references".into(), None),
-        "jot-overview" => editor_action(app, "overview"),
         "jot-dock" => desktop::dock::perform(app, Action::Dock),
         "jot-sidebar" => app
             .emit_to(windows::MAIN, events::SIDEBAR_TOGGLE, ())

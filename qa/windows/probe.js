@@ -49,7 +49,7 @@ export async function workspace(ctx) {
     await waitFor(() => results.querySelectorAll("[role=option]").length >= count, "search batch " + count);
   }
   await input(ctx, "Close search", {keys:["Escape"]});
-  await waitFor(() => !document.querySelector(".spotlight-dialog[open]"), "search closed");
+  await waitFor(() => search.getAttribute("aria-expanded") === "false", "search closed");
   const dir = document.querySelector("[data-directory]");
   dir.focus();
   dir.dispatchEvent(new KeyboardEvent("keydown", {ctrlKey:true, key:"n", code:"KeyN", bubbles:true, cancelable:true}));

@@ -1,10 +1,11 @@
 import * as api from "../../api";
 import type { NotePreferences, Section } from "../../api/settings";
 import { field, select } from "./controls";
-import { t, bindLabel, localized } from "../../i18n";
+import { t, bindLabel, localized, message } from "../../i18n";
 import { desktopPlatform } from "../../desktop/platform";
+import { commands, fixedShortcuts, globalActions } from "../../desktop/shortcuts";
 import { accessibilityHelp, watchAccessibility } from "../../desktop/window-access";
-import { button, element } from "../../ui/dom";
+import { button, disclosureSummary, element } from "../../ui/dom";
 import { helpTip, withHelp } from "../../ui/help-tip";
 
 import type { mountShortcuts } from "./shortcuts";
@@ -29,17 +30,6 @@ export function mountWindows(page: HTMLElement, trusted: boolean, bindings: Awai
     permission.classList.toggle("permission-enabled", trusted);
   }
   showPermission(trusted);
-  const shortcutGroup = element("section", "settings-group");
-  shortcutGroup.append(
-    element("h2", undefined, localized("便签快捷键")),
-    bindings.createKeyField("global:quick", "新建全局便签"),
-    bindings.createKeyField("global:standalone", "为当前应用新建贴靠便签"),
-    bindings.createKeyField("global:dock", "靠边收起 / 展开"),
-    bindings.createKeyField("global:focusNote", "切到当前应用的便签"),
-  );
-  const showShortcutFeedback = bindings.mountFeedback(shortcutGroup);
-  page.append(shortcutGroup);
-
   const noteDefaults: NotePreferences = {dockEdge:"right", close:"dismiss"};
   const notePrefs = () => bindings.preferences().notes ?? noteDefaults;
   const noteFields = element("section", "settings-group");
@@ -48,7 +38,7 @@ export function mountWindows(page: HTMLElement, trusted: boolean, bindings: Awai
     finally { refreshNotes(); }
   }
   const edge = select("dock-edge", [["right",localized("屏幕右侧")],["left",localized("屏幕左侧")]] as const, dockEdge => saveNote({dockEdge}));
-  const closing = select("note-close", [["dismiss",localized("收起到收件箱（默认）")],["collapse",localized("折叠为小卡片留在桌面")]] as const, close => saveNote({close}));
+  const closing = select("note-close", [["dismiss",localized("收起便签窗口（默认）")],["collapse",localized("折叠为小卡片留在桌面")]] as const, close => saveNote({close}));
   function refreshNotes() {
     const prefs = notePrefs();
     edge.value = prefs.dockEdge;
@@ -59,15 +49,27 @@ export function mountWindows(page: HTMLElement, trusted: boolean, bindings: Awai
     element("h2", undefined, localized("窗口与抽屉")),
     field(localized("靠边抽屉的位置"), edge, edge.id),
     field(localized("关闭便签窗口时"), closing, closing.id,
-      helpTip(localized("查看关闭便签窗口说明"), localized("选择收起时，可以从收件箱找回便签。选择折叠时，小卡片会留在桌面，可以点开继续编辑。"))),
+      helpTip(localized("查看关闭便签窗口说明"), localized("收起后可通过查找重新打开便签。折叠后，便签会以小卡片留在桌面，可以点开继续编辑。"))),
   );
-  page.append(noteFields);
+
+  const globalGroup = element("section", "settings-group");
+  globalGroup.append(element("h2", undefined, localized("全局快捷键")));
+  for (const [id, label] of globalActions) globalGroup.append(bindings.createKeyField("global:" + id, label, true));
+  const localGroup = element("section", "settings-group");
+  localGroup.append(element("h2", undefined, localized("应用内快捷键")));
+  for (const {id, label} of commands.filter(row => row.noteWindow)) localGroup.append(bindings.createKeyField(id, label, true));
+  const fixed = element("details", "settings-group");
+  fixed.append(disclosureSummary(localized("内置快捷键（只读）")));
+  for (const row of fixedShortcuts.filter(row => "noteWindow" in row && row.noteWindow)) {
+    fixed.append(field(() => message(row.label), element("kbd", "settings-key", row.key)));
+  }
+  page.append(noteFields, globalGroup, localGroup, fixed);
 
   return (id: Section) => {
     stopCheckingPermission?.();
     stopCheckingPermission = undefined;
     if (id !== "windows") return;
-    showShortcutFeedback();
+    bindings.showShortcutFeedback(globalGroup);
     if (desktopPlatform.usesAccessibilityPermission) {
       stopCheckingPermission = watchAccessibility(showPermission, error => { permission.textContent = String(error); });
     }

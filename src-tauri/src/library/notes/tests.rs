@@ -66,6 +66,25 @@ fn card_excerpt_shows_the_opening_without_repeating_the_filename() {
 }
 
 #[test]
+fn active_note_search_matches_text_beyond_the_excerpt() {
+    let data = tempfile::tempdir().unwrap();
+    let mut notes = Notes::load(data.path().to_path_buf()).unwrap();
+    let id = notes.new_note(Some(11), "项目".into());
+    notes
+        .save(
+            id,
+            0,
+            format!("# 纪要\n\n{}\n\n正文末尾的词", "原文".repeat(80)),
+        )
+        .unwrap();
+    let card = notes.card_matching(id, "正文末尾的词").unwrap();
+    assert!(!card.excerpt.contains("正文末尾的词"));
+    assert!(notes.card_matching(id, "不存在的词").is_none());
+    let draft = notes.new_note(None, "Jotiva".into());
+    assert!(notes.card_matching(draft, "").is_some());
+}
+
+#[test]
 fn search_pages_each_destination_without_duplicate_notes() {
     let data = std::env::temp_dir().join(format!(
         "jot-search-groups-{}-{}",

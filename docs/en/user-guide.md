@@ -47,8 +47,10 @@ Press `Alt+Shift+Space` (`Option+Shift+Space` on Mac), or choose **New independe
 - **Continue in the main workspace**: Click **Edit in main window** inside a quick note to open the exact same local file in the main workspace with the outline, sidebar, and terminal.
 
 ### Jump back to the original window from your notes
-In Jotiva, press **`Cmd+K`** (macOS) or **`Ctrl+K`** to open search:
-- Results are grouped into **Current window**, **Notes in other windows**, and **Documents** (or **Attached notes** when searching from the main window). Selecting an attached note brings you straight back to its associated host window.
+In the main window, click the title-bar search field or press **`Cmd+K`** (macOS) or **`Ctrl+K`** to open the dropdown. Use **Find notes and documents** in the tray menu or your configured global search shortcut to open the floating search window.
+
+- **All** searches notes and documents, including filed documents. **Notes** shows unfiled items, with desktop and attached notes in use listed first. Right-click a note in use to pin or file it. **Workspace** searches workspace files.
+- Selecting an attached result returns you to its associated window. Type `>` in the main window to enter command mode, and press `Esc` to leave search.
 - Registered notes match by body content; unregistered files in the workspace or archive folders match by filename.
 - If the original window has been closed, the note remains safe under **Awaiting reattachment** or via search, ready to be attached to a new window anytime.
 
@@ -79,7 +81,7 @@ Press **`Cmd+O`** / **`Ctrl+O`** to open a local Markdown or UTF-8 `.txt` file, 
 - **Preview tabs & side-by-side windows**: Single-clicking a file in the sidebar opens it in an italic **preview tab** that gets reused as you browse. Start editing, double-click the file/tab, or choose **Keep tab** to keep it open (or disable **Preview files on single click** in **Settings → Editor**). Right-click a file or tab and select **Open in new window** to compare two documents side by side.
 
 ### Auto-save & conflict-safe merging
-Jotiva auto-saves shortly after you pause typing, or immediately when you press **`Cmd+S`** / **`Ctrl+S`**. If the same file is edited across multiple windows, non-overlapping changes merge automatically. If an external change or overlap occurs, choose **Keep a copy and reload** to save your unsaved edits into **Archive → Inbox** before reloading the file from disk.
+Jotiva auto-saves shortly after you pause typing, or immediately when you press **`Cmd+S`** / **`Ctrl+S`**. If the same file is edited across multiple windows, non-overlapping changes merge automatically. If an external change or overlap occurs, choose **Keep a copy and reload** to save your unsaved edits into **Archive → Unfiled** before reloading the file from disk.
 
 ---
 
@@ -87,8 +89,8 @@ Jotiva auto-saves shortly after you pause typing, or immediately when you press 
 
 Jotiva separates active project directories from incoming quick thoughts so you can write first and organize later:
 - **Workspace**: Folders you actively maintain (codebases, blogs, vaults). Removing a folder from the workspace **only removes its sidebar entry—it never deletes files on disk**. Dragging a file to another folder moves it on disk.
-- **Archive**: New quick notes start in **Archive → Inbox**. When you are ready to organize them, move them manually from the status bar path menu or context menu (**Move to archive folder…**), or let **Jev filing** suggest the right folder.
-- **Recovery**: Under **Archive → Recovery**, locate a document that has moved or restore its saved text to the Inbox when a copy is available. **Forget record** removes the Jotiva record and its saved text.
+- **Archive**: New quick notes start in **Archive → Unfiled**. When you are ready to organize them, move them manually from the status bar path menu or context menu (**Move to archive folder…**), or let **Jev filing** suggest the right folder.
+- **Recovery**: Under **Archive → Recovery**, locate a document that has moved or restore its saved text to **Unfiled** when a copy is available. **Forget record** removes the Jotiva record and its saved text.
 
 Right-click the file tree background to add a folder. Use the context menu or F2 to rename a workspace folder inline. Drop Markdown or text files from your file manager onto a workspace or archive folder, or copy the files, select the folder, and paste. Jotiva opens the copies and adds a number to duplicate filenames. Drag the divider above Window Notes to resize the file tree and notes panel. Drag the divider between the attached and offline sections to resize them. When Offline is collapsed, drag its divider up to expand it.
 
@@ -98,12 +100,12 @@ AI Filing is **off by default**. When enabled, click **AI Filing** to request a 
 1. In **Settings → AI Filing**, choose **Jev SystemOne** or **OpenAI Chat** and enter a base URL and model name. Remote services require HTTPS. Local development endpoints can use `127.0.0.1` or `[::1]`.
 2. Use **Set up API key…** in the **API key** row to enter your key in the system dialog. The credential store keeps a separate key for each protocol. Optionally add filing preferences and use **Test connection** to check the service. Enable **AI Filing** and save.
 3. Right-click an imported archive folder in the sidebar, open **Archive folder settings…**, fill in its display name and description, and allow AI Filing to suggest the folder.
-4. Open a saved Inbox document or a document you previously filed in Jotiva, then click **AI Filing**. Online mode requires at least 20 letters or digits and sends the selected service up to 6,000 characters of the document, eligible folder names and descriptions, and filing preferences. Local mode generates suggestions on your device. The document stays in place if its current folder is still suitable or no suitable folder is found. Jotiva moves it to a different folder only after you confirm.
+4. Open a saved document from **Unfiled** or an archive folder, then click **AI Filing**. Online mode requires at least 20 letters or digits and sends the selected service up to 6,000 characters of the document, eligible folder names and descriptions, and filing preferences. Local mode generates suggestions on your device. The document stays in place if its current folder is still suitable or no suitable folder is found. Jotiva moves it to a different folder only after you confirm.
 
 <details>
-<summary>Default Inbox folder paths on disk</summary>
+<summary>Default Unfiled folder paths on disk</summary>
 
-Use the status bar or context menu to reveal an Inbox note in your file manager, or browse directly:
+Use the status bar or context menu to reveal an unfiled note in your file manager, or browse directly:
 - **macOS**: `~/Library/Application Support/io.github.lin037.jot.desktop/notes/inbox/`
 - **Windows**: `%APPDATA%\io.github.lin037.jot.desktop\notes\inbox\`
 - **Linux**: `~/.local/share/io.github.lin037.jot.desktop/notes/inbox/` (or replace `~/.local/share` with `$XDG_DATA_HOME`)
@@ -146,7 +148,7 @@ Save multiple profiles under **Settings → Images → Upload profile**. The glo
 Run blog previews, link checks, or Git commands right from the active document's folder without leaving the keyboard:
 - **Open at the active file's path**: Press **`` Ctrl+Shift+` ``** in the main window to return to a terminal session for the current location or start a new one. You can also right-click a folder or tab and choose **New terminal here**.
 - **Persistent sessions**: Switching or closing documents keeps running shells alive. Click **`+`** to start additional sessions, switch sessions from the right-hand list (a tab strip above the output in narrow panes), or rename them via context menu / `F2`.
-- **Drag paths & `JOTIVA_INBOX_DIR`**: Drag a file or document tab into the terminal to insert its escaped path. Scripts can write generated `.md` files into `JOTIVA_INBOX_DIR` (`"$JOTIVA_INBOX_DIR"` in Bash/Zsh, `$env:JOTIVA_INBOX_DIR` in PowerShell) to place them straight in **Archive → Inbox**.
+- **Drag paths & `JOTIVA_INBOX_DIR`**: Drag a file or document tab into the terminal to insert its escaped path. Scripts can write generated `.md` files into `JOTIVA_INBOX_DIR` (`"$JOTIVA_INBOX_DIR"` in Bash/Zsh, `$env:JOTIVA_INBOX_DIR` in PowerShell) to place them straight in **Archive → Unfiled**.
 
 ---
 

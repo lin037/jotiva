@@ -572,6 +572,7 @@ fn filing_note_at<'a>(
 ) -> Result<&'a Note, String> {
     notes
         .filing_note(id, version)
+        .ok()
         .filter(|note| note.location.as_ref() == source)
         .ok_or_else(|| "文档已被编辑或移动，请重新归档".into())
 }
@@ -715,17 +716,14 @@ pub async fn file_note(
         .map_err(|_| "已有两份便签正在归档，请稍后重试")?;
     let model_installed = app.state::<Models>().installed();
     let Some((ticket, config)) = app.library(|data| {
+        let note = data.notes.filing_note(id, version)?;
         let filing = &mut data.filing;
         if !filing.config.enabled || (filing.local_enabled() && !model_installed) {
             return Ok(None);
         }
-        let source = data
-            .notes
-            .filing_note(id, version)
-            .ok_or("请打开已保存的收件箱或归档文档")?
-            .location
-            .clone();
-        let ticket = filing.begin(id, version, source).ok_or("此便签正在归档")?;
+        let ticket = filing
+            .begin(id, version, note.location.clone())
+            .ok_or("此便签正在归档")?;
         Ok::<_, String>(Some((ticket, filing.config.clone())))
     })?
     else {

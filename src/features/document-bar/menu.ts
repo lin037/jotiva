@@ -8,6 +8,14 @@ import { copyText, popupMenu } from "../../desktop/context-menu";
 import { element } from "../../ui/dom";
 import { fileDialog } from "../../ui/file-dialog";
 
+export async function trashNote(name: string, resolveId: () => NoteId | Promise<NoteId>, save?: (id: NoteId) => Promise<void>) {
+  const trash = desktopPlatform.trash;
+  if (await fileDialog(t("将“{name}”移到{trash}？", { name, trash }), t("移到{trash}", { trash })) === undefined) return;
+  const id = await resolveId();
+  await save?.(id);
+  await api.noteAction({ id, action: { kind: "trash" } });
+}
+
 export function noteActions(resolveId: () => NoteId | Promise<NoteId>, name: string, openCopy: (id: NoteId) => unknown, save: (id: NoteId) => Promise<void>) {
   return {
     rename: { label: t("重命名…"), run: async () => {
@@ -22,12 +30,7 @@ export function noteActions(resolveId: () => NoteId | Promise<NoteId>, name: str
       await save(id);
       await openCopy(await api.noteAction({ id, action: { kind: "duplicate" } }));
     } },
-    trash: { label: t("移到{trash}…", { trash: desktopPlatform.trash }), run: async () => {
-      if (await fileDialog(t("将“{name}”移到{trash}？", { name, trash: desktopPlatform.trash }), t("移到{trash}", { trash: desktopPlatform.trash })) === undefined) return;
-      const id = await resolveId();
-      await save(id);
-      await api.noteAction({ id, action: { kind: "trash" } });
-    } },
+    trash: { label: t("移到{trash}…", { trash: desktopPlatform.trash }), run: () => trashNote(name, resolveId, save) },
   };
 }
 

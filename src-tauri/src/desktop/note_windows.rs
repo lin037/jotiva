@@ -12,7 +12,7 @@ pub(super) struct NoteWindow {
     pub pinned: bool,
     pub visible: bool,
     pub dragged: bool,
-    pub search: Option<bool>,
+    pub search: bool,
     pub position: LogicalPosition<f64>,
     pub size: NoteSize,
     pub epoch: u64,
@@ -34,7 +34,7 @@ impl NoteWindow {
             pinned: false,
             visible: false,
             dragged: false,
-            search: None,
+            search: false,
             position,
             size: NoteSize::default(),
             epoch: 0,
@@ -55,11 +55,8 @@ impl NoteWindow {
     pub fn view(&self, id: NoteId, notes: &Notes, from_dock: bool) -> QuickView {
         let view = if !self.visible {
             View::Hidden
-        } else if let Some(tiled) = self.search {
-            View::Search {
-                tiled,
-                host: self.host,
-            }
+        } else if self.search {
+            View::Search { host: self.host }
         } else if self.expanded || from_dock {
             View::Edit {
                 id,
@@ -147,7 +144,7 @@ pub(super) fn open(
     }
     if let Some(note) = state.lock().unwrap().note_windows.get_mut(&id) {
         note.expanded = true;
-        note.search = None;
+        note.search = false;
     }
     update(app, id, true, true)
 }
@@ -223,8 +220,7 @@ pub(super) fn update(
         if let Some(idle) = note.idle.take() {
             idle.abort();
         }
-        let warm =
-            visible && note.search.is_none() && note.painted == Some(note.expanded || from_dock);
+        let warm = visible && !note.search && note.painted == Some(note.expanded || from_dock);
         if visible && !warm {
             note.painted = None;
         }
@@ -233,7 +229,7 @@ pub(super) fn update(
         note.focus = visible.then_some(focus || note.focus == Some(true));
         (
             app.library(|data| note.view(id, &data.notes, from_dock)),
-            note.host.is_some() || note.pinned || note.search.is_some(),
+            note.host.is_some() || note.pinned || note.search,
             warm,
         )
     };
@@ -267,13 +263,14 @@ pub(super) fn presented(window: &WebviewWindow, id: NoteId, epoch: u64) -> Resul
     let Some(focus) = note.focus.take() else {
         return Ok(());
     };
-    let searching = note.search.is_some();
+    let searching = note.search;
     note.painted = (!searching).then_some(note.expanded || from_dock);
-    let size = match note.search {
-        Some(true) => QuickSize::Overview,
-        Some(false) => QuickSize::Search,
-        None if note.expanded || from_dock => QuickSize::Edit,
-        None => QuickSize::Summary,
+    let size = if searching {
+        QuickSize::Search
+    } else if note.expanded || from_dock {
+        QuickSize::Edit
+    } else {
+        QuickSize::Summary
     };
     let dimensions = note.size;
     let mut position = (!searching).then_some(note.position);
@@ -385,7 +382,7 @@ pub(super) fn follow(
                     || desktop.accessibility_panels.contains(&Some(id));
                 let refresh = show
                     && ((reposition && active.is_some() && w.host == active)
-                        || w.search.is_none()
+                        || !w.search
                             && w.painted
                                 .is_some_and(|painted| painted != (w.expanded || from_dock)));
                 (show != w.visible || refresh).then_some((show, id))
@@ -404,12 +401,7 @@ pub(super) fn follow(
 pub(super) fn dismiss(app: &AppHandle, id: NoteId) -> Result<(), String> {
     let state = app.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
-    if desktop.dock_note == Some(id)
-        && desktop
-            .note_windows
-            .get(&id)
-            .is_some_and(|w| w.search.is_none())
-    {
+    if desktop.dock_note == Some(id) && desktop.note_windows.get(&id).is_some_and(|w| !w.search) {
         desktop.dock_note = None;
         let active = desktop.active_host;
         drop(desktop);
@@ -418,7 +410,7 @@ pub(super) fn dismiss(app: &AppHandle, id: NoteId) -> Result<(), String> {
     let Some(note) = desktop.note_windows.get_mut(&id) else {
         return Ok(());
     };
-    let editing = note.search.take().is_some() && note.expanded;
+    let editing = std::mem::take(&mut note.search) && note.expanded;
     if !editing {
         note.expanded = false;
     }
@@ -498,7 +490,7 @@ pub(super) fn close(window: &WebviewWindow, id: NoteId, epoch: u64) -> Result<()
         return Ok(());
     }
     if !quitting
-        && (note.search.is_some()
+        && (note.search
             || note.expanded
                 && app
                     .state::<Mutex<super::Settings>>()
@@ -545,7 +537,7 @@ pub(super) fn retire(app: &AppHandle, ids: &[NoteId]) {
             continue;
         };
         note.host = None;
-        note.search = None;
+        note.search = false;
         if let Some(idle) = note.idle.take() {
             idle.abort();
         }

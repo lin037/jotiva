@@ -109,8 +109,6 @@
     --jot-list-marker-gap: .5em;
     --jot-task-box-size: 1em;
     --jot-editor-fold-mark-size: .46rem;
-    --jot-grid-card-width: 13.5rem;
-    --jot-grid-card-height: 7.1rem;
   }
 
   :root[data-jot-scheme="dark"] {

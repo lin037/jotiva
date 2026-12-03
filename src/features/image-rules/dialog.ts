@@ -198,7 +198,7 @@ export async function manageFolderImages(path: string, origin: HTMLElement, opti
   }
 
   function render() {
-    bindLabel(name, "text", () => path === inboxPath ? t("收件箱") : imageFolderName(path));
+    bindLabel(name, "text", () => path === inboxPath ? t("未归档") : imageFolderName(path));
     name.title = displayPath(path);
     const effective = snapshot.folder?.effectiveRule;
     bindLabel(context, "text", () => {

@@ -50,7 +50,7 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         desktop::dock::recent_attachment,
         desktop::dock::active_notes,
         quick::remove_reference,
-        desktop::dock::overview_pin,
+        desktop::dock::pin_active_note,
         desktop::dock::workspace_request,
         desktop::dock::take_workspace_requests,
         settings::palette_theme,

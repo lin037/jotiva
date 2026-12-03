@@ -500,23 +500,19 @@ char *jot_recent_choice(int pid, uint64_t excluded) {
 }
 
 // 0 means the drag stayed in Jotiva, -1 is the desktop, -2 is an unidentified external window.
-int64_t jot_source_at_drop(void) {
-    bool switched = drag_in_progress && drag_target_pid != 0 && drag_target_pid != getpid() &&
-        drag_target_pid == NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
-    bool cancelled = drag_in_progress && drag_cancelled;
-    jot_drag_ended();
-    if (cancelled) return 0;
-    if (switched) return jot_focused_choice();
-    NSInteger hit = [NSWindow windowNumberAtPoint:NSEvent.mouseLocation belowWindowWithWindowNumber:0];
+static int64_t drop_choice_at(NSPoint point) {
+    NSInteger hit = [NSWindow windowNumberAtPoint:point belowWindowWithWindowNumber:0];
+    if (hit <= 0) return -1;
     NSArray *visible = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, (CGWindowID)hit));
     for (NSDictionary *item in visible) {
+        NSNumber *number = item[(__bridge NSString *)kCGWindowNumber];
+        if (number.integerValue != hit) continue;
         NSInteger layer = [item[(__bridge NSString *)kCGWindowLayer] integerValue];
         if (layer < 0) return -1;
         pid_t pid = [item[(__bridge NSString *)kCGWindowOwnerPID] intValue];
         if (pid == getpid()) return 0;
         if (layer != 0 || !AXIsProcessTrusted()) return -2;
         NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
-        NSNumber *number = item[(__bridge NSString *)kCGWindowNumber];
         for (NSDictionary *row in JotWindowIdentities(app, JotSystemWindows(kCGWindowListOptionAll))) {
             if ([row[@"cgId"] isEqual:number]) {
                 return issue_drop_choice(row);
@@ -524,7 +520,22 @@ int64_t jot_source_at_drop(void) {
         }
         return -2;
     }
-    return -1;
+    return -2;
+}
+
+int64_t jot_source_at_drop(void) {
+    bool cancelled = drag_in_progress && drag_cancelled;
+    pid_t switched = drag_in_progress ? drag_target_pid : 0;
+    jot_drag_ended();
+    if (cancelled) return 0;
+    int64_t hit = drop_choice_at(NSEvent.mouseLocation);
+    // A window on another display can be under the pointer while a different
+    // window has focus. Only use the switched app when there is no external hit.
+    if ((hit == 0 || hit == -1) && switched && switched != getpid()) {
+        NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+        if (front.processIdentifier == switched) return choice_for_app(front, 0);
+    }
+    return hit;
 }
 
 static NSDictionary *observed_entry(uint64_t host) {

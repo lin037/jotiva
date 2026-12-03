@@ -41,8 +41,9 @@ def verify_language(browser, url):
     expect(workspace.locator('[data-jot-toolbar-command="format.bold"]')).to_have_attribute("aria-label", "Bold")
     workspace.locator('[aria-controls="workspace-terminal"]').hover()
     expect(workspace.locator(".jot-tooltip:popover-open")).to_have_text("Terminal")
-    settings.get_by_role("button", name="Notes & Windows", exact=True).click()
-    expect(settings.get_by_role("heading", name="Note shortcuts", exact=True)).to_be_visible()
+    settings.get_by_role("button", name="Note Windows", exact=True).click()
+    expect(settings.get_by_role("heading", name="Global shortcuts", exact=True)).to_be_visible()
+    expect(settings.get_by_role("heading", name="In-app shortcuts", exact=True)).to_be_visible()
     expect(settings.get_by_role("heading", name="Windows and drawer", exact=True)).to_be_visible()
     expect(settings.get_by_role("combobox", name="Drawer position")).to_have_value("right")
     settings.get_by_role("button", name="Images", exact=True).click()
@@ -117,6 +118,17 @@ def verify_shortcut_settings(browser, url):
     settings.get_by_role("button", name="快捷键", exact=True).click()
     find = settings.get_by_role("searchbox", name="搜索操作或快捷键")
     record = settings.locator("#key-local-sidebar")
+    fixed_summary = settings.locator("summary").filter(has_text="内置导航与系统快捷键（只读）")
+    fixed = settings.locator("details").filter(has=fixed_summary)
+    chevron = fixed_summary.locator(".jot-chevron")
+    expect(chevron).to_be_visible()
+    assert fixed_summary.evaluate("el => getComputedStyle(el).listStyleType") == "none"
+    closed_icon = chevron.evaluate("el => getComputedStyle(el).transform")
+    fixed_summary.press("Enter")
+    expect(fixed).to_have_attribute("open", "")
+    assert chevron.evaluate("el => getComputedStyle(el).transform") != closed_icon
+    fixed_summary.press("Enter")
+    expect(fixed).not_to_have_attribute("open", "")
     expect(settings.get_by_role("button", name="保存快捷键", exact=True)).to_have_count(0)
     find.fill("侧栏")
     expect(record).to_be_visible()
@@ -174,12 +186,15 @@ def verify_shortcut_settings(browser, url):
     expect(search_key).to_have_attribute("aria-pressed", "true")
     settings.keyboard.press("F6")
     expect(find).to_have_value("F6")
+    expect(fixed).to_have_attribute("open", "")
     expect(settings.get_by_text("切换界面区域（前进 / 后退）")).to_be_visible()
     search_key.click()
     expect(search_key).to_have_attribute("aria-pressed", "true")
     find.click()
     settings.wait_for_function("window.captureSession === null")
     expect(search_key).to_have_attribute("aria-pressed", "false")
+    find.fill("")
+    expect(fixed).not_to_have_attribute("open", "")
     find.fill("侧栏")
     record.click()
     expect(record).to_have_text("正在录入…")
@@ -220,13 +235,13 @@ def verify_shortcut_settings(browser, url):
     settings.get_by_role("button", name="恢复默认", exact=True).click()
     expect(side).to_have_attribute("aria-keyshortcuts", "Shift+Meta+L")
     expect(quick).to_have_text("⌃⇧空格")
-    windows_tab = settings.get_by_role("button", name="便签与窗口", exact=True)
+    windows_tab = settings.get_by_role("button", name="便签窗口", exact=True)
     shortcuts_tab = settings.get_by_role("button", name="快捷键", exact=True)
     windows_tab.click()
     page = settings.locator(".settings-page:visible")
-    group = page.locator(".settings-group").filter(has=settings.get_by_role("heading", name="便签快捷键"))
+    group = page.locator(".settings-group").filter(has=settings.get_by_role("heading", name="全局快捷键", exact=True))
     assert group.locator("[data-command]").evaluate_all("rows => rows.map(row => row.dataset.command)") == [
-        "global:quick", "global:standalone", "global:dock", "global:focusNote",
+        "global:quick", "global:standalone", "global:focusNote", "global:search", "global:dock",
     ]
     inline_dock = group.locator('[data-command="global:dock"] .recording-key')
     dock = settings.locator("#key-dock")
@@ -253,6 +268,38 @@ def verify_shortcut_settings(browser, url):
     settings.keyboard.press("Alt+ArrowRight")
     expect(inline_dock).to_have_text("⌥→")
 
+    in_app = page.locator(".settings-group").filter(has=settings.get_by_role("heading", name="应用内快捷键"))
+    assert in_app.locator("[data-command]").evaluate_all("rows => rows.map(row => row.dataset.command)") == [
+        "move", "fileNote", "search", "toggleReferences", "main", "quickStatus", "pin", "returnHost", "attach", "locate", "dockWindow",
+    ]
+    status_row = in_app.locator('[data-command="quickStatus"]')
+    inline_status = status_row.locator(".recording-key")
+    shared_status = settings.locator("#key-local-quickStatus")
+    expect(inline_status).to_have_text("⇧⌘A")
+    inline_status.click()
+    expect(inline_status).to_have_text("正在录入…")
+    settings.keyboard.press("Meta+Shift+r")
+    expect(status_row.get_by_role("status")).to_have_text("该快捷键已被「切回关联应用」使用")
+    status_row.get_by_role("button", name="取消", exact=True).click()
+    expect(inline_status).to_have_text("⇧⌘A")
+    inline_status.click()
+    expect(inline_status).to_have_text("正在录入…")
+    settings.keyboard.press("Meta+Shift+j")
+    expect(inline_status).to_have_text("⇧⌘J")
+    shortcuts_tab.click()
+    expect(shared_status).to_have_text("⇧⌘J")
+    shared_status.click()
+    expect(shared_status).to_have_text("正在录入…")
+    settings.keyboard.press("Meta+Alt+j")
+    expect(shared_status).to_have_text("⌥⌘J")
+    windows_tab.click()
+    expect(inline_status).to_have_text("⌥⌘J")
+    fixed_note = page.locator("summary").filter(has_text="内置快捷键（只读）")
+    expect(fixed_note.locator(".jot-chevron")).to_be_visible()
+    fixed_note.click()
+    expect(page.get_by_text("折叠便签或离开便签查找", exact=True)).to_be_visible()
+    fixed_note.click()
+
     behaviors = page.locator(".settings-group").filter(has=settings.get_by_role("heading", name="窗口与抽屉"))
     expect(behaviors.get_by_role("combobox")).to_have_count(2)
     expect(page.locator("#note-capture, #dock-hover")).to_have_count(0)
@@ -269,6 +316,7 @@ def verify_shortcut_settings(browser, url):
     settings.reload()
     windows_tab.click()
     expect(inline_dock).to_have_text("⌥→")
+    expect(inline_status).to_have_text("⌥⌘J")
     expect(settings.locator("#dock-edge")).to_have_value("left")
     expect(settings.locator("#note-close")).to_have_value("collapse")
     context.close()
@@ -536,7 +584,7 @@ def verify_settings_help(browser, url):
     for section, label, text in (
         ("界面外观", "查看自定义 CSS 说明", "所有主题"),
         ("编辑选项", "查看预览标签说明", "双击标签"),
-        ("便签与窗口", "查看关闭便签窗口说明", "收件箱"),
+        ("便签窗口", "查看关闭便签窗口说明", "重新打开便签"),
         ("图片管理", "查看图片压缩说明", "PNG/JPEG"),
         ("AI 智能归档", "查看接口格式说明", "/v1/chat/completions"),
         ("快捷键", "查看快捷键录入说明", "按下新组合键"),

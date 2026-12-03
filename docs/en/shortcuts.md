@@ -18,10 +18,10 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 | --- | --- | --- |
 | Open Quick Note (global) | `Control+Shift+Space` | `Ctrl+Shift+Space` |
 | New note attached to the current app | `Option+Shift+Space` | `Alt+Shift+Space` |
-| Find notes and documents (and jump to host window) | `⌘K` | `Ctrl+K` |
+| Find notes and documents within Jotiva | `⌘K` | `Ctrl+K` |
+| Open floating search from another app (global) | `⌃⇧K` | `Ctrl+Shift+K` |
 | Return focus to host window | `⇧⌘R` | `Ctrl+Shift+R` |
 | Return to main window | `` ⌘` `` | `` Ctrl+` `` |
-| Tile notes | `⇧⌘O` | `Ctrl+Shift+F8` |
 | Focus reference search / close while inside | `⇧⌘Y` | `Ctrl+Shift+Y` |
 | Select reference / insert and return to document | `↑ ↓` / `Enter` | `↑ ↓` / `Enter` |
 | Insert and keep selecting references | `⌘Enter` | `Ctrl+Enter` |
@@ -88,4 +88,4 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 
 ## 4. Customizing Shortcuts
 
-In **Settings → Shortcuts**, filter by action name or key combination. Click a configurable shortcut, press the new key chord, and click **Save shortcuts** (press `Esc` to cancel recording). Actions marked **Unassigned** (such as **Renumber ordered list**, **Expand all sections**, or global **Focus the window’s note**, **Find notes and documents**, and **Dock right or restore**) can also be assigned keys here.
+In **Settings → Shortcuts**, filter by action name or key combination. Click a configurable shortcut and press the new key combination to save it automatically (`Esc` cancels recording). You can also assign a shortcut to actions marked **Unassigned**. **Settings → Note Windows** shows the note shortcuts and shares their settings with the Shortcuts page.

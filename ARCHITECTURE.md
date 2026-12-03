@@ -90,7 +90,7 @@ pub(crate) fn result(response: &Value) -> Option<String> {
 }
 ```
 
-归档任务是可运行的参考。OpenAI Chat 首选 JSON Schema。服务返回 400、422、501 或仅回复普通文本时，依次尝试工具调用和 JSON 提示词。每次发送前重新校验请求条件，成功解析后按端点和模型在本次运行内记住模式。Chat 返回候选键、短理由和置信度；低置信度保留在收件箱。Jev 只读取 SystemOne 的 `answers.destination`。其选择题说明在 `systemone_destination.md`，Chat 的系统提示词另存于 `chat_destination.md`。自定义完整端点接收 Chat 消息并返回结构化正文。已有任务见 [filing.rs](src-tauri/src/ai/tasks/filing.rs)。
+归档任务是可运行的参考。OpenAI Chat 首选 JSON Schema。服务返回 400、422、501 或仅回复普通文本时，依次尝试工具调用和 JSON 提示词。每次发送前重新校验请求条件，成功解析后按端点和模型在本次运行内记住模式。Chat 返回候选键、短理由和置信度；低置信度时文档留在原目录。Jev 只读取 SystemOne 的 `answers.destination`。其选择题说明在 `systemone_destination.md`，Chat 的系统提示词另存于 `chat_destination.md`。自定义完整端点接收 Chat 消息并返回结构化正文。已有任务见 [filing.rs](src-tauri/src/ai/tasks/filing.rs)。
 
 ## 本地验证
 

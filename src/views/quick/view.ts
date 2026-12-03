@@ -5,11 +5,14 @@ import { onWindowEvent, onDesktopEvent } from "../../api/events";
 import * as api from "../../api";
 import { events, type EditorCursor, type NoteId, type QuickView } from "../../api";
 import { bindWindowShortcuts } from "../../desktop/shortcuts";
+import { titlebar } from "../../desktop/titlebar";
+import { localized } from "../../i18n";
 import { saveBeforeClose } from "../../desktop/window-actions";
 import { NoteEditor } from "../../editor/note-editor";
 import { clearError, element, report, root } from "../../ui/dom";
 import { documentStatus } from "../../ui/document-status";
-import { noteCenter, openCenter, overview } from "../../features/note-center/center";
+import { openCommandPalette } from "../../features/note-center/center";
+import { noteList } from "../../features/note-list/list";
 import { documentPath } from "../../features/document-bar/menu";
 import "./quick.css";
 
@@ -27,7 +30,7 @@ export async function mount() {
   const queue = createTaskQueue();
   let editor: NoteEditor | undefined;
   let cursor: { id: NoteId; state: EditorCursor } | undefined;
-  let search: ReturnType<typeof noteCenter> | ReturnType<typeof overview> | undefined;
+  let search: ReturnType<typeof noteList> | undefined;
   let switchingEpoch: number | undefined;
   let parked = false;
   let attached = false;
@@ -67,9 +70,9 @@ export async function mount() {
     await editor?.save();
     if (epoch === latest) await api.newQuick({ epoch });
   }
-  const find = (tiled = false) => leaveView(() => {
+  const find = () => leaveView(() => {
     if (!editPane.hidden) editor?.rememberViewport();
-    return api.showFind({ tiled });
+    return api.showFind();
   });
 
   function showNote(next: NonNullable<typeof chrome>) {
@@ -162,9 +165,12 @@ export async function mount() {
     }
     if (view.kind === "search") {
       search?.dispose();
-      search = view.tiled ? overview() : noteCenter(view.host, centerActions, () => api.dismissQuick());
+      search = noteList(id => api.locate({ id }), { host: view.host });
+      const header = element("header", "quick-titlebar jot-titlebar quick-results-titlebar");
+      header.append(element("h1", "quick-title", localized("查找便签和文档")));
+      titlebar(header, true);
       noteSlot.hidden = true;
-      otherPane.replaceChildren(search.panel);
+      otherPane.replaceChildren(header, search.panel);
       search.focus();
       return;
     }
@@ -220,7 +226,7 @@ export async function mount() {
     file:() => editor ? editor.file() : api.workspaceRequest({action:"file"}),
     terminal:() => api.workspaceRequest({action:"terminal"}),
   };
-  const palette = () => openCenter(centerActions,true);
+  const palette = () => openCommandPalette(centerActions);
   const currentNote = () => editor?.id ?? (noteSlot.hidden ? undefined : chrome?.id);
   const main = () => afterSave(() => api.showMain({ id: currentNote() }));
   const pin = () => { if (!noteSlot.hidden) return chrome?.togglePin(); };
@@ -234,8 +240,7 @@ export async function mount() {
       return attached ? returnHost : undefined;
     },
     save: () => editor?.save(),
-    search: () => find(),
-    overview: () => find(true),
+    search: find,
     settings: () => api.showSettings(),
     quit: () => api.quit(),
   }, collapse);
@@ -259,7 +264,7 @@ export async function mount() {
     onDesktopEvent(events.notesChanged, () => { void search?.refresh().catch(report); void refreshDrawer?.().catch(report); }),
     onWindowEvent(events.editorAction, ({ payload }) => {
       const actions: Record<string, () => unknown> = {
-        "command.palette":palette, main, pin, "return-host": returnHost, "new-quick": create, new: () => !noteSlot.hidden && create(), save: () => editor?.save(), file: () => editor?.file(), find: () => find(), overview: () => find(true),
+        "command.palette":palette, main, pin, "return-host": returnHost, "new-quick": create, new: () => !noteSlot.hidden && create(), save: () => editor?.save(), file: () => editor?.file(), find,
       };
       void Promise.resolve().then(() => {
         const action = actions[payload];

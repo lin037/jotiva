@@ -40,8 +40,7 @@ pub fn quick_view(app: &AppHandle, label: &str) -> QuickView {
                 .map(|card| card.source),
         },
         Mode::Dock => View::Dock,
-        Mode::Search(tiled) => View::Search {
-            tiled,
+        Mode::Search => View::Search {
             host: desktop
                 .search_from
                 .or(desktop.target)
@@ -84,7 +83,7 @@ pub(super) fn transition(
             desktop.painted = None;
         }
         desktop.pending_locate = None;
-        if matches!(desktop.mode, Mode::Search(_)) && !matches!(mode, Mode::Search(_)) {
+        if matches!(desktop.mode, Mode::Search) && !matches!(mode, Mode::Search) {
             desktop.before_search = Mode::Hidden;
             desktop.search_from = None;
         }
@@ -210,15 +209,14 @@ pub(super) fn present(app: &AppHandle, window: &WebviewWindow, focus: bool) -> R
     drop(desktop);
     let size = match mode {
         Mode::Dock => QuickSize::DockDrawer(
-            active_notes(app.clone())
+            active_notes(app.clone(), None)
                 .into_iter()
                 .filter(|n| !n.note.attached || n.current)
                 .count(),
         ),
         Mode::Summary(_) => QuickSize::Summary,
         Mode::Edit(_) => QuickSize::Edit,
-        Mode::Search(false) => QuickSize::Search,
-        Mode::Search(true) => QuickSize::Overview,
+        Mode::Search => QuickSize::Search,
         Mode::Hidden => return Ok(()),
     };
     windows::present(window, size, target, docked, offset, dimensions, focus)
@@ -477,7 +475,7 @@ pub(super) fn edit(app: &AppHandle, id: NoteId) -> Result<(), String> {
             target.map_or(summary, |t| desktop.restored_mode(summary, t.id))
         };
         let desktop_can_restore = desktop.pinned.is_none() && desktop.standalone.is_none()
-            || matches!(previous_mode, Mode::Search(_));
+            || matches!(previous_mode, Mode::Search);
         let host = if existing {
             desktop.note_windows[&id].host
         } else {

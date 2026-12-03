@@ -262,30 +262,35 @@ async function checkReferences() {
   await record("references-verified", {attached:notes.length});
 }
 
-async function checkOverview() {
+async function checkActiveSearch() {
   if (label === "main") {
-    await run("create_from_text", {text:"saved in the inbox"});
-    await run("show_find", {tiled:true});
+    await run("create_from_text", {text:"unfiled search fixture"});
+    await run("show_find");
   } else if (label === "quick") {
-    const empty = () => document.querySelector(".overview-empty")?.textContent === "暂无活跃便签" &&
-      !document.querySelector(".overview-card");
-    await wait(empty, "saved inbox notes do not appear in the overview", 6000);
+    const tab = await wait(() => [...document.querySelectorAll(".note-search-tabs [role=tab]")]
+      .find(tab => tab.textContent === "便签"), "notes search tab");
+    tab.click();
+    const results = () => document.querySelector(".note-browser [role=listbox]");
+    const desktopNotes = () => results()?.querySelector('[role="group"][aria-label="桌面全局便签"]');
+    const savedNote = () => results()?.querySelector('[role="group"][aria-label="未归档"]')
+      ?.textContent.includes("unfiled search fixture");
+    await wait(() => savedNote() && !desktopNotes(), "saved notes are shown separately from desktop notes", 6000);
     await run("new_global_note");
-    await wait(() => document.querySelector(".note-search-heading")?.textContent === "桌面全局便签" &&
-      document.querySelectorAll(".overview-card").length === 1, "overview lists only the new global note");
-    await record("overview-active", {});
-    await wait(empty, "overview clears when the global note closes");
-    await record("overview-empty", {});
+    await wait(() => desktopNotes()?.querySelectorAll("[role=option]").length === 1 && savedNote(),
+      "the new desktop note appears above saved notes");
+    await record("active-search-listed", {});
+    await wait(() => !desktopNotes() && savedNote(), "the desktop group clears when the global note closes");
+    await record("active-search-empty", {});
   } else if (label.startsWith("quick-")) {
-    await wait(async () => (await run("list_notes", {query:"#probe:overview-active", offset:0})).items.length,
-      "overview received the global note");
+    await wait(async () => (await run("list_notes", {query:"#probe:active-search-listed", offset:0})).items.length,
+      "active search received the global note");
     const {epoch} = await run("quick_view");
     await run("close_quick", {epoch});
   }
 }
 
 async function check() {
-  if (options.has("overview")) return checkOverview();
+  if (options.has("active-search")) return checkActiveSearch();
   if (options.has("host-relaunch")) {
     if (label === "main") {
       await record("main-ready", {});
@@ -306,17 +311,20 @@ async function check() {
       await record("host-missing", {});
       await wait(() => attached(true), "original source restored after host relaunch");
       await record("host-restored", {});
-      await run("show_find", {tiled:true});
+      await run("show_find");
     } else if (label === "quick") {
-      const bar = await wait(() => document.querySelector(".overview-titlebar"), "overview title bar", 90000);
+      const bar = await wait(() => {
+        const header = document.querySelector(".quick-results-titlebar");
+        return header?.textContent.trim() === "查找便签和文档" && header;
+      }, "search title bar", 90000);
       const position = () => run("plugin:window|outer_position", {label});
-      await wait(() => document.hasFocus(), "overview focused");
+      await wait(() => document.hasFocus(), "search window focused");
       const start = await position();
       const scale = await run("plugin:window|scale_factor", {label});
       const rect = bar.getBoundingClientRect();
-      await record("overview-drag", {x:start.x/scale + rect.width/2, y:start.y/scale + rect.height/2});
-      await wait(async () => Math.abs((await position()).x - start.x) > 10, "overview moved");
-      await record("overview-moved", {});
+      await record("search-drag", {x:start.x/scale + rect.width/2, y:start.y/scale + rect.height/2});
+      await wait(async () => Math.abs((await position()).x - start.x) > 10, "search window moved");
+      await record("search-moved", {});
     }
     return;
   }

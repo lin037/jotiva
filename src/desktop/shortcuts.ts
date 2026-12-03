@@ -8,7 +8,7 @@ import editorRows from "./shortcut-editor.json";
 import referenceRows from "./shortcut-reference.json";
 import { report } from "../ui/dom";
 
-export interface ShortcutCommand { id: string; label: string; group: string; key: string | null; desktopKey?: string | null; menu?: string; editor?: string }
+export interface ShortcutCommand { id: string; label: string; group: string; key: string | null; desktopKey?: string | null; menu?: string; editor?: string; noteWindow?: boolean }
 export const commands: ShortcutCommand[] = [...commandRows, ...editorRows].map((row: ShortcutCommand) => {
   const key = desktopPlatform.shortcutSymbols ? row.key : row.desktopKey ?? row.key;
   return {...row, key: key?.replace("Primary", desktopPlatform.primary) ?? null};
@@ -123,9 +123,11 @@ export function bindWindowShortcuts(handlers: Partial<Record<string, Handler>>, 
     if (event.defaultPrevented || event.repeat || event.isComposing || document.querySelector("dialog[open]")) return;
     const chord = chordForEvent(event);
     const action = actions.get(chord);
+    const search = action === "search" || action === "command.palette";
+    if (!search && event.target instanceof Element && event.target.closest('[data-window-shortcuts="search"]')) return;
     // Respect local remaps before the editor handles its context-specific keys.
     if (action !== "terminal" && event.target instanceof Element && event.target.closest(".terminal-screen")) return;
-    const beforeEditor = action === "command.palette" || action === "search" || action === "terminal" || action === "nextTab" || action === "previousTab" || action === "returnHost" || !!(action && local[action]);
+    const beforeEditor = search || action === "terminal" || action === "nextTab" || action === "previousTab" || action === "returnHost" || !!(action && local[action]);
     if (capture !== beforeEditor) return;
     const handle = action ? handlers[action] : chord === "Escape" ? escape : undefined;
     if (!handle) return;

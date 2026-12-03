@@ -10,7 +10,7 @@ import time
 from .harness import HERE, TARGET, build_test_app, record_markdown
 
 
-def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, references, host_relaunch, overview):
+def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, references, host_relaunch, active_search):
     subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wno-deprecated-declarations", str(HERE / "fixture.m"),
                     "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "Carbon",
                     "-o", str(work / "fixture")], check=True)
@@ -39,9 +39,9 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, referen
         raise TimeoutError((kind, [p.name for p in (data / "notes" / "inbox").glob("probe-*.md")]))
 
     try:
-        if overview:
-            stage("overview-empty")
-            print("The overview excluded saved inbox notes and tracked the open global note until it closed.", flush=True)
+        if active_search:
+            stage("active-search-empty")
+            print("Notes search kept unfiled notes visible and updated the desktop group when a note closed.", flush=True)
             return
         stage("main-ready")
         fixture = subprocess.Popen([work / "fixture", str(app.pid), "space" if repeat_shortcut else "u"], stdin=subprocess.PIPE,
@@ -64,11 +64,11 @@ def check(work, data, binary, keep_main, repeat_shortcut, restart, dock, referen
                                        stdout=subprocess.PIPE, text=True)
             assert response().startswith("ready ")
             stage("host-restored")
-            point = stage("overview-drag")
+            point = stage("search-drag")
             send(f"movecard {point['x']} {point['y']}")
             assert response() == "drag sent"
-            stage("overview-moved")
-            print("Host relaunched with a new PID. The original source returned to the live lane, and the overview moved by its title bar.", flush=True)
+            stage("search-moved")
+            print("Host relaunched with a new PID. The original source returned to the live lane, and the search window moved by its title bar.", flush=True)
             return
         if references:
             send("A")
@@ -165,9 +165,9 @@ if __name__ == "__main__":
     cli.add_argument("--main-open", action="store_true", help="Also check that Jotiva's main window stays behind the host")
     cli.add_argument("--repeat-shortcut", action="store_true", help="Create both notes with the default global shortcut")
     cli.add_argument("--restart", action="store_true", help="Verify both attached windows return after restarting Jotiva")
-    cli.add_argument("--host-relaunch", action="store_true", help="Relaunch a documentless host and drag the overview title bar")
+    cli.add_argument("--host-relaunch", action="store_true", help="Relaunch a documentless host and drag the search window title bar")
     cli.add_argument("--dock", action="store_true", help="Check folded picker, individual dock rows and group restoration")
-    cli.add_argument("--overview", action="store_true", help="Check that the overview excludes saved inbox notes and updates when a global note closes")
+    cli.add_argument("--active-search", action="store_true", help="Check notes search for saved and open notes")
     cli.add_argument("--references", action="store_true", help="Toggle the reference panel with two attached notes and insert into the focused editor")
     options = cli.parse_args()
     keep_main = options.main_open
@@ -186,9 +186,9 @@ if __name__ == "__main__":
             query += "&references=1"
         if options.dock:
             query += "&dock=1"
-        if options.overview:
-            query += "&overview=1"
+        if options.active_search:
+            query += "&active-search=1"
         data = work / "data"
         binary = build_test_app(work, identifier, 1, probe=HERE / "sibling-windows.js", query=query, data=data)
         check(work, data, binary, keep_main, options.repeat_shortcut, options.restart, options.dock,
-              options.references, options.host_relaunch, options.overview)
+              options.references, options.host_relaunch, options.active_search)

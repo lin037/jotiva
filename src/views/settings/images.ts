@@ -121,7 +121,7 @@ export function mountImageSettings(page: HTMLElement) {
   let inboxPath = "";
   let folderGroups: Parameters<typeof pickRuleFolder>[1] = [];
   const dirty = () => globalValues(draft) !== globalValues(saved.config);
-  const folderName = (path: string) => path === inboxPath ? t("收件箱") : imageFolderName(path);
+  const folderName = (path: string) => path === inboxPath ? t("未归档") : imageFolderName(path);
 
   function applyDestination() {
     const { path, absolute } = imagePath(directory.input.value);

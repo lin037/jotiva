@@ -100,8 +100,8 @@ impl Folders {
 
     pub fn save(&mut self, input: FolderInput, has_documents: bool) -> Result<Folder, String> {
         let name = input.name.trim();
-        if name.is_empty() || name == "收件箱" {
-            return Err("请输入文件夹名称，「收件箱」由 Jotiva 管理".into());
+        if name.is_empty() || name == "未归档" {
+            return Err("请输入文件夹名称，「未归档」由 Jotiva 管理".into());
         }
         if !input.path.is_absolute() {
             return Err("请选择一个已有的文件夹".into());

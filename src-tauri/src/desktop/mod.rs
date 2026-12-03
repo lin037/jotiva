@@ -46,7 +46,7 @@ enum Mode {
     Hidden,
     Summary(NoteId),
     Edit(NoteId),
-    Search(bool),
+    Search,
     Dock,
 }
 
@@ -180,7 +180,7 @@ impl Desktop {
     }
 
     fn floats_above(&self) -> bool {
-        matches!(self.mode, Mode::Search(_) | Mode::Dock)
+        matches!(self.mode, Mode::Search | Mode::Dock)
             || self.target.is_some()
             || self.pinned.is_some()
     }
@@ -330,40 +330,38 @@ pub fn recent_document(app: &AppHandle) -> Option<NoteId> {
         .copied()
 }
 
-pub fn find_from(window: &WebviewWindow, tiled: bool) -> Result<(), String> {
+pub fn find_from(window: &WebviewWindow) -> Result<(), String> {
     let Some(id) = windows::note_id(window.label()) else {
-        return show_find(window.app_handle(), tiled);
+        return show_find(window.app_handle());
     };
     let state = window.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
     let note = desktop.note_windows.get_mut(&id).ok_or("便签已关闭")?;
-    if note.search == Some(tiled) {
+    if note.search {
         drop(desktop);
         return note_windows::dismiss(window.app_handle(), id);
     }
-    note.search = Some(tiled);
+    note.search = true;
     drop(desktop);
     note_windows::update(window.app_handle(), id, true, true)
 }
 
-pub fn show_find(app: &AppHandle, tiled: bool) -> Result<(), String> {
+pub fn show_find(app: &AppHandle) -> Result<(), String> {
     let target = Native::focused(false);
     let state = app.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
-    if desktop.mode == Mode::Search(tiled) {
+    if desktop.mode == Mode::Search {
         drop(desktop);
         return dismiss(app);
     }
-    if !matches!(desktop.mode, Mode::Search(_)) {
-        desktop.search_from = (!target.own_app).then_some(target);
-        if !target.own_app && !desktop.keeps_visible() {
-            desktop.origin = target.pid;
-            desktop.target = (target.id != 0).then_some(target);
-        }
-        desktop.before_search = desktop.mode;
+    desktop.search_from = (!target.own_app).then_some(target);
+    if !target.own_app && !desktop.keeps_visible() {
+        desktop.origin = target.pid;
+        desktop.target = (target.id != 0).then_some(target);
     }
+    desktop.before_search = desktop.mode;
     drop(desktop);
-    transition(app, Mode::Search(tiled), true, false)
+    transition(app, Mode::Search, true, false)
 }
 
 pub fn counts(app: &AppHandle) -> WindowCounts {
@@ -472,7 +470,7 @@ pub fn note_saved(app: &AppHandle, id: NoteId) {
     let summary = desktop
         .note_windows
         .get(&id)
-        .is_some_and(|w| w.visible && !w.expanded && w.search.is_none());
+        .is_some_and(|w| w.visible && !w.expanded && !w.search);
     let current = desktop.mode;
     drop(desktop);
     if summary {

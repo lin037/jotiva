@@ -13,9 +13,8 @@ import { NoteEditor } from "../../editor/note-editor";
 import { bindWindowMenu, icon, iconButton } from "../../ui/chrome";
 import { button, element, report, root } from "../../ui/dom";
 import { documentStatus } from "../../ui/document-status";
-import { openCenter } from "../../features/note-center/center";
+import { noteCenter } from "../../features/note-center/center";
 import { referencePanel } from "./reference-panel";
-import { noteList } from "../../features/note-list/list";
 import { currentAppearance, onAppearanceChange } from "../../appearance/preferences";
 import { tabNavigation } from "./navigation";
 import { documentTabs, type OpenMode } from "./document-tabs";
@@ -242,11 +241,18 @@ export async function mount() {
   const sidebar = shortcutHint(iconButton("sidebar", localized("显示或隐藏侧栏"), localized("侧栏"), toggleSidebar), "sidebar");
   sidebar.setAttribute("aria-pressed", "true");
   const add = shortcutHint(iconButton("compose", localized("新建文档"), localized("新建文档"), create), "newDocument");
-  const finder = noteList(async (id, card) => {
-    if (!card.attached) return open(id, "preview");
-    await editor?.save();
-    await api.locate({ id });
-  }, { onDismiss: () => editor?.focus() });
+  const showSearch = () => finder.focus();
+  const finder = noteCenter(null, {
+    command: id => editor?.command(id), file: () => editor?.file(),
+    terminal: async () => (await panel()).toggle(),
+  }, () => editor?.focus(), {
+    async onChoose(id, hit) {
+      if (!hit.attached && !("pinned" in hit)) return open(id, "preview");
+      await editor?.save();
+      await api.locate({ id });
+    },
+    placement: "inline",
+  });
   finder.panel.classList.add("workspace-search", "jot-search");
   finder.panel.setAttribute("role", "search");
   bindLabel(finder.panel, "aria-label", localized("搜索便签和文档"));
@@ -254,9 +260,6 @@ export async function mount() {
   searchField.append(icon("search"), finder.input, shortcutHint(element("kbd", "workspace-search-key"), "search"));
   finder.panel.prepend(searchField);
   finder.panel.dataset.noDrag = "";
-  const center = (commands = false) => openCenter({ command:id => editor?.command(id), file:() => editor?.file(),
-    terminal:async () => (await panel()).toggle() }, commands);
-  const showOverview = () => api.showFind({ tiled: true });
   let terminal: Promise<ReturnType<typeof import("./terminal").terminalPanel>> | undefined;
   let mountedTerminal: Awaited<NonNullable<typeof terminal>> | undefined;
   function currentLocation(): TerminalLocation {
@@ -325,7 +328,7 @@ export async function mount() {
   outlineTab.disabled = true;
   segments.append(outlineTab, referencesTab);
   inspector.append(segments, outline, references.pane);
-  trailing.append(update, terminalButton, shortcutHint(iconButton("grid",localized("便签总览"),localized("便签总览"),showOverview),"overview"));
+  trailing.append(update, terminalButton);
   void watchUpdates(status => {
     update.hidden = status.kind !== "available";
     if (status.kind === "available") bindLabel(update, "text", () => t("更新到 {version}", { version: status.version }));
@@ -368,8 +371,7 @@ export async function mount() {
     newDocument: newDocument,
     terminal: () => openTerminal(currentLocation(), "reveal"),
     save: () => editor?.save(),
-    search: () => center(), "command.palette":() => center(true),
-    overview: showOverview,
+    search: showSearch, "command.palette": () => finder.focus({ commandMode: true }),
     toggleReferences: () => jumpTo("references"), outline: () => jumpTo("outline"),
     fileNote: () => editor?.file(),
     sidebar: toggleSidebar,
@@ -383,8 +385,8 @@ export async function mount() {
     const actions: Record<string, () => unknown> = {
       "close-tab": () => !document.querySelector("dialog[open]") && closeActive(),
       "next-tab": () => navigateTab(undefined, 1), "previous-tab": () => navigateTab(undefined, -1),
-      new: newDocument, save: () => editor?.save(), file: () => editor?.file(), find: () => center(), "command.palette":() => center(true),
-      overview: showOverview, outline: () => jumpTo("outline"), move: async () => {
+      new: newDocument, save: () => editor?.save(), file: () => editor?.file(), find: showSearch, "command.palette": () => finder.focus({ commandMode: true }),
+      outline: () => jumpTo("outline"), move: async () => {
         if (!editor || !card || card.file) return;
         await move(card.id, card.folder);
       },

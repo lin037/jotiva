@@ -2,7 +2,7 @@ import { field, select } from "./controls";
 import { t, bindLabel, localized } from "../../i18n";
 import type { EditingPreferences, HeadingScale, WritingFont } from "../../api/settings";
 import { currentAppearance, defaultHeadingScale } from "../../appearance/preferences";
-import { button, element, report } from "../../ui/dom";
+import { button, disclosureSummary, element, report } from "../../ui/dom";
 import { helpTip, withHelp } from "../../ui/help-tip";
 
 export type EditingPatch = Partial<EditingPreferences> | ((value: EditingPreferences) => Partial<EditingPreferences>);
@@ -37,7 +37,7 @@ export function mountEditorSettings(page: HTMLElement, change: (patch: EditingPa
   resetHeadings.id = "reset-heading-scale";
   headingBar.append(withHelp(element("h2", undefined, localized("标题字号")),
     helpTip(localized("查看标题字号说明"), localized("以正文为 100%，可设为 80%–240%。"))), resetHeadings);
-  headings.append(element("summary", undefined, localized("自定义各级标题字号比例")), headingBar);
+  headings.append(disclosureSummary(localized("自定义各级标题字号比例")), headingBar);
   const samples = element("div", "settings-heading-samples");
   let hadScale = false;
   const levels = defaultHeadingScale.map((_, index) => {

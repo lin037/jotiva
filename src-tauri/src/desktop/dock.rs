@@ -66,7 +66,7 @@ pub fn take_workspace_requests(window: WebviewWindow) -> Vec<WorkspaceRequest> {
 }
 
 #[tauri::command]
-pub async fn overview_pin(app: AppHandle, id: NoteId, pinned: bool) -> Result<(), String> {
+pub async fn pin_active_note(app: AppHandle, id: NoteId, pinned: bool) -> Result<(), String> {
     windows::on_main_thread(move || {
         let owner = app.library(|data| data.notes.host(id));
         note_windows::open(&app, id, owner, None)?;
@@ -79,7 +79,8 @@ pub async fn overview_pin(app: AppHandle, id: NoteId, pinned: bool) -> Result<()
 }
 
 #[tauri::command]
-pub fn active_notes(app: AppHandle) -> Vec<ActiveNote> {
+pub fn active_notes(app: AppHandle, query: Option<String>) -> Vec<ActiveNote> {
+    let query = query.as_deref().unwrap_or_default().trim().to_lowercase();
     let state = app.state::<Mutex<Desktop>>();
     let desktop = state.lock().unwrap();
     let desktop = &*desktop;
@@ -97,7 +98,7 @@ pub fn active_notes(app: AppHandle) -> Vec<ActiveNote> {
         ids.into_iter()
             .filter_map(|id| {
                 Some(ActiveNote {
-                    note: library.card(id)?,
+                    note: library.card_matching(id, &query)?,
                     current: library.host(id).is_some_and(|host| {
                         desktop
                             .active_host
@@ -154,7 +155,7 @@ pub fn perform(app: &AppHandle, action: Action) -> Result<(), String> {
             }
             Ok(())
         }
-        Action::Search => show_find(app, false),
+        Action::Search => show_find(app),
         Action::Dock => {
             let state = app.state::<Mutex<Desktop>>();
             let mut desktop = state.lock().unwrap();

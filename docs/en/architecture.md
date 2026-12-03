@@ -24,7 +24,7 @@ Business logic interacts with the OS through `HostBackend` and `FileManager` tra
 
 ## 2. Windows & Editor Lifecycle
 
-- **Single entry, label-based routing**: All windows share one frontend bundle; `src/main.ts` mounts the matching view by Tauri window label (`main`, `settings`, `quick` / `quick-*`, `document-*`).
+- **Single entry, label-based routing**: `src/main.ts` mounts the workspace (`main`), settings (`settings`), shared quick panel (`quick`), individual note panels (`quick-<id>`), separate document editors (`document-<id>`), and attachment pickers (`attach-<id>-<owner>`) by their Tauri labels. Floating search and the dock drawer reuse the quick panel WebView. The workspace opens search below its title-bar field. Both search surfaces share the All, Notes, and Workspace filters. Open and attached status comes from the note windows.
 - **One active workspace editor**: The main window keeps only the active tab's editor and worker live. Switching tabs flushes pending edits and saves undo history, selection, scroll position, and mode (`live-preview` or `source`). Standalone document windows each run their own session.
 - **Epoch handshake & reclamation**: `desktop/quick_flow.rs` tags quick-note view switches with a monotonically increasing `epoch` and drops stale acknowledgments. Folding a note keeps its window, title bar, width, and screen anchor, and hides the editor and status bar. The folded note retains its editor, worker, and undo history until the note changes or the window closes. Idle hidden windows can release their WebView while staying reachable via a registered global shortcut or the menu bar / system tray.
 
@@ -34,7 +34,7 @@ Business logic interacts with the OS through `HostBackend` and `FileManager` tra
 
 1. **Immediate input, worker parsing**: Keystrokes appear immediately in the editor while the Rust/Wasm engine in `editor.worker.ts` parses incrementally and prioritizes the viewport. Auto-save waits for worker confirmation before writing.
 2. **Atomic disk replacement**: Rust looks up the document record by ID, verifies the expected revision and on-disk contents, writes a temporary file in the same directory, and performs an atomic swap—preserving the original `CRLF` or `LF` line endings.
-3. **Cross-window sync & conflict recovery**: When the same document is open in multiple windows, Jotiva tries to merge non-overlapping edits (`document-sync.ts`). Overlapping edits or external disk changes prompt **Keep a copy and reload**, saving local unsaved edits into **Archive → Inbox** before reloading.
+3. **Cross-window sync & conflict recovery**: When the same document is open in multiple windows, Jotiva tries to merge non-overlapping edits (`document-sync.ts`). Overlapping edits or external disk changes prompt **Keep a copy and reload**, saving local unsaved edits into **Archive → Unfiled** before reloading.
 
 ---
 
@@ -44,7 +44,7 @@ Application state lives under Tauri's `app_data_dir()` (`~/Library/Application S
 
 | Path | Contents |
 | --- | --- |
-| `notes/inbox/*.md` | Plain Markdown files in the default Inbox (created empty when you start a window note). |
+| `notes/inbox/*.md` | Plain Markdown files shown under Unfiled (created empty when you start a window note). |
 | `notes/<id>.json` | Revision, title, path, source, and a content fingerprint. Normal documents load their text from disk. A record can carry recovery text when first publication is pending or the original file is unavailable. |
 | `notes/window-bindings.json`, `notes/sources.json` | Window attachments and registered sources (`notes/closing-sources/` tracks pending unbinds across restarts). |
 | `note-layouts.json` | Per-source note positions, folded state, and original screen bounds for restoring on the current display. |
@@ -76,7 +76,7 @@ sequenceDiagram
         E->>R: Apply move
         R->>R: Verify target & move Markdown file (preserving ID)
     else No match
-        R-->>E: Show that the note stays in Inbox
+        R-->>E: Show that the document stays in its current folder
     end
 ```
 

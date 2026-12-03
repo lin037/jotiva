@@ -428,7 +428,7 @@ def check_quick_resume(page):
     # Only the latest presentation should be acknowledged.
     page.evaluate("views => views.forEach(view => notify('desktop:quick-view', view))", [
         {"kind": "edit", "epoch": epoch + 1, **current},
-        {"kind": "search", "epoch": epoch + 2, "tiled": False, "host": None},
+        {"kind": "search", "epoch": epoch + 2, "host": None},
     ])
     epoch += 2
     page.wait_for_function("document.querySelector('#app').dataset.mode === 'search'")
@@ -489,7 +489,7 @@ def check_quick_resume(page):
     epoch += 1
     for mode, selector, destination in (("summary", ".quick-summary-title", 1), ("search", ".spotlight input", 2)):
         if mode == "search":
-            show("search", tiled=False, host=None)
+            show("search", host=None)
         source = page.locator(selector)
         assert source.is_visible()
         hold_open(destination)
@@ -577,14 +577,24 @@ def check_document_sync(context, url):
 
 
 def check_filing_triggers(page):
+    action = page.get_by_role("button", name="AI 智能归档", exact=True)
+    prompt = page.get_by_role("dialog", name="AI 智能归档", exact=True)
+    status = page.locator(".workspace-stats [role=status]")
+    expect(page.locator(".workspace-count")).to_have_text("0 字符")
+    expect(status).to_have_text("已保存")
+    action.click()
+    expect(prompt).to_contain_text("请输入正文后再归档")
+    expect(action).not_to_have_attribute("data-analyzing", "")
+    assert page.evaluate("filingRequests.length === 0")
+    page.keyboard.press("Escape")
+    expect(prompt).not_to_be_visible()
+    page.mouse.move(2, 2)
+
     body = "本周研发会议的记录，包括代码审查结论和下周的测试安排。"
     insert(page, body, "all")
     saved(page, body)
     page.keyboard.press("Meta+s")
     command(page, "save")
-    action = page.get_by_role("button", name="AI 智能归档", exact=True)
-    prompt = page.get_by_role("dialog", name="AI 智能归档", exact=True)
-    status = page.locator(".workspace-stats [role=status]")
     footer = page.locator(".workspace-footer")
     expect(action).to_be_enabled()
     assert page.evaluate("filingRequests.length") == 0
@@ -614,15 +624,20 @@ def check_filing_triggers(page):
     assert page.evaluate("filingDecisions") == []
     page.keyboard.press("Escape")
     expect(prompt).not_to_be_visible()
-    page.evaluate("window.filingReply = {kind:'suggestion',folder:'研发',reason:'正文主要讨论研发评审。'}")
+    page.evaluate("""window.holdFiling = true;
+        window.filingReply = {kind:'suggestion',folder:'研发',reason:'正文主要讨论研发评审。'}""")
     action.click()
+    page.wait_for_function("typeof releaseFiling === 'function'")
+    expect(prompt).to_contain_text("AI 正在分析归档目录")
+    page.mouse.move(2, 2)
+    # Let the hover dismissal timer expire before the analysis returns.
+    page.wait_for_timeout(250)
+    expect(prompt).to_be_visible()
+    page.evaluate("window.holdFiling = false; releaseFiling(); delete window.releaseFiling")
     expect(prompt).to_contain_text("AI 建议归入「研发」")
     expect(prompt).to_contain_text("正文主要讨论研发评审。")
     expect(page.locator("dialog[open]")).to_have_count(0)
     assert page.evaluate("filingDecisions") == []
-    page.mouse.move(2, 2)
-    expect(prompt).not_to_be_visible()
-    action.hover()
     expect(prompt.get_by_role("button", name="确认移动")).to_be_visible()
     assert page.evaluate("filingRequests.length === 4 && filingDecisions.length === 0")
     prompt.get_by_role("button", name="取消").click()
@@ -653,9 +668,6 @@ def check_filing_triggers(page):
     page.emulate_media(reduced_motion="reduce")
     assert action.evaluate("node => getComputedStyle(node, '::after').animationName") == "none"
     page.mouse.move(2, 2)
-    expect(prompt).not_to_be_visible()
-    expect(action).to_have_attribute("data-analyzing", "")
-    action.hover()
     expect(prompt).to_contain_text("AI 正在分析归档目录")
     insert(page, "追加修改", "end")
     saved(page, body + "追加修改")
@@ -682,7 +694,7 @@ def check_filing_triggers(page):
     assert page.evaluate("filingDecisions.length") == 0
     prompt.get_by_role("button", name="确认移动").click()
     page.wait_for_function("filingDecisions[0]?.command === 'confirm_filing'")
-    print("Filing IPC passed: saves and close stay local, a manual request offers a suggestion, and only confirmation moves the note. Editing cancels stale suggestions.")
+    print("Filing passed: empty saved notes stay local and a delayed reply updates the open popover. Only confirmation moves the note. Editing cancels stale suggestions.")
 
 
 def check_missing_history(page, url):
@@ -842,6 +854,9 @@ def run(dist, selected, cases, outline_document=None):
                 url = f"{base}?window={cases[case][0]}"
                 if case == "caret":
                     records[1]["markdown"] = ""
+                if case == "filing":
+                    records[1]["markdown"] = ""
+                    records[1]["location"] = {"folder": None, "path": "/notes/inbox/新便签.md"}
                 if case == "links":
                     records[1]["markdown"] = "开头\n\n[帮助](https://example.test/help) [本地文档](./2.md)\n"
                     records[1]["file"] = "/work/1.md"

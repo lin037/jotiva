@@ -45,14 +45,14 @@ export function recoveryFiles(open: (id: NoteId) => unknown) {
     detail.title = path;
     const text = element("div", "archive-recovery-copy");
     if (existing !== undefined) {
-      const linked = button("", () => open(existing), "note-row", localized("打开收件箱文档"));
+      const linked = button("", () => open(existing), "note-row", localized("打开未归档文档"));
       linked.append(title);
       text.append(linked);
     } else text.append(title);
     text.append(detail);
     if (existing !== undefined || !note.hasSnapshot) {
       text.append(element("span", "archive-recovery-detail muted", localized(existing !== undefined
-        ? "收件箱有同名、同正文的文档"
+        ? "未归档有同名、同正文的文档"
         : "没有可恢复的正文副本")));
     }
 

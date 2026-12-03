@@ -18,7 +18,7 @@ import "./settings.css";
 const sections = [
   ["appearance", localized("界面外观"), "appearance"],
   ["editor", localized("编辑选项"), "format"],
-  ["windows", localized("便签与窗口"), "window"],
+  ["windows", localized("便签窗口"), "window"],
   ["images", localized("图片管理"), "image"],
   ["filing", localized("AI 智能归档"), "folder"],
   ["shortcuts", localized("快捷键"), "keys"],

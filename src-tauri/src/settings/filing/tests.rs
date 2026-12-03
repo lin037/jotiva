@@ -516,9 +516,9 @@ fn filing_moves_the_current_saved_document_and_preserves_existing_files() {
     let dest = folder(fs::canonicalize(dest).unwrap());
     let mut notes = Notes::load(base.join("notes")).unwrap();
     let id = notes.new_note(None, "private source window".into());
-    assert!(notes.filing_note(id, 0).is_none());
+    assert!(notes.filing_note(id, 0).is_err());
     notes.save(id, 0, " \n ".into()).unwrap();
-    assert!(notes.filing_note(id, 1).is_none());
+    assert_eq!(notes.filing_note(id, 1).err(), Some("请输入正文后再归档"));
     notes.save(id, 1, "# 设计".into()).unwrap();
     let location = notes.filing_note(id, 2).unwrap().location.clone();
     assert!(apply_destination(&mut notes, id, 1, location.as_ref(), &dest, &dest).is_err());
@@ -564,7 +564,7 @@ fn filing_moves_the_current_saved_document_and_preserves_existing_files() {
         "# 设计\n\n已改为测试计划"
     );
     let external = notes.open_file(&existing).unwrap();
-    assert!(notes.filing_note(external, 1).is_none());
+    assert!(notes.filing_note(external, 1).is_err());
     assert!(apply_destination(&mut notes, external, 1, None, &dest, &dest).is_err());
     fs::remove_dir_all(base).unwrap();
 }

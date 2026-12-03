@@ -22,8 +22,8 @@ pub(crate) async fn shortcut(app: AppHandle, action: Action) -> Result<(), Strin
 }
 
 #[tauri::command]
-pub(crate) async fn show_find(window: WebviewWindow, tiled: bool) -> Result<(), String> {
-    windows::on_main_thread(move || desktop::find_from(&window, tiled)).await
+pub(crate) async fn show_find(window: WebviewWindow) -> Result<(), String> {
+    windows::on_main_thread(move || desktop::find_from(&window)).await
 }
 
 #[tauri::command]

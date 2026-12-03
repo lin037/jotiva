@@ -77,8 +77,8 @@ export const returnToHost = (args: { id?: number | null } = {}) =>
 export const shortcut = (args: { action: GlobalAction }) =>
   invoke<void>("shortcut", args);
 
-export const showFind = (args: { tiled: boolean }) =>
-  invoke<void>("show_find", args);
+export const showFind = () =>
+  invoke<void>("show_find");
 
 export const showMain = (args: { id?: number | null } = {}) =>
   invoke<void>("show_main", args);

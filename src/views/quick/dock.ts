@@ -90,7 +90,7 @@ export async function showDock(otherPane: HTMLElement, current: () => boolean) {
       if (section.childElementCount > 1) list.append(section);
     }
     if (!rows.length) {
-      bindLabel(empty, "text", localized(groups.some(group => group.cards.length) ? "没有匹配的便签" : "暂无活跃便签"));
+      bindLabel(empty, "text", localized(groups.some(group => group.cards.length) ? "没有匹配的便签" : "暂无正在使用的便签"));
       list.append(empty);
     }
     const index = rows.findIndex(row => row.id === previous);

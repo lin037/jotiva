@@ -101,7 +101,7 @@ export async function librarySidebar(
       return;
     }
     if (afterNaming(archive, drawFolders)) return;
-    const groups = [{ id: null, name: t("收件箱"), description: "", path: inbox }, ...items];
+    const groups = [{ id: null, name: t("未归档"), description: "", path: inbox }, ...items];
     const ids = new Set(groups.map(folder => folder.id));
     for (const id of expandedFolders) if (!ids.has(id)) expandedFolders.delete(id);
     for (const id of lists.keys()) {
@@ -112,7 +112,7 @@ export async function librarySidebar(
       const branch = element("section");
       branch.dataset.archiveGroup = String(folder.id ?? "");
       const line = element("div", "library-line");
-      const row = treeRow(folder.id === null ? localized("收件箱") : folder.name, expanded, () => {
+      const row = treeRow(folder.id === null ? localized("未归档") : folder.name, expanded, () => {
         if (expanded) expandedFolders.delete(folder.id);
         else expandedFolders.add(folder.id);
         drawFolders();

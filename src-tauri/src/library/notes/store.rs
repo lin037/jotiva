@@ -292,12 +292,19 @@ impl Notes {
         (self.unavailable.contains_key(&id) && !note.markdown.is_empty()).then(|| note.clone())
     }
 
-    pub(crate) fn filing_note(&self, id: NoteId, version: u64) -> Option<&Note> {
-        let note = &self.records.get(&id)?.note;
-        if version == 0 || note.version != version || note.file.is_some() {
-            return None;
+    pub(crate) fn filing_note(&self, id: NoteId, version: u64) -> Result<&Note, &'static str> {
+        let note = &self
+            .records
+            .get(&id)
+            .filter(|entry| {
+                version != 0 && entry.note.version == version && entry.note.file.is_none()
+            })
+            .ok_or("请打开「未归档」或归档目录中已保存的文档")?
+            .note;
+        if note.markdown.trim().is_empty() {
+            return Err("请输入正文后再归档");
         }
-        (!note.markdown.trim().is_empty()).then_some(note)
+        Ok(note)
     }
 
     pub fn disk_path(&self, id: NoteId) -> Option<&Path> {

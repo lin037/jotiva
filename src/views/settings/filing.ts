@@ -6,6 +6,7 @@ import { t, bindLabel, localized } from "../../i18n";
 import { desktopPlatform } from "../../desktop/platform";
 import { button, element } from "../../ui/dom";
 import { helpTip } from "../../ui/help-tip";
+import { tabs } from "../../ui/tabs";
 
 export function mountFilingSettings(page: HTMLElement) {
   const title = page.querySelector("h1")!;
@@ -28,41 +29,17 @@ export function mountFilingSettings(page: HTMLElement) {
   disclosure.id = "filing-disclosure";
   const modelSettings = filingModelSettings();
   const onlineSettings = element("div", "settings-filing-provider");
-  const modeTabs = element("div", "settings-mode-tabs");
-  modeTabs.id = "filing-mode";
-  modeTabs.setAttribute("role", "tablist");
-  bindLabel(modeTabs, "aria-label", localized("归档方式"));
+  onlineSettings.id = "filing-panel-online";
+  modelSettings.content.id = "filing-panel-local";
   let displayedMode: FilingMode = "online";
-  const modes = [
+  const { list: modeTabs, controls: modeButtons, select: selectMode } = tabs<FilingMode>("filing-mode", localized("归档方式"), [
     ["online", localized("在线服务"), onlineSettings],
     ["local", localized("本地模型"), modelSettings.content],
-  ] as const;
-  const modeButtons = modes.map(([mode, label, panel]) => {
-    const tab = button(label, () => {
-      if (displayedMode === mode) return;
-      displayedMode = mode;
-      clearFeedback();
-      showMode();
-    });
-    tab.id = `filing-mode-${mode}`;
-    tab.setAttribute("role", "tab");
-    panel.id = `filing-panel-${mode}`;
-    panel.setAttribute("role", "tabpanel");
-    panel.setAttribute("aria-labelledby", tab.id);
-    tab.setAttribute("aria-controls", panel.id);
-    return tab;
-  });
-  modeTabs.append(...modeButtons);
-  modeTabs.addEventListener("keydown", event => {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-    const index = modeButtons.indexOf(event.target as HTMLButtonElement);
-    if (index < 0 || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    event.preventDefault();
-    const next = event.key === "Home" ? 0 : event.key === "End" ? modeButtons.length - 1
-      : (index + (event.key === "ArrowRight" ? 1 : -1) + modeButtons.length) % modeButtons.length;
-    modeButtons[next].focus();
-    modeButtons[next].click();
-  });
+  ], displayedMode, mode => {
+    displayedMode = mode;
+    clearFeedback();
+    showMode();
+  }, "settings-mode-tabs");
   const endpoint = element("input");
   endpoint.id = "filing-endpoint";
   endpoint.type = "url";
@@ -256,12 +233,7 @@ export function mountFilingSettings(page: HTMLElement) {
   }
   function showMode() {
     const local = displayedMode === "local";
-    modes.forEach(([mode, , panel], index) => {
-      const selected = mode === displayedMode;
-      modeButtons[index].setAttribute("aria-selected", String(selected));
-      modeButtons[index].tabIndex = selected ? 0 : -1;
-      panel.hidden = !selected;
-    });
+    selectMode(displayedMode);
     test.hidden = local;
     bindLabel(disclosure, "text", localized(local
       ? "文档和目录参考摘录只在本机处理。"

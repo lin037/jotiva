@@ -6,7 +6,7 @@ import { desktopPlatform } from "../../desktop/platform";
 import type { GlobalBindings, GlobalAction } from "../../api/settings";
 import { commands, effectiveShortcut, normalized, fixedShortcuts, globalActions, recordedShortcut, shortcutLabel } from "../../desktop/shortcuts";
 import { events } from "../../api";
-import { button, element, report } from "../../ui/dom";
+import { button, disclosureSummary, element, report } from "../../ui/dom";
 import { helpTip, withHelp } from "../../ui/help-tip";
 import { iconButton } from "../../ui/chrome";
 
@@ -20,13 +20,9 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   let nativeCapture = Promise.resolve();
   const shortcuts = element("form");
   const controls = new Map<string, Control[]>();
-  const status = element("p", "settings-detail muted", () => current.shortcutError ?? "");
+  const status = element("p", "settings-detail muted shortcut-status", () => current.shortcutError ?? "");
   status.setAttribute("role", "status");
-  const conflictActions = element("div", "settings-field-controls");
-
-  function mountFeedback(container: HTMLElement) {
-    return () => container.append(status, conflictActions);
-  }
+  const conflictActions = element("div", "settings-field-controls shortcut-conflict-actions");
 
   function valueOf(id: string) {
     return id.startsWith("global:") ? preferences[id.slice(7) as GlobalAction]
@@ -126,12 +122,21 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
     }
     await persist(putKey(preferences, id, value));
   }
-  function createKeyField(id: string, label: string): HTMLElement {
+  function createKeyField(id: string, label: string, inlineFeedback = false): HTMLElement {
     const fields = controls.get(id) ?? [];
-    const control = button("", () => record(control, id), "recording-key");
+    const showFeedback = () => {
+      if (inlineFeedback) showShortcutFeedback(row);
+    };
+    const control = button("", () => {
+      showFeedback();
+      return record(control, id);
+    }, "recording-key");
     control.id = id.startsWith("global:") ? "key-" + id.slice(7) : "key-local-" + id;
     if (fields.length) control.id += "-" + (fields.length + 1);
-    const clear = button(localized("清除"), () => setKey(id, null));
+    const clear = button(localized("清除"), () => {
+      showFeedback();
+      return setKey(id, null);
+    });
     bindLabel(clear, "aria-label", () => t("清除“{action}”的快捷键", { action: message(label) }));
     const instance = {label, button:control, clear};
     fields.push(instance);
@@ -169,7 +174,7 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   empty.hidden = true;
   search.append(searchKeys, pressToSearch);
   shortcutActions.append(search, filter, reset, searchHint);
-  const showShortcutFeedback = mountFeedback(shortcutActions);
+  const showShortcutFeedback = (container: HTMLElement = shortcutActions) => container.append(status, conflictActions);
   showShortcutFeedback();
   shortcuts.append(shortcutActions);
   const globalGroup = element("section", "settings-group");
@@ -194,7 +199,7 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   for (const row of commands) group(row.group).append(createKeyField(row.id, row.label));
   const fixed = element("details", "settings-group");
   shortcuts.append(fixed);
-  fixed.append(element("summary", undefined, localized("内置导航与系统快捷键（只读）")));
+  fixed.append(disclosureSummary(localized("内置导航与系统快捷键（只读）")));
   for (const row of fixedShortcuts) fixed.append(field(() => message(row.label), element("kbd", "settings-key", row.key)));
   shortcuts.append(empty);
   let composing = false;
@@ -318,7 +323,7 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   page.append(shortcuts);
 
   return {
-    preferences: () => preferences, persist, createKeyField, mountFeedback, showShortcutFeedback,
+    preferences: () => preferences, persist, createKeyField, showShortcutFeedback,
     stopRecording,
   };
 }

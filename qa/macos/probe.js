@@ -214,7 +214,7 @@ async function verifyMissingFileRecovery() {
   const recover = await waitFor(() => [...document.querySelectorAll("button")].find(node => node.textContent === "另存副本并重新加载"));
   recover.click();
   recover.click();
-  await waitFor(() => focusedEditor() && document.querySelector(".workspace-footer")?.textContent.includes("正在编辑「收件箱」中的副本"));
+  await waitFor(() => focusedEditor() && document.querySelector(".workspace-footer")?.textContent.includes("正在编辑「未归档」中的副本"));
   document.execCommand("insertText", false, "continuing-in-the-copy ");
   const saved = await waitFor(async () => (await run("list_notes", { query: "continuing-in-the-copy", offset: 0, scope: {kind: "folder", id: null} })).items[0]);
   const copies = (await run("list_notes", { query: "local-before-disconnect", offset: 0, scope: {kind: "folder", id: null} })).items;
@@ -492,7 +492,7 @@ async function verifyStorage() {
   const fixedLink = await api.invoke("store_note_image", await png.arrayBuffer(), {headers:{
     "x-jot-note":"42", "x-jot-name":"inbox.png", "x-jot-mode":defaults.mode, "x-jot-revision":String(defaults.revision)
   }});
-  if (!fixedLink.startsWith("file:///")) throw Error("Inbox did not save to the fixed directory");
+  if (!fixedLink.startsWith("file:///")) throw Error("Unfiled did not save to the fixed directory");
   const fixedPreview = new Image();
   fixedPreview.src = api.convertFileSrc("42/" + fixedLink);
   await fixedPreview.decode();

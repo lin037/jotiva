@@ -3,7 +3,7 @@ import * as api from "../../api";
 import type { Appearance, AppearancePreferences, Stylesheet, ThemePreset } from "../../api/settings";
 import { currentAppearance, setStylesheet } from "../../appearance/preferences";
 import { bindLabel, localized, t, type Label } from "../../i18n";
-import { button, element, report } from "../../ui/dom";
+import { button, disclosureSummary, element, report } from "../../ui/dom";
 import { fileDialog } from "../../ui/file-dialog";
 import { helpTip } from "../../ui/help-tip";
 import { select } from "./controls";
@@ -153,15 +153,14 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
 
 export function mountGlobalCss(autoSaved:() => void) {
   const panel = element("details", "settings-group settings-global-css");
-  const heading = element("summary");
-  const title = element("span", undefined, localized("自定义 CSS（高级）"));
-  title.id = "global-css-label";
-  heading.append(title, helpTip(localized("查看自定义 CSS 说明"), localized("这段 CSS 对所有主题生效。清空内容后会自动保存，恢复所选主题的样式。")));
+  const label = localized("自定义 CSS（高级）");
+  const heading = disclosureSummary(label);
+  heading.append(helpTip(localized("查看自定义 CSS 说明"), localized("这段 CSS 对所有主题生效。清空内容后会自动保存，恢复所选主题的样式。")));
   const input = element("textarea");
   input.rows = 7;
   input.spellcheck = false;
   input.autocapitalize = "off";
-  input.setAttribute("aria-labelledby", title.id);
+  bindLabel(input, "aria-label", label);
   let saved = "";
   let busy = false;
   function checkSize(css: string) {

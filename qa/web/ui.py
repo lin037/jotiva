@@ -2,7 +2,7 @@
 import argparse
 
 from cases.images import check_image_settings_and_picker
-from cases.quick_note import verify_folded_actions, verify_quick_appearance
+from cases.quick_note import verify_folded_actions, verify_quick_appearance, verify_quick_search_chrome
 from cases.settings import verify_filing_settings, verify_language, verify_settings_help, verify_shortcut_settings
 from cases.workspace import verify_archive_move, verify_desktop_titlebar, verify_tree_focus, verify_workspace, verify_terminal_layout, verify_reference_panel, verify_recovery_notes
 from fixtures import UI_IPC
@@ -31,6 +31,7 @@ if __name__ == "__main__":
         elif options.terminal_layout:
             verify_terminal_layout(browser, url)
         elif options.quick_appearance:
+            verify_quick_search_chrome(browser, url)
             verify_quick_appearance(browser, url)
         elif options.folded:
             verify_folded_actions(browser, url)
@@ -47,6 +48,7 @@ if __name__ == "__main__":
             if not options.tree_focus:
                 for platform in ("windows", "linux"):
                     verify_desktop_titlebar(browser, url, platform)
+                verify_quick_search_chrome(browser, url)
                 verify_quick_appearance(browser, url)
                 verify_folded_actions(browser, url)
                 verify_language(browser, url)

@@ -16,7 +16,7 @@ pub fn close_quick(window: &WebviewWindow, epoch: u64) -> Result<(), String> {
         return Ok(());
     }
     // The search overlay does not own the document underneath it.
-    if !quitting && matches!(desktop.mode, Mode::Search(_)) {
+    if !quitting && matches!(desktop.mode, Mode::Search) {
         drop(desktop);
         return dismiss(app);
     }
@@ -81,7 +81,7 @@ pub fn drag_quick(window: &WebviewWindow) -> Result<(), String> {
             .note_windows
             .get_mut(&id)
         {
-            w.dragged = w.search.is_none();
+            w.dragged = !w.search;
         }
         return window.start_dragging().map_err(|e| e.to_string());
     }
@@ -110,7 +110,7 @@ pub extern "C" fn quick_resized(id: NoteId, x: f64, y: f64, width: f64, height: 
     if id != 0 {
         let from_dock = desktop.dock_note == Some(id);
         if let Some(note) = desktop.note_windows.get_mut(&id)
-            && note.search.is_none()
+            && !note.search
         {
             note.position = LogicalPosition::new(x, y);
             note.size.record(width, height, note.expanded || from_dock);
@@ -195,7 +195,7 @@ pub fn dismiss(app: &AppHandle) -> Result<(), String> {
     let (mode, target, origin, focus_editor) = {
         let state = app.state::<Mutex<Desktop>>();
         let mut desktop = state.lock().unwrap();
-        if matches!(desktop.mode, Mode::Search(_)) {
+        if matches!(desktop.mode, Mode::Search) {
             let mode = std::mem::replace(&mut desktop.before_search, Mode::Hidden);
             match desktop.search_from.take() {
                 Some(from) => (mode, (from.id != 0).then_some(from), from.pid, false),
@@ -228,7 +228,7 @@ pub fn locate_from(window: &WebviewWindow, id: NoteId) -> Result<(), String> {
         let state = window.state::<Mutex<Desktop>>();
         let mut desktop = state.lock().unwrap();
         let w = desktop.note_windows.get_mut(&own).ok_or("便签已关闭")?;
-        let searching = w.search.take().is_some();
+        let searching = std::mem::take(&mut w.search);
         let host = w.host;
         if own == id {
             w.expanded = true;
@@ -271,7 +271,7 @@ pub fn locate(app: &AppHandle, id: NoteId) -> Result<(), String> {
             drop(desktop);
             return note_windows::open(app, id, None, None);
         }
-        if desktop.standalone == Some(id) && !matches!(desktop.mode, Mode::Search(_)) {
+        if desktop.standalone == Some(id) && !matches!(desktop.mode, Mode::Search) {
             drop(desktop);
             return edit(app, id);
         }
@@ -285,7 +285,7 @@ pub fn locate(app: &AppHandle, id: NoteId) -> Result<(), String> {
     let mut desktop = state.lock().unwrap();
     // Searching inside a note on this host already has the right window behind it.
     let searching_here = current.own_app
-        && matches!(desktop.mode, Mode::Search(_))
+        && matches!(desktop.mode, Mode::Search)
         && matches!(desktop.before_search, Mode::Edit(_) | Mode::Summary(_))
         && desktop.pinned.is_none()
         && desktop.target.is_some_and(|target| target.id == owner);

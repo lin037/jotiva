@@ -71,6 +71,7 @@ window.__TAURI_INTERNALS__ = {
       case "open_library_file": return Number(args.path.split("/").pop().split(".")[0]);
       case "list_notes": return {items:[],more:false};
       case "search_document_files": return [];
+      case "active_notes": return [];
       case "search_notes": return {current:[],attached:[],documents:[],more:false};
       case "take_workspace_requests": return [];
       case "take_dropped_tabs": return (window.droppedTabs ?? []).splice(0);

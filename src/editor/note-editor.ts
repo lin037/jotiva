@@ -89,7 +89,7 @@ export class NoteEditor {
   #unlisten?: UnlistenFn;
   #keys = new AbortController();
   #filing?: AbortController;
-  #filingPopover = filingPopover(pin => this.file(pin), () => this.#filing?.abort());
+  #filingPopover = filingPopover(focus => this.file(focus), () => this.#filing?.abort());
   #openedFiling?: { version: number; ticket: number };
   #stopAppearance?: () => void;
   #modeWatcher?: MutationObserver;
@@ -259,7 +259,7 @@ export class NoteEditor {
         session.showRecovery(t("原文件当前不可用，显示上次保存的内容"));
       } else if (localStorage.getItem("jot:recovered-note") === String(id)) {
         localStorage.removeItem("jot:recovered-note");
-        bindLabel(status, "text", localized("原文件位置暂时无法访问，正在编辑「收件箱」中的副本"));
+        bindLabel(status, "text", localized("原文件位置暂时无法访问，正在编辑「未归档」中的副本"));
       } else {
         bindLabel(status, "text", () => note.version ? t("已保存") : t("新便签"));
       }
@@ -412,7 +412,7 @@ export class NoteEditor {
 
       return task.finally(() => { recover.disabled = false; });
     });
-    bindLabel(recover, "title", localized("把当前修改另存到「收件箱」，然后重新读取原文档"));
+    bindLabel(recover, "title", localized("把当前修改另存到「未归档」，然后重新读取原文档"));
     this.status.append(recover);
   }
 
@@ -462,7 +462,7 @@ export class NoteEditor {
       this.editor.setValue(this.markdown);
       await this.editor.input.settled();
       window.clearTimeout(this.#timer);
-      bindLabel(this.status, "text", localized("修改副本已保存到「收件箱」"));
+      bindLabel(this.status, "text", localized("修改副本已保存到「未归档」"));
     } finally {
       this.editor.setReadOnly(false);
       this.editor.focus();
@@ -471,22 +471,32 @@ export class NoteEditor {
 
   get canFile() { return this.storage !== "file" && !this.#removed && !this.#closing; }
 
-  async file(pin = true) {
+  async file(focus = true) {
     if (!this.canFile) return;
     const popover = this.#filingPopover;
     if (this.#filing && !this.#filing.signal.aborted) {
-      popover.open(pin);
+      popover.open(focus);
+      return;
+    }
+    const empty = localized("请输入正文后再归档");
+    if (!this.editor.value.trim()) {
+      popover.show(empty);
+      popover.open(focus);
       return;
     }
     const request = new AbortController();
     this.#filing = request;
     popover.show(localized("AI 正在分析归档目录…"), { analyzing: true });
-    popover.open(pin);
+    popover.open(focus);
     try {
       await this.save();
       if (request.signal.aborted) return;
       if (!this.canFile || !this.version || this.editor.value !== this.markdown) {
         popover.show(localized("请先输入并保存正文"));
+        return;
+      }
+      if (!this.markdown.trim()) {
+        popover.show(empty);
         return;
       }
       const version = this.version;

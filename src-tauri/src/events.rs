@@ -65,7 +65,6 @@ pub enum View {
         source: Option<String>,
     },
     Search {
-        tiled: bool,
         host: Option<HostId>,
     },
 }

@@ -45,10 +45,15 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
     if (cmd==='plugin:window|close') { window.pickerClosed=true; return; }
     if (cmd==='attach_note') { window.attachedFromQuick = args; return "host"; }
     if (cmd==='recent_attachment') return null;
-    if (cmd==='active_notes') return window.activeNotes ?? [
-      {note:{...card,id:1},current:false,pinned:false},
-      {note:{...card,id:7,attached:true,source:'会议'},current:true,pinned:false}
-    ];
+    if (cmd==='active_notes') {
+      const active = window.activeNotes ?? [
+        {note:{...card,id:1},current:false,pinned:false},
+        {note:{...card,id:7,attached:true,source:'会议',markdown:'正文中的跨屏会议'},current:true,pinned:false}
+      ];
+      const query = args?.query?.trim().toLowerCase() ?? '';
+      return active.filter(({note}) => (note.title + '\n' + note.markdown).toLowerCase().includes(query));
+    }
+    if (cmd==='pin_active_note') { window.activePin = args; return; }
     if (cmd==='take_workspace_requests') return [];
     if (cmd==='new_global_note') { window.createdGlobal=(window.createdGlobal ?? 0)+1; return; }
     if (cmd==='take_dropped_tabs') return [];
@@ -66,8 +71,20 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
     if (cmd==='workspace_children') return [{name:'会议.md',path:'/work/会议.md',directory:false}];
     if (cmd==='context_menu') { window.focusOptions=args.labels; return window.pickStatus ? args.labels.findIndex(v=>v?.includes(window.pickStatus)) : args.labels.findIndex(v=>v?.endsWith('文件树')); }
     if (cmd==='locate') { window.located=args.id; return; }
-    if (cmd==='list_notes') return {items:[card], more:false};
-    if (cmd==='search_document_files') return args.query === '混合' ? Array.from({length:28}, (_,i)=>'/work/混合-'+i+'.md') : [];
+    if (cmd==='list_notes') {
+      if (args.scope?.kind !== 'folder' || args.scope.id !== null) return {items:[card], more:false};
+      const query = args.query.trim().toLowerCase();
+      const saved = [card, ...['HelloJotiva','1MB大文本','PGSQL'].map((title,index) =>
+        ({...card, id:51+index, title, archivePath:'/tmp/Jotiva/inbox/'+title+'.md'}))];
+      return {items:saved.filter(note => (note.title+'\n'+note.markdown).toLowerCase().includes(query)), more:false};
+    }
+    if (cmd==='search_document_files') {
+      if (args.query === '混合' && args.scope !== 'notes')
+        return Array.from({length:28}, (_,i)=>({path:'/work/混合-'+i+'.md', unfiled:false}));
+      if (args.query === '脚本便签' && args.scope !== 'workspace')
+        return [{path:'/tmp/Jotiva/inbox/脚本便签.md', unfiled:true}];
+      return [];
+    }
     if (cmd==='search_notes') {
       if (args.query === '混合') return {current:[], attached:[], documents:[1,2,3].map(id=>({...card,id,title:'混合记录'+id})), more:false};
       const live={...card,id:7,title:'议程',source:'会议窗口',attached:true};
@@ -77,6 +94,8 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
         return {current:[], attached:[], documents:Array.from({length:Math.min(12,26-start)}, (_,i)=>({...card,id:100+start+i,title:'结果 '+(start+i)})), more:start+12<26};
       }
       if (args.query === '待办') return {current:[],attached:[{...live,id:8,title:'待办'}],documents:[],more:false};
+      if (args.query === '已归档文档') return {current:[],attached:[],documents:[{...card,id:90,title:args.query,
+        folder:3,archivePath:'/archive/已归档文档.md'}],more:false};
       if (args.page) return {current:[],attached:[],documents:[{...card,id:9,title:'下一页'}],more:false};
       return {current:args.host===11?[{...live,id:6,title:'本窗口议程'}]:[], attached:[live],documents:[card],more:true};
     }

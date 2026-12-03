@@ -3,6 +3,50 @@ from playwright.sync_api import expect
 from fixtures import UI_IPC
 
 
+def verify_quick_search_chrome(browser, url):
+    for os, width, size in (("macos", 472, 13), ("windows", 320, 18), ("linux", 280, 18)):
+        page = browser.new_page(color_scheme="dark", viewport={"width": width, "height": 416})
+        page.add_init_script(UI_IPC + f"\nwindow.__jotPlatform = {{os:'{os}', hostWindows:true}};\n" + """
+          const invoke = __TAURI_INTERNALS__.invoke;
+          __TAURI_INTERNALS__.invoke = async (cmd, args) => {
+            if (cmd === 'quick_view') return {epoch:1, kind:'search', host:11};
+            if (cmd === 'plugin:window|close') return testEvent('tauri://close-requested');
+            if (cmd === 'close_quick') {
+              window.closedSearchEpoch = args.epoch;
+              return testEvent('desktop:quick-view', {epoch:2, kind:'edit',id:1,pinned:false,source:'会议'});
+            }
+            return invoke(cmd, args);
+          };
+        """)
+        page.goto(url + "?view=quick")
+        query = page.locator(".spotlight input")
+        expect(query).to_be_focused()
+        page.evaluate("testScale", size)
+        page.wait_for_function("size => parseFloat(getComputedStyle(document.documentElement).fontSize) === size", arg=size)
+        assert query.bounding_box()["y"] >= 42, f"{os}: search overlaps the titlebar at {query.bounding_box()}"
+        header = page.locator("header.jot-titlebar")
+        expect(header.get_by_role("heading", name="查找便签和文档")).to_be_visible()
+        bar = header.bounding_box()
+        assert query.bounding_box()["y"] >= bar["y"] + bar["height"]
+        expect(page.get_by_role("tablist", name="搜索范围")).to_be_visible()
+        expect(page.get_by_role("group", name="当前窗口")).to_contain_text("本窗口议程")
+        expect(page.get_by_role("group", name="其他应用的便签")).to_contain_text("会议窗口")
+        query.fill(">")
+        expect(page.get_by_role("listbox", name="搜索结果")).to_be_visible()
+        expect(page.get_by_text("> 命令模式", exact=True)).to_have_count(0)
+        if os == "macos":
+            page.evaluate("testEvent('tauri://close-requested')")
+        else:
+            close = header.get_by_role("button", name="关闭窗口")
+            expect(close).to_be_visible()
+            box = close.bounding_box()
+            assert box["y"] >= bar["y"] and box["y"] + box["height"] <= bar["y"] + bar["height"]
+            close.click()
+        page.wait_for_function("window.closedSearchEpoch === 1")
+        expect(page.locator(".cm-content")).to_be_focused()
+        page.close()
+
+
 def verify_quick_appearance(browser, url):
     context = browser.new_context()
     context.add_init_script(UI_IPC + """
@@ -208,7 +252,7 @@ def verify_folded_actions(browser, url):
     search.press("Escape")
     assert page.evaluate("window.lastShortcut") == "dock"
     page.evaluate("""window.activeNotes = []; testEvent('desktop:notes-changed', null)""")
-    expect(drawer.get_by_role("status")).to_have_text("暂无活跃便签")
+    expect(drawer.get_by_role("status")).to_have_text("暂无正在使用的便签")
     page.evaluate("""window.activeNotes = window.dockCards; testEvent('desktop:notes-changed', null)""")
     expect(rows).to_have_count(2)
     expect(selected.locator(".dock-row-excerpt")).to_have_text("暂无正文")

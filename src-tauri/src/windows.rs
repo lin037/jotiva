@@ -55,7 +55,6 @@ pub enum QuickSize {
     DockDrawer(usize),
     Edit,
     Search,
-    Overview,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -267,8 +266,7 @@ pub fn present(
             280.0,
             (128.0 + count as f64 * 56.0).clamp(220.0, (screen.height * 0.78).max(220.0)),
         ),
-        QuickSize::Search => scaled(472.0, 416.0),
-        QuickSize::Overview => scaled(900.0, 585.0),
+        QuickSize::Search => scaled(472.0, 458.0),
     };
     let limit = LogicalSize::new(
         (screen.width - 16.0).max(1.0),
@@ -281,7 +279,7 @@ pub fn present(
         QuickSize::Summary => LogicalSize::new(248.0, 44.0),
         _ => LogicalSize::new(248.0, 145.0),
     };
-    let centered = matches!(size, QuickSize::Search | QuickSize::Overview)
+    let centered = matches!(size, QuickSize::Search)
         || (target.is_none() && saved_origin.is_none() && !docked);
     // Reserve the same screen footprint for both states so rendering the
     // shorter view doesn't pick a new default anchor or relax edge clamping.

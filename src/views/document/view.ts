@@ -3,7 +3,7 @@ import * as api from "../../api";
 import { t, bindLabel, localized } from "../../i18n";
 import { environment } from "../../desktop/environment";
 import { createInline, nameCreatedDocument } from "../../features/document-bar/file-name";
-import { openCenter } from "../../features/note-center/center";
+import { openCommandPalette } from "../../features/note-center/center";
 import { secondaryTitlebar } from "../../desktop/titlebar";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { events, notes, type NoteId } from "../../api";
@@ -68,7 +68,6 @@ export async function mount(id: NoteId) {
     if (card.version > editor.savedVersion) await editor.synchronize(card.version);
   }
   const create = () => createInline(() => api.openDocumentWindow({ id: null }));
-  const find = (tiled: boolean) => api.showFind({ tiled });
   const start = NoteEditor.open(paper, id, status, { counter }).then(opened => {
     editor = opened;
     if (!gone && !closing) { editor.setMenuContext(true); editor.focus(); }
@@ -92,17 +91,18 @@ export async function mount(id: NoteId) {
   await onDesktopEvent(events.notesChanged, ({ payload }) => {
     if (payload == null || payload === id) void refresh().catch(report);
   });
-  const palette = () => openCenter({command:id => editor?.command(id), file:() => editor?.file(), terminal:() => api.workspaceRequest({action:"terminal"})},true);
+  const palette = () => openCommandPalette({ command: id => editor?.command(id), file: () => editor?.file(),
+    terminal: () => api.workspaceRequest({ action: "terminal" }) });
   bindWindowShortcuts({
     "command.palette":palette,
     main: () => api.showMain(), pin: () => pin.click(), tile: () => editor?.command("tile"),
-    fileNote: () => editor?.file(), newDocument: create, save: () => editor?.save(), search: () => find(false),
-    overview: () => find(true), settings: () => api.showSettings(), quit: () => api.quit(),
+    fileNote: () => editor?.file(), newDocument: create, save: () => editor?.save(), search: api.showFind,
+    settings: () => api.showSettings(), quit: () => api.quit(),
   });
   await onWindowEvent(events.editorAction, ({ payload }) => {
     const actions: Record<string, () => unknown> = {
       pin: () => pin.click(), new: create, save: () => editor?.save(), file: () => editor?.file(),
-      "command.palette":palette, find: () => find(false), overview: () => find(true),
+      "command.palette":palette, find: api.showFind,
     };
     void Promise.resolve().then(() => actions[payload] ? actions[payload]() : editor?.command(payload)).catch(report);
   });

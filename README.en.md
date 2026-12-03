@@ -56,7 +56,7 @@ Say you have two browser windows open—one for an error report, another for API
 
 Jotiva edits standard `.md`, `.markdown`, and UTF-8 `.txt` files directly on disk, separating **Workspace** (active project folders) from **Archive** (incoming quick notes and filed references):
 
-- **Write first, file with Jev**: New quick notes land in **Archive → Inbox** so you never have to pick a folder before typing. With optional **Jev filing** enabled (off by default), just add a short description to your archive folders. Clicking **File with Jev** sends an excerpt and candidate folder descriptions to suggest the best destination, moving the file only after you confirm.
+- **Write first, file with Jev**: New quick notes land in **Archive → Unfiled** so you never have to pick a folder before typing. With optional **Jev filing** enabled (off by default), just add a short description to your archive folders. Clicking **File with Jev** sends an excerpt and candidate folder descriptions to suggest the best destination, moving the file only after you confirm.
 - **Zero-lock-in project folders**: Add codebases, blogs, or note directories to the Workspace sidebar to create, rename, edit, or drag-move files in place. Removing a workspace folder only removes its sidebar shortcut—never your files.
 - **Multi-window & conflict-safe saving**: Open multiple standalone document windows side by side. Non-overlapping edits across windows merge automatically; if an external change or conflict occurs, **Keep a copy and reload** protects your unsaved work.
 
@@ -66,7 +66,7 @@ Every step from jotting a thought to running build scripts is reachable without 
 
 - **Capture and return focus in one keystroke**: Press `Control+Shift+Space` to jot a note, then press `Cmd+Enter` (macOS) or `Ctrl+Enter` (Windows / Linux) to hand keyboard focus right back to the host window.
 - **Region & table navigation**: Search notes and files with `Cmd+K` / `Ctrl+K`; jump between the editor, file tree, archive, and outline with `F6` (or `Cmd+1` / `2` / `3`); navigate and insert/delete table rows and columns directly via keyboard shortcuts.
-- **Integrated terminal at the active document's path**: Press `` Ctrl+Shift+` `` to open a terminal in the current file's folder for blog previews or Git commands. Sessions stay alive across tab switches, and scripts can use `JOTIVA_INBOX_DIR` to drop generated `.md` files straight into your Inbox.
+- **Integrated terminal at the active document's path**: Press `` Ctrl+Shift+` `` to open a terminal in the current file's folder for blog previews or Git commands. Sessions stay alive across tab switches, and scripts can use `JOTIVA_INBOX_DIR` to drop generated `.md` files straight into **Unfiled**.
 - **Command palette & customizable bindings**: Run editor actions via `Ctrl+Shift+P` and rebind common shortcuts under **Settings → Shortcuts**.
 
 ### 4. Instant Live Rendering: In-Place Editing at Rust/Wasm Speed

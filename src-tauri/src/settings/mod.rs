@@ -80,11 +80,13 @@ pub struct Settings {
 
 impl Settings {
     pub fn load(file: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
-        let preferences: Preferences = match fs::read(&file) {
+        let mut preferences: Preferences = match fs::read(&file) {
             Ok(content) => serde_json::from_slice(&content)?,
             Err(err) if err.kind() == io::ErrorKind::NotFound => Preferences::default(),
             Err(err) => return Err(err.into()),
         };
+        // The active-notes scope now uses the regular search shortcut.
+        preferences.local.remove("overview");
         let bindings = Bindings::parse(&preferences)?;
         Ok(Self {
             file,
@@ -126,5 +128,26 @@ impl Settings {
         self.bindings = next;
         self.shortcut_error = None;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loading_settings_discards_the_retired_overview_shortcut() {
+        let file =
+            std::env::temp_dir().join(format!("jot-shortcuts-{}.json", uuid::Uuid::new_v4()));
+        fs::write(
+            &file,
+            r#"{"search":null,"local":{"overview":"Control+Shift+F8","search":null}}"#,
+        )
+        .unwrap();
+        let settings = Settings::load(file.clone());
+        fs::remove_file(file).unwrap();
+        let preferences = settings.unwrap().preferences;
+        assert_eq!(preferences.local, BTreeMap::from([("search".into(), None)]));
+        shortcuts::validate_local(&preferences).unwrap();
     }
 }

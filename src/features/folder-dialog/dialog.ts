@@ -133,7 +133,7 @@ export function moveDocument(
     id = note;
     current = location;
     [choices, inbox] = await Promise.all([folders.list(), folders.inbox()]);
-    const other = element("option", undefined, localized("收件箱"));
+    const other = element("option", undefined, localized("未归档"));
     other.value = "";
     select.replaceChildren(other, ...choices.map(folder => {
       const option = element("option", undefined, folder.name);

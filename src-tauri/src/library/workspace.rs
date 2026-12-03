@@ -192,22 +192,57 @@ fn is_directory_link(_: &fs::DirEntry) -> bool {
 pub async fn search_document_files(
     app: AppHandle,
     query: String,
-    workspace_only: Option<bool>,
-) -> Result<Vec<PathBuf>, String> {
+    scope: FileSearchScope,
+) -> Result<Vec<SearchFile>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let roots = workspace_roots(app.clone());
-        if workspace_only == Some(true) {
-            return document_paths(roots, Vec::new(), &query);
-        }
-        let mut archives: Vec<_> =
-            app.library(|data| data.folders.items.iter().map(|f| f.path.clone()).collect());
-        archives.push(app.library(|data| data.notes.inbox_directory()));
-        let mut files = document_paths(roots, archives, &query);
-        app.library(|data| files.retain(|path| data.notes.card_at_path(path).is_none()));
-        files
+        let (roots, archives, inbox) = app.library(|data| {
+            let inbox = data.notes.inbox_directory();
+            let (roots, archives) = match scope {
+                FileSearchScope::All => (
+                    data.workspace.roots.clone(),
+                    data.folders
+                        .items
+                        .iter()
+                        .map(|f| f.path.clone())
+                        .chain(std::iter::once(inbox.clone()))
+                        .collect(),
+                ),
+                FileSearchScope::Notes => (Vec::new(), vec![inbox.clone()]),
+                FileSearchScope::Workspace => (data.workspace.roots.clone(), Vec::new()),
+            };
+            (roots, archives, inbox)
+        });
+        let files = document_paths(roots, archives, &query);
+        app.library(|data| {
+            files
+                .into_iter()
+                .filter_map(|path| {
+                    let unfiled = path.parent() == Some(inbox.as_path());
+                    let include = match scope {
+                        FileSearchScope::Workspace => !unfiled,
+                        _ => data.notes.card_at_path(&path).is_none(),
+                    };
+                    include.then_some(SearchFile { path, unfiled })
+                })
+                .collect()
+        })
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileSearchScope {
+    All,
+    Notes,
+    Workspace,
+}
+
+#[derive(Serialize)]
+pub struct SearchFile {
+    path: PathBuf,
+    unfiled: bool,
 }
 
 #[tauri::command]

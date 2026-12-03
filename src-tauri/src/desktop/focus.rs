@@ -232,7 +232,7 @@ pub(super) fn on_host_change(
             desktop.origin = 0;
             desktop.before_search = Mode::Hidden;
             let mode = match desktop.mode {
-                Mode::Search(_) => desktop.mode,
+                Mode::Search => desktop.mode,
                 _ => Mode::Hidden,
             };
             drop(desktop);

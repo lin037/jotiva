@@ -368,13 +368,14 @@ def main():
         ], check=True)
         subprocess.run(["xcrun", "clang", "-fobjc-arc", str(HERE / "file-drag.m"), "-framework", "AppKit",
                         "-framework", "ApplicationServices", "-o", str(work / "file-drag")], check=True)
-        observer_check = work / "host-focus"
-        subprocess.run([
-            "xcrun", "clang", "-fobjc-arc", "-Wno-deprecated-declarations",
-            str(HERE / "host-focus.m"), str(PROJECT / "src-tauri/src/platform/macos/objc/identity.m"),
-            "-framework", "AppKit", "-framework", "ApplicationServices", "-o", str(observer_check),
-        ], check=True)
-        subprocess.run([observer_check], check=True)
+        for name in ("drop-target", "host-focus"):
+            probe = work / name
+            subprocess.run([
+                "xcrun", "clang", "-fobjc-arc", "-Wno-deprecated-declarations",
+                str(HERE / f"{name}.m"), str(PROJECT / "src-tauri/src/platform/macos/objc/identity.m"),
+                "-framework", "AppKit", "-framework", "ApplicationServices", "-o", str(probe),
+            ], check=True)
+            subprocess.run([probe], check=True)
         data = Path.home() / "Library/Application Support" / identifier
         assert not data.exists()
         try:

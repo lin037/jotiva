@@ -492,7 +492,7 @@ librarySidebar(id=>window.opened=id, folderEditor(folder => window.testSidebar.l
             page.evaluate("window.pick = '图片管理…'; window.savedImageFolder = null")
             page.locator(selector).click(button="right")
             dialog = page.get_by_role("dialog", name="文件夹图片规则")
-            name = "收件箱" if selector == '[data-archive-folder=""]' else path.rsplit("/", 1)[-1]
+            name = "未归档" if selector == '[data-archive-folder=""]' else path.rsplit("/", 1)[-1]
             expect(dialog.locator(".image-folder-name")).to_have_text(name)
             expect(dialog.get_by_role("radio")).to_have_count(2)
             if not edit:

@@ -3,7 +3,7 @@ import { button, element } from "../ui/dom";
 import { hoverPopover } from "../ui/help-tip";
 import "./filing-popover.css";
 
-export function filingPopover(start: (pin: boolean) => Promise<void>, onDismiss: () => void) {
+export function filingPopover(start: (focus: boolean) => Promise<void>, onDismiss: () => void) {
   let available = true;
   const trigger = button(localized("AI 智能归档"), event => {
     if (available) return start(event.detail === 0);
@@ -68,7 +68,7 @@ export function filingPopover(start: (pin: boolean) => Promise<void>, onDismiss:
 
   return {
     trigger, show, close, confirm,
-    open(pin: boolean) { popup.show(pin, pin); },
+    open(focus: boolean) { popup.show(true, focus); },
     setAvailable(value: boolean) {
       available = value;
       trigger.hidden = !value && !popup.open();

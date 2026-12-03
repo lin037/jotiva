@@ -11,7 +11,7 @@ from harness import PROJECT
 
 BINDINGS = [
     ("Meta+KeyN", "newDocument"), ("Meta+KeyS", "save"), ("Meta+KeyK", "search"),
-    ("Meta+Shift+KeyO", "overview"), ("Meta+Shift+KeyL", "sidebar"), ("Meta+Comma", "settings"),
+    ("Meta+Shift+KeyL", "sidebar"), ("Meta+Comma", "settings"),
     ("Meta+KeyQ", "quit"), ("Meta+KeyW", "closeActive"), ("Meta+Backquote", "main"),
     ("Alt+Meta+KeyP", "pin"), ("Meta+Shift+KeyR", "returnHost"), ("Meta+Shift+KeyP","command.palette"), ("Meta+Backslash", "tile"),
     ("Meta+Digit1", "editor"), ("Meta+Digit2", "workspace"), ("Meta+Digit3", "archive"),
@@ -41,7 +41,7 @@ DISPATCH = """async ({ chord, options = {}, prevent = false }) => {
 def verify(page):
     for chord, action in BINDINGS:
         assert page.evaluate(DISPATCH, {"chord": chord}) == {"hits": [action], "consumed": True}, chord
-    for chord in ("Control+PageUp", "Control+PageDown"):
+    for chord in ("Control+PageUp", "Control+PageDown", "Meta+Shift+KeyO"):
         assert page.evaluate(DISPATCH, {"chord": chord}) == {"hits": [], "consumed": False}
     assert page.evaluate(DISPATCH, {"chord": "Escape"}) == {"hits": ["escape"], "consumed": True}
 

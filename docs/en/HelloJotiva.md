@@ -22,7 +22,7 @@ Choose **Edit in main window** from the note menu to open the same file. Try add
 
 ## File the note
 
-New quick notes start in **Archive → Inbox**. When a note is ready, pick a folder yourself or enable Jev and choose **File with Jev**. The model uses a note excerpt and the candidate folders' names and descriptions. You can review its suggestion before confirming the move.
+New quick notes start in **Archive → Unfiled**. When a note is ready, pick a folder yourself or enable Jev and choose **File with Jev**. The model uses a note excerpt and the candidate folders' names and descriptions. You can review its suggestion before confirming the move.
 
 ```mermaid
 flowchart LR

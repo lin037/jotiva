@@ -74,13 +74,16 @@
   .settings-action-card > .settings-field-controls, .shortcut-actions > .settings-field-controls { margin-inline-start: auto; }
   .settings-save-actions { margin-block-end: var(--jot-space-2); }
   .settings-save-actions > [role="status"] { flex: 1; min-width: 0; margin: 0; }
-  .shortcut-actions > [role="status"] { flex-basis: 100%; margin: 0; }
-  .shortcut-actions > [role="status"]:empty, .shortcut-actions > .settings-field-controls:empty { display: none; }
+  .shortcut-actions > [role="status"], .settings-field > .shortcut-status { flex-basis: 100%; margin: 0; }
+  .settings-field > .shortcut-conflict-actions { flex-basis: 100%; }
+  :is(.shortcut-status, .shortcut-conflict-actions):empty { display: none; }
   .settings-update { display: grid; gap: var(--jot-space-2); padding-block: var(--jot-space-4); }
   .settings-update > .settings-field-controls:not(:has(> button:not([hidden]))) { display: none; }
   .settings-field input, .settings-field select { width: auto; min-inline-size: 0; max-width: 100%; }
   .settings-field select { overflow: hidden; text-overflow: ellipsis; }
-  .settings-field input[type="number"] { width: 4rem; }
+  .settings-field input[type="number"] { width: 4rem; appearance: textfield; }
+  .settings-field input[type="number"]::-webkit-inner-spin-button,
+  .settings-field input[type="number"]::-webkit-outer-spin-button { display: none; }
   .settings-field input[type="checkbox"] { accent-color: var(--jot-color-accent); }
   .settings-detail { font-size: var(--jot-type-small); margin: var(--jot-space-2) 0; overflow-wrap: anywhere; }
   .settings-filing-disclosure { margin-block: 0 var(--jot-space-2); }
@@ -177,7 +180,6 @@
     resize: vertical;
     font: var(--jot-type-small)/1.5 var(--jot-font-mono);
   }
-  .settings-global-css summary > .jot-help-trigger { margin-inline-start: var(--jot-space-1); vertical-align: middle; }
   .settings-css-actions {
     display: flex;
     justify-content: space-between;
@@ -197,6 +199,5 @@
 
 @layer jot-ui {
   .settings-autosave { margin:0; text-align:end; font-size:var(--jot-type-small); }
-  .settings-page summary { cursor:pointer; }
   .permission-enabled { color:var(--jot-color-success, #29784c); }
 }
