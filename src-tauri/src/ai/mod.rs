@@ -1,3 +1,4 @@
+pub(crate) mod local_filing;
 mod prompt;
 pub(crate) mod provider;
 pub(crate) mod tasks;

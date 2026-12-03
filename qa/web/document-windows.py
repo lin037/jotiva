@@ -583,47 +583,105 @@ def check_filing_triggers(page):
     page.keyboard.press("Meta+s")
     command(page, "save")
     action = page.get_by_role("button", name="AI 智能归档", exact=True)
+    prompt = page.get_by_role("dialog", name="AI 智能归档", exact=True)
+    status = page.locator(".workspace-stats [role=status]")
+    footer = page.locator(".workspace-footer")
     expect(action).to_be_enabled()
     assert page.evaluate("filingRequests.length") == 0
+    layout = (footer.bounding_box(), action.bounding_box(), status.bounding_box())
+    action.hover()
+    expect(prompt).to_contain_text("点击获取归档建议。")
+    assert page.evaluate("filingRequests.length === 0")
+    page.wait_for_timeout(500)
+    expect(page.locator(".jot-tooltip:popover-open")).to_have_count(0)
+    page.mouse.move(2, 2)
+    expect(prompt).not_to_be_visible()
     page.evaluate("window.filingReply = {kind:'setup'}")
     action.click()
-    expect(page.get_by_role("button", name="打开 AI 归档设置")).to_be_visible()
+    expect(prompt.get_by_role("button", name="打开 AI 归档设置")).to_be_visible()
+    assert (footer.bounding_box(), action.bounding_box(), status.bounding_box()) == layout
     page.evaluate("window.filingError = '模拟网络失败'")
     command(page, "file")
-    status = page.locator(".workspace-stats [role=status]")
-    expect(status).to_contain_text("模拟网络失败")
+    expect(prompt).to_contain_text("模拟网络失败")
+    expect(status).to_have_text("已保存")
     saved(page, body)
     page.evaluate("window.filingError = null; window.filingReply = {kind:'message',message:'保留在其他'}")
+    page.keyboard.press("Escape")
+    expect(prompt).not_to_be_visible()
     action.click()
-    expect(status).to_have_text("保留在其他")
+    expect(prompt).to_contain_text("保留在其他")
+    expect(status).to_have_text("已保存")
     assert page.evaluate("filingDecisions") == []
+    page.keyboard.press("Escape")
+    expect(prompt).not_to_be_visible()
     page.evaluate("window.filingReply = {kind:'suggestion',folder:'研发',reason:'正文主要讨论研发评审。'}")
     action.click()
-    prompt = page.get_by_role("dialog", name="AI 建议归入「研发」")
+    expect(prompt).to_contain_text("AI 建议归入「研发」")
     expect(prompt).to_contain_text("正文主要讨论研发评审。")
+    expect(page.locator("dialog[open]")).to_have_count(0)
     assert page.evaluate("filingDecisions") == []
+    page.mouse.move(2, 2)
+    expect(prompt).not_to_be_visible()
+    action.hover()
+    expect(prompt.get_by_role("button", name="确认移动")).to_be_visible()
+    assert page.evaluate("filingRequests.length === 4 && filingDecisions.length === 0")
     prompt.get_by_role("button", name="取消").click()
-    expect(status).to_have_text("便签已保留在「收件箱」")
+    expect(prompt).not_to_be_visible()
+    expect(action).to_be_focused()
     action.click()
-    prompt.get_by_role("button", name="移到「研发」").click()
-    expect(status).to_have_text("已归档至「研发」")
+    prompt.get_by_role("button", name="确认移动").click()
+    expect(prompt).to_contain_text("已归档至「研发」")
+    expect(status).to_have_text("已保存")
     assert page.evaluate("filingDecisions") == [
         {"command":"cancel_filing", "id":1, "version":2, "ticket":4},
         {"command":"confirm_filing", "id":1, "version":2, "ticket":5},
     ]
+    page.keyboard.press("Escape")
     page.evaluate("window.holdFiling = true")
     action.click()
     page.wait_for_function("typeof releaseFiling === 'function'")
+    expect(prompt).to_contain_text("AI 正在分析归档目录")
+    expect(action).to_have_attribute("data-analyzing", "")
+    expect(status).to_have_text("已保存")
+    assert (footer.bounding_box(), action.bounding_box(), status.bounding_box()) == layout
+    assert action.evaluate("node => getComputedStyle(node, '::after').animationName") == "jot-filing-sweep"
+    assert action.evaluate("node => getComputedStyle(node, '::after').animationDirection") == "normal"
+    assert action.evaluate("node => getComputedStyle(node, '::after').backgroundImage.startsWith('linear-gradient')")
+    bubble, anchor = prompt.bounding_box(), action.bounding_box()
+    assert bubble["y"] + bubble["height"] < anchor["y"]
+    assert bubble["height"] < 3 * anchor["height"]
+    page.emulate_media(reduced_motion="reduce")
+    assert action.evaluate("node => getComputedStyle(node, '::after').animationName") == "none"
+    page.mouse.move(2, 2)
+    expect(prompt).not_to_be_visible()
+    expect(action).to_have_attribute("data-analyzing", "")
+    action.hover()
+    expect(prompt).to_contain_text("AI 正在分析归档目录")
     insert(page, "追加修改", "end")
     saved(page, body + "追加修改")
     page.evaluate("window.releaseFiling()")
-    expect(action).to_be_enabled()
     expect(prompt).not_to_be_visible()
+    expect(action).not_to_have_attribute("data-analyzing", "")
     assert page.evaluate("filingDecisions.at(-1)") == {"command":"cancel_filing", "id":1, "version":2, "ticket":6}
     assert page.evaluate("filingRequests") == [{"id":1, "version":2}] * 6
     page.evaluate("notify('tauri://close-requested')")
     page.wait_for_function("window.wasClosed")
     assert page.evaluate("filingRequests.length") == 6
+    records[1]["location"] = {"folder": 5, "path": "/archive/原目录/文档.md"}
+    page.reload()
+    page.wait_for_function("window.menu?.storage === 'archive'")
+    expect(action).to_be_visible()
+    page.evaluate("""window.filingReply = {kind:'message', message:'未找到合适的归档目录。文档仍在原位置。'}""")
+    action.click()
+    expect(prompt).to_contain_text("文档仍在原位置")
+    assert page.evaluate("filingDecisions.length") == 0
+    page.keyboard.press("Escape")
+    page.evaluate("window.filingReply = {kind:'suggestion',folder:'项目评审'}")
+    action.click()
+    expect(prompt).to_contain_text("AI 建议归入「项目评审」")
+    assert page.evaluate("filingDecisions.length") == 0
+    prompt.get_by_role("button", name="确认移动").click()
+    page.wait_for_function("filingDecisions[0]?.command === 'confirm_filing'")
     print("Filing IPC passed: saves and close stay local, a manual request offers a suggestion, and only confirmation moves the note. Editing cancels stale suggestions.")
 
 

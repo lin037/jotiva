@@ -84,6 +84,16 @@
   .settings-field input[type="checkbox"] { accent-color: var(--jot-color-accent); }
   .settings-detail { font-size: var(--jot-type-small); margin: var(--jot-space-2) 0; overflow-wrap: anywhere; }
   .settings-filing-disclosure { margin-block: 0 var(--jot-space-2); }
+  .settings-mode-tabs {
+    display: flex;
+    gap: var(--jot-space-1);
+    padding: var(--jot-space-1);
+    border-radius: var(--jot-radius);
+    background: var(--jot-color-hover);
+  }
+  .settings-mode-tabs button { flex: 1; border: 0; background: transparent; white-space: nowrap; }
+  .settings-mode-tabs button[aria-selected="true"] { color: var(--jot-color-text); background: var(--jot-color-bg); }
+  .settings-filing-provider > .settings-field:first-child { border-top: var(--jot-line-width) solid var(--jot-color-line); }
   .settings-filing-warning {
     padding: var(--jot-space-2) var(--jot-space-3);
     border-inline-start: 2px solid var(--jot-color-error);

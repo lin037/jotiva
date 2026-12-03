@@ -98,7 +98,7 @@ AI Filing is **off by default**. When enabled, click **AI Filing** to request a 
 1. In **Settings → AI Filing**, choose **Jev SystemOne** or **OpenAI Chat** and enter a base URL and model name. Remote services require HTTPS. Local development endpoints can use `127.0.0.1` or `[::1]`.
 2. Use **Set up API key…** in the **API key** row to enter your key in the system dialog. The credential store keeps a separate key for each protocol. Optionally add filing preferences and use **Test connection** to check the service. Enable **AI Filing** and save.
 3. Right-click an imported archive folder in the sidebar, open **Archive folder settings…**, fill in its display name and description, and allow AI Filing to suggest the folder.
-4. Open a saved document in Inbox and click **AI Filing**. The document must contain at least 20 letters or digits. Jotiva sends up to 6,000 characters of the document, eligible folder names and descriptions, and the selected protocol's filing preferences. Jotiva moves the file only after you confirm the suggestion.
+4. Open a saved Inbox document or a document you previously filed in Jotiva, then click **AI Filing**. Online mode requires at least 20 letters or digits and sends the selected service up to 6,000 characters of the document, eligible folder names and descriptions, and filing preferences. Local mode generates suggestions on your device. The document stays in place if its current folder is still suitable or no suitable folder is found. Jotiva moves it to a different folder only after you confirm.
 
 <details>
 <summary>Default Inbox folder paths on disk</summary>

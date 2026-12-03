@@ -1,3 +1,4 @@
+use crate::ai::local_filing;
 use crate::library::LibraryAccess;
 use crate::platform::{DesktopIntegration, HostBackend, Native, ShortcutBackend};
 use crate::{desktop, i18n, images, menus, platform, storage, terminal, updates, windows};
@@ -62,6 +63,11 @@ pub(crate) fn run() {
         .setup(|app| {
             let data = storage::library_path(&app.path().app_data_dir()?)?;
             app.manage(storage::lock_library(&data)?);
+            let local_data = app
+                .path()
+                .app_local_data_dir()
+                .unwrap_or_else(|_| data.clone());
+            app.manage(local_filing::Models::new(local_data));
             let cache = app
                 .path()
                 .app_cache_dir()
@@ -114,6 +120,7 @@ pub(crate) fn run() {
             tray(app.handle())?;
             windows::main(app.handle())?;
             updates::start(app.handle());
+            local_filing::start(app.handle());
             // Start one light shell during launch. Its normal idle timeout also
             // applies before the first capture and no editor Worker starts here.
             desktop::report(

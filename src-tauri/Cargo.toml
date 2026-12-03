@@ -31,6 +31,12 @@ quick-xml = "0.42"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 rayon-core = "1.13"
+jotiva-cascade = { path = "vendor/jotiva-cascade" }
+hex = "0.4"
+semver = { version = "1", features = ["serde"] }
+sha2 = "0.11"
+tempfile = "3"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "2.1"
@@ -41,7 +47,6 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"
 trash = "5"
 dunce = "1"
-tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = "0.13"

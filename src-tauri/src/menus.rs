@@ -429,7 +429,7 @@ pub fn sync(app: &AppHandle, label: Option<&str>) -> tauri::Result<()> {
                 "document:open-window" => {
                     document.exists && label.is_some_and(|l| windows::document_id(l).is_none())
                 }
-                "jot-file-note" => document.exists && document.storage == DocumentStorage::Draft,
+                "jot-file-note" => document.exists && document.storage != DocumentStorage::File,
                 "jot-move" => {
                     document.exists
                         && document.storage != DocumentStorage::File

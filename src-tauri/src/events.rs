@@ -14,6 +14,7 @@ pub const SIDEBAR_TOGGLE: &str = "desktop:sidebar-toggle";
 pub const EDITOR_ACTION: &str = "desktop:editor-action";
 
 pub const UPDATE_STATUS: &str = "desktop:update-status";
+pub const FILING_MODEL_STATUS: &str = "desktop:filing-model-status";
 
 pub const ATTACHMENT_FINISHED: &str = "desktop:attachment-finished";
 

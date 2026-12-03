@@ -167,7 +167,7 @@ export function bindTooltips() {
   function arm(target: EventTarget | null, immediate: boolean) {
     if (!(target instanceof Element)) return;
     const button = target.closest<HTMLElement>(controls);
-    if (!button || button.matches(".jot-window-menu-item, [data-file-menu-path]")) return;
+    if (!button || button.matches(".jot-window-menu-item, [data-file-menu-path], [data-hover-popover]")) return;
     if (button === owner && (target === origin || shortName(button, target) === shortName(button, origin!))) {
       if (immediate && timer !== undefined) schedule(true);
       return;

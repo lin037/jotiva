@@ -44,7 +44,10 @@ jobs:
       - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml -- --ignored --skip classifies_synthetic_notes --skip loopback_transport
+      - run: >-
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --
+          --ignored --skip classifies_synthetic_notes --skip loopback_transport
+          --skip packaged_model_suggests_a_destination_after_installation
 
       - uses: ./.github/actions/setup-web
         if: runner.os != 'Windows'

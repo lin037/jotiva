@@ -292,16 +292,12 @@ impl Notes {
         (self.unavailable.contains_key(&id) && !note.markdown.is_empty()).then(|| note.clone())
     }
 
-    pub fn filing_text(&self, id: NoteId, version: u64) -> Option<&str> {
+    pub(crate) fn filing_note(&self, id: NoteId, version: u64) -> Option<&Note> {
         let note = &self.records.get(&id)?.note;
-        if version == 0
-            || note.version != version
-            || note.file.is_some()
-            || note.location.as_ref().and_then(|loc| loc.folder).is_some()
-        {
+        if version == 0 || note.version != version || note.file.is_some() {
             return None;
         }
-        (!note.markdown.trim().is_empty()).then_some(&note.markdown)
+        (!note.markdown.trim().is_empty()).then_some(note)
     }
 
     pub fn disk_path(&self, id: NoteId) -> Option<&Path> {

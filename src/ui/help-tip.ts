@@ -19,18 +19,46 @@ export function helpTip(label: Label, content: HelpContent) {
   const trigger = element("button", "icon-button jot-help-trigger");
   trigger.type = "button";
   trigger.append(icon("help"));
-  trigger.setAttribute("aria-expanded", "false");
-  trigger.setAttribute("aria-haspopup", "dialog");
   bindLabel(trigger, "aria-label", label);
-
   const popover = element("div", "jot-help-popover");
+  const popup = hoverPopover(trigger, popover, label, { prepare: () => {
+    const value = typeof content === "function" ? content() : content;
+    if (typeof value === "string") {
+      popover.replaceChildren(element("p", undefined, typeof content === "function" ? content as () => string : value));
+    } else {
+      const list = element("dl", "jot-help-list");
+      list.append(...value.flatMap(([term, detail]) => [
+        element("dt", undefined, term), element("dd", undefined, detail),
+      ]));
+      popover.replaceChildren(list);
+    }
+  }});
+  trigger.addEventListener("click", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (popup.pinned) popup.hide();
+    else popup.show(true, event.detail === 0);
+  });
+  return trigger;
+}
+
+export function hoverPopover(trigger: HTMLButtonElement, popover: HTMLElement, label: Label, options: {
+  above?: boolean;
+  prepare?: () => void;
+  onClose?: (dismissed: boolean) => void;
+} = {}) {
   popover.popover = "manual";
   popover.setAttribute("role", "dialog");
   popover.id = "jot-help-" + ++nextId;
   popover.tabIndex = -1;
+  bindLabel(popover, "aria-label", label);
+  trigger.dataset.hoverPopover = "";
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.setAttribute("aria-haspopup", "dialog");
   trigger.setAttribute("aria-controls", popover.id);
   const anchorObserver = new ResizeObserver(place);
   const visibilityObserver = new IntersectionObserver(([entry]) => { if (!entry.isIntersecting) hide(); });
+  const open = () => popover.matches(":popover-open");
 
   let pinned = false;
   let openTimer: number | undefined;
@@ -42,37 +70,30 @@ export function helpTip(label: Label, content: HelpContent) {
   };
 
   function place() {
+    if (!open()) return;
     if (!trigger.isConnected || trigger.getClientRects().length === 0) { hide(); return; }
     const anchor = trigger.getBoundingClientRect();
-    const box = popover.getBoundingClientRect();
     const gap = 6;
-    const x = Math.max(gap, Math.min(innerWidth - box.width - gap, anchor.left));
+    if (options.above) popover.style.maxBlockSize = Math.max(0, anchor.top - 2 * gap) + "px";
+    const box = popover.getBoundingClientRect();
+    const left = options.above ? anchor.left + (anchor.width - box.width) / 2 : anchor.left;
+    const x = Math.max(gap, Math.min(innerWidth - box.width - gap, left));
     const below = anchor.bottom + gap;
-    const y = below + box.height + gap > innerHeight ? anchor.top - box.height - gap : below;
+    const y = options.above || below + box.height + gap > innerHeight ? anchor.top - box.height - gap : below;
     popover.style.left = x + "px";
     popover.style.top = Math.max(gap, Math.min(innerHeight - box.height - gap, y)) + "px";
   }
 
-  function show() {
+  function show(pin = false, focus = false) {
     clearTimers();
     if (!trigger.isConnected) { hide(); return; }
     if (closeActive !== hide) closeActive?.();
     closeActive = hide;
-    bindLabel(popover, "aria-label", label);
-    const value = typeof content === "function" ? content() : content;
-    if (typeof value === "string") {
-      const label = typeof content === "function" ? content as () => string : value;
-      popover.replaceChildren(element("p", undefined, label));
-    } else {
-      const list = element("dl", "jot-help-list");
-      list.append(...value.flatMap(([term, detail]) => [
-        element("dt", undefined, term), element("dd", undefined, detail),
-      ]));
-      popover.replaceChildren(list);
-    }
+    pinned ||= pin;
+    options.prepare?.();
     const host = trigger.closest("dialog[open], :popover-open") ?? document.body;
     if (popover.parentElement !== host) host.append(popover);
-    if (!popover.matches(":popover-open")) {
+    if (!open()) {
       popover.showPopover();
       document.addEventListener("pointerdown", onOutside, true);
       document.addEventListener("focusin", onFocus, true);
@@ -80,19 +101,22 @@ export function helpTip(label: Label, content: HelpContent) {
       window.addEventListener("resize", place);
       window.addEventListener("scroll", onScroll, true);
       anchorObserver.observe(trigger);
+      anchorObserver.observe(popover);
       visibilityObserver.observe(trigger);
     }
     trigger.setAttribute("aria-expanded", "true");
     place();
+    if (focus && open()) popover.focus({ preventScroll: true });
   }
 
-  function hide() {
+  function hide(dismissed = true) {
     clearTimers();
     pinned = false;
     if (closeActive === hide) closeActive = undefined;
     anchorObserver.disconnect();
     visibilityObserver.disconnect();
-    if (popover.matches(":popover-open")) popover.hidePopover();
+    const wasOpen = open();
+    if (wasOpen) popover.hidePopover();
     if (popover.isConnected) popover.remove();
     trigger.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", onOutside, true);
@@ -100,6 +124,7 @@ export function helpTip(label: Label, content: HelpContent) {
     document.removeEventListener("keydown", onKeydown, true);
     window.removeEventListener("resize", place);
     window.removeEventListener("scroll", onScroll, true);
+    if (wasOpen) options.onClose?.(dismissed);
   }
 
   function onScroll(event: Event) {
@@ -121,34 +146,24 @@ export function helpTip(label: Label, content: HelpContent) {
       event.stopPropagation();
       const restoreFocus = pinned || popover.contains(document.activeElement);
       hide();
-      if (restoreFocus) trigger.focus();
+      if (restoreFocus) trigger.focus({ preventScroll: true });
     }
   }
 
   function scheduleClose() {
     if (pinned) return;
     clearTimers();
-    closeTimer = window.setTimeout(hide, 150);
+    closeTimer = window.setTimeout(() => hide(false), 150);
   }
 
-  trigger.addEventListener("click", event => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (pinned && popover.matches(":popover-open")) hide();
-    else {
-      pinned = true;
-      show();
-      if (event.detail === 0 && popover.isConnected) popover.focus({ preventScroll: true });
-    }
-  });
   trigger.addEventListener("pointerenter", event => {
     if (event.pointerType === "touch") return;
     clearTimers();
-    if (!popover.matches(":popover-open")) openTimer = window.setTimeout(show, 120);
+    if (!open()) openTimer = window.setTimeout(show, 120);
   });
   trigger.addEventListener("pointerleave", scheduleClose);
   popover.addEventListener("pointerenter", clearTimers);
   popover.addEventListener("pointerleave", scheduleClose);
 
-  return trigger;
+  return { open, show, hide, place, get pinned() { return pinned; } };
 }

@@ -13,6 +13,9 @@ on:
 permissions:
   contents: read
 
+env:
+  JOTIVA_FILING_MODEL_REPOSITORY: ${{ vars.JOTIVA_FILING_MODEL_REPOSITORY }}
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type == 'branch' }}

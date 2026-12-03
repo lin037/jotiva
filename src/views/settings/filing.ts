@@ -1,6 +1,7 @@
 import * as api from "../../api";
-import type { FilingConnection, FilingProtocol, FilingState } from "../../api/settings";
+import type { FilingConnection, FilingMode, FilingProtocol, FilingState } from "../../api/settings";
 import { field, select } from "./controls";
+import { filingModelSettings } from "./filing-model";
 import { t, bindLabel, localized } from "../../i18n";
 import { desktopPlatform } from "../../desktop/platform";
 import { button, element } from "../../ui/dom";
@@ -11,7 +12,8 @@ export function mountFilingSettings(page: HTMLElement) {
   const heading = element("div", "jot-title-with-help");
   title.replaceWith(heading);
   heading.append(title, helpTip(localized("查看 AI 归档说明"), [
-    [localized("发送内容"), localized("手动点击「AI 智能归档」时，会向所选服务发送文档前 6000 字、勾选目录的名称和说明，以及归档偏好。")],
+    [localized("在线服务"), localized("手动点击「AI 智能归档」时，会向所选服务发送文档前 6000 字、勾选目录的名称和说明，以及归档偏好。")],
+    [localized("本地模型"), localized("使用文档前 6000 字、勾选目录的用途和各目录内最多 3 篇参考摘录，在本机推荐归档目录。")],
     [localized("移动文件"), localized("AI 会建议一个归档目录。你确认后，Jotiva 才会移动文件。")],
   ]));
   const filing = element("form", "settings-group settings-filing");
@@ -24,6 +26,43 @@ export function mountFilingSettings(page: HTMLElement) {
   activation.setAttribute("role", "status");
   const disclosure = element("p", "settings-detail muted settings-filing-disclosure", localized("手动归档时会向 AI 服务发送文档片段。"));
   disclosure.id = "filing-disclosure";
+  const modelSettings = filingModelSettings();
+  const onlineSettings = element("div", "settings-filing-provider");
+  const modeTabs = element("div", "settings-mode-tabs");
+  modeTabs.id = "filing-mode";
+  modeTabs.setAttribute("role", "tablist");
+  bindLabel(modeTabs, "aria-label", localized("归档方式"));
+  let displayedMode: FilingMode = "online";
+  const modes = [
+    ["online", localized("在线服务"), onlineSettings],
+    ["local", localized("本地模型"), modelSettings.content],
+  ] as const;
+  const modeButtons = modes.map(([mode, label, panel]) => {
+    const tab = button(label, () => {
+      if (displayedMode === mode) return;
+      displayedMode = mode;
+      clearFeedback();
+      showMode();
+    });
+    tab.id = `filing-mode-${mode}`;
+    tab.setAttribute("role", "tab");
+    panel.id = `filing-panel-${mode}`;
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+    tab.setAttribute("aria-controls", panel.id);
+    return tab;
+  });
+  modeTabs.append(...modeButtons);
+  modeTabs.addEventListener("keydown", event => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const index = modeButtons.indexOf(event.target as HTMLButtonElement);
+    if (index < 0 || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0 : event.key === "End" ? modeButtons.length - 1
+      : (index + (event.key === "ArrowRight" ? 1 : -1) + modeButtons.length) % modeButtons.length;
+    modeButtons[next].focus();
+    modeButtons[next].click();
+  });
   const endpoint = element("input");
   endpoint.id = "filing-endpoint";
   endpoint.type = "url";
@@ -33,6 +72,7 @@ export function mountFilingSettings(page: HTMLElement) {
   ], protocol => {
     profiles[displayedProtocol] = connection();
     showConnection(protocol);
+    void refreshKey();
     clearFeedback();
   });
   const model = element("input");
@@ -59,7 +99,7 @@ export function mountFilingSettings(page: HTMLElement) {
   let profiles: FilingState["profiles"];
   let displayedProtocol: FilingProtocol = "jevSystemOne";
   const connection = (): FilingConnection => ({endpoint:endpoint.value.trim(), model:model.value.trim(), customInstructions:preferences.value.trim()});
-  const draft = (): FilingState => ({enabled:allowFiling.checked, protocol:displayedProtocol,
+  const draft = (): FilingState => ({enabled:allowFiling.checked, mode:displayedMode, protocol:displayedProtocol,
     profiles:{...profiles, [displayedProtocol]:connection()}});
   const isDirty = () => !!saved && JSON.stringify(draft()) !== JSON.stringify(saved);
   const discard = () => { if (saved) displaySettings(saved); };
@@ -95,10 +135,7 @@ export function mountFilingSettings(page: HTMLElement) {
   keyActions.append(configure, remove);
   const keyControl = element("div", "settings-filing-key");
   keyControl.append(keyActions, keyError);
-  filing.append(
-    field(localized("启用 AI 智能归档"), [activation, allowFiling], allowFiling.id),
-    disclosure,
-    loadNotice,
+  onlineSettings.append(
     field(localized("接口格式"), kind, kind.id,
       helpTip(localized("查看接口格式说明"), [
         [localized("Jev SystemOne"), localized("填写服务的基础地址，Jotiva 会补齐 /v1/systemone。")],
@@ -108,7 +145,14 @@ export function mountFilingSettings(page: HTMLElement) {
     field(localized("API 密钥"), keyControl, undefined,
       helpTip(localized("查看 API 密钥说明"), () => t("密钥按接口格式保存在{store}中。", { store: desktopPlatform.keyStore }))),
     field(localized("模型名称"), model, model.id),
-    preferenceField, actionError, actions,
+    preferenceField,
+  );
+  filing.append(
+    field(localized("启用 AI 智能归档"), [activation, allowFiling], allowFiling.id),
+    disclosure,
+    loadNotice,
+    field(localized("归档方式"), modeTabs),
+    onlineSettings, modelSettings.content, actionError, actions,
   );
   page.append(filing);
 
@@ -118,14 +162,16 @@ export function mountFilingSettings(page: HTMLElement) {
   let configurationUnreadable = false;
   let revision = 0;
   function syncControls() {
-    for (const control of [allowFiling, kind, endpoint, model, preferences, save, test, revert]) control.disabled = busy || !loaded;
-    endpoint.required = allowFiling.checked;
-    model.required = allowFiling.checked && kind.value === "openAiChat";
+    const online = displayedMode === "online";
+    for (const control of [allowFiling, ...modeButtons, save, revert]) control.disabled = busy || !loaded;
+    for (const control of [kind, endpoint, model, preferences, test]) control.disabled = busy || !loaded || !online;
+    endpoint.required = online && allowFiling.checked;
+    model.required = endpoint.required && kind.value === "openAiChat";
     test.disabled ||= !endpoint.value.trim() || !endpoint.validity.valid || (kind.value === "openAiChat" && !model.value.trim());
-    configure.disabled = busy || !loaded;
+    configure.disabled = busy || !loaded || !online;
     bindLabel(configure, "text", () => hasKey ? t("更换密钥…") : t("配置密钥…"));
     remove.hidden = hasKey !== true;
-    remove.disabled = busy;
+    remove.disabled = busy || !online;
   }
   function displayKey(present: boolean) {
     hasKey = present;
@@ -192,10 +238,12 @@ export function mountFilingSettings(page: HTMLElement) {
       jevSystemOne:copyConnection(state.profiles.jevSystemOne),
       openAiChat:copyConnection(state.profiles.openAiChat),
     };
-    saved = {enabled:state.enabled, protocol:state.protocol, profiles:{...profiles}};
+    saved = {enabled:state.enabled, mode:state.mode, protocol:state.protocol, profiles:{...profiles}};
     allowFiling.checked = state.enabled;
+    displayedMode = state.mode;
     bindLabel(activation, "text", localized(configurationUnreadable ? "已停用" : state.enabled ? "当前已启用" : "当前未启用"));
     showConnection(state.protocol);
+    showMode();
   }
   function showConnection(protocol: FilingProtocol) {
     kind.value = displayedProtocol = protocol;
@@ -205,7 +253,23 @@ export function mountFilingSettings(page: HTMLElement) {
     preferences.value = profile.customInstructions;
     endpoint.placeholder = protocol === "jevSystemOne" ? "https://api.typesafe.ai/v1" : "https://api.openai.com/v1";
     model.placeholder = protocol === "jevSystemOne" ? "jev-latest" : "gpt-4o-mini";
-    void refreshKey();
+  }
+  function showMode() {
+    const local = displayedMode === "local";
+    modes.forEach(([mode, , panel], index) => {
+      const selected = mode === displayedMode;
+      modeButtons[index].setAttribute("aria-selected", String(selected));
+      modeButtons[index].tabIndex = selected ? 0 : -1;
+      panel.hidden = !selected;
+    });
+    test.hidden = local;
+    bindLabel(disclosure, "text", localized(local
+      ? "文档和目录参考摘录只在本机处理。"
+      : "手动归档时会向 AI 服务发送文档片段。"));
+    syncControls();
+    if (!loaded) return;
+    if (local) { ++revision; void modelSettings.open(); }
+    else void refreshKey();
   }
   filing.addEventListener("submit", async event => {
     event.preventDefault();
@@ -228,21 +292,21 @@ export function mountFilingSettings(page: HTMLElement) {
     }
   });
 
-  syncControls();
+  showMode();
   return {isDirty, discard, load:async () => {
     if (busy) return;
-    if (loaded) { void refreshKey(); return; }
+    if (loaded) { showMode(); return; }
     busy = true;
     bindLabel(activation, "text", localized("正在读取设置…"));
     try {
       const { configurationUnreadable: unreadable, ...state } = await api.readFiling();
       configurationUnreadable = unreadable;
+      loaded = true;
       displaySettings(state);
       if (configurationUnreadable) {
         bindLabel(loadNotice, "text", localized("无法读取原设置。请检查下方配置，重新保存后会替换原设置。"));
         loadNotice.hidden = false;
       } else loadNotice.hidden = true;
-      loaded = true;
     } catch {
       bindLabel(activation, "text", localized("状态未知"));
       bindLabel(loadNotice, "text", localized("暂时无法读取设置。请切换到其他设置页，再回来重试。"));

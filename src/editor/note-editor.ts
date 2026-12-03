@@ -11,7 +11,6 @@ import { currentAppearance, onAppearanceChange } from "../appearance/preferences
 import { events, notes, type Card, type EditorCursor as Cursor, type Note, type NoteId } from "../api";
 import { commands, matchesShortcut } from "../desktop/shortcuts";
 import { button, report } from "../ui/dom";
-import { fileDialog } from "../ui/file-dialog";
 import { applyIncoming } from "./document-sync";
 import { noteImages } from "./images";
 import { diagramTheme } from "./diagram-theme";
@@ -19,6 +18,7 @@ import { trackCharacterCount } from "./character-count";
 import { trackListMarkers } from "./list-layout";
 import { retainScrollEnd } from "./scroll-end";
 import { bindEditorShortcuts } from "./shortcuts";
+import { filingPopover } from "./filing-popover";
 import "./editor.css";
 
 type DocumentStorage = "draft" | "archive" | "file";
@@ -88,8 +88,8 @@ export class NoteEditor {
   #removed = false;
   #unlisten?: UnlistenFn;
   #keys = new AbortController();
-  #fileButton = button(localized("AI 智能归档"), () => this.file(), "workspace-move");
   #filing?: AbortController;
+  #filingPopover = filingPopover(pin => this.file(pin), () => this.#filing?.abort());
   #openedFiling?: { version: number; ticket: number };
   #stopAppearance?: () => void;
   #modeWatcher?: MutationObserver;
@@ -213,8 +213,8 @@ export class NoteEditor {
       session = new NoteEditor(id, note.source, note.version, initial, editor, worker, status,
         note.file ? "file" : note.location?.folder != null ? "archive" : "draft", onCard, onEdit);
       if (note.filingTicket !== undefined) session.#openedFiling = { version: note.version, ticket: note.filingTicket };
-      session.#fileButton.hidden = session.storage !== "draft";
-      status.before(session.#fileButton);
+      session.#filingPopover.setAvailable(session.canFile);
+      status.before(session.#filingPopover.trigger);
       const ready = editor;
       const refreshLayout = (themeChanged = false) => {
         const next = editorLayout(root);
@@ -319,7 +319,7 @@ export class NoteEditor {
     this.onEdit?.();
     this.#filing?.abort();
     this.#filing = undefined;
-    this.#fileButton.disabled = false;
+    this.#filingPopover.close();
     if (this.#openedFiling) {
       void api.cancelFiling({ id: this.id, ...this.#openedFiling }).catch(report);
       this.#openedFiling = undefined;
@@ -341,6 +341,7 @@ export class NoteEditor {
       return;
     }
     this.#filing?.abort();
+    this.#filingPopover.close();
     this.markdown = incoming;
     this.version = disk.version;
     if (this.editor.value === incoming) {
@@ -431,6 +432,8 @@ export class NoteEditor {
 
   async removed() {
     this.#removed = true;
+    this.#filing?.abort();
+    this.#filingPopover.close();
     window.clearTimeout(this.#timer);
     this.editor.setReadOnly(true);
     await this.#queue.idle();
@@ -466,57 +469,63 @@ export class NoteEditor {
     }
   }
 
-  get canFile() { return this.storage === "draft" && !this.#removed && !this.#closing; }
+  get canFile() { return this.storage !== "file" && !this.#removed && !this.#closing; }
 
-  async file() {
-    await this.save();
-    if (this.#closing || this.#removed || this.#filing || this.storage !== "draft") return;
-    if (!this.version || this.editor.value !== this.markdown) {
-      bindLabel(this.status, "text", localized("请先输入并保存正文"));
+  async file(pin = true) {
+    if (!this.canFile) return;
+    const popover = this.#filingPopover;
+    if (this.#filing && !this.#filing.signal.aborted) {
+      popover.open(pin);
       return;
     }
-    const version = this.version;
     const request = new AbortController();
     this.#filing = request;
-    this.#fileButton.disabled = true;
-    bindLabel(this.status, "text", localized("AI 正在分析归档目录…"));
-    let ticket: number | undefined;
-    const cancel = () => {
-      if (ticket !== undefined) void api.cancelFiling({ id: this.id, version, ticket }).catch(report);
-    };
-    request.signal.addEventListener("abort", cancel, { once: true });
-    const started = new Channel<number>(value => {
-      ticket = value;
-      if (request.signal.aborted) cancel();
-    });
-
+    popover.show(localized("AI 正在分析归档目录…"), { analyzing: true });
+    popover.open(pin);
     try {
+      await this.save();
+      if (request.signal.aborted) return;
+      if (!this.canFile || !this.version || this.editor.value !== this.markdown) {
+        popover.show(localized("请先输入并保存正文"));
+        return;
+      }
+      const version = this.version;
+      let ticket: number | undefined;
+      const cancel = () => {
+        if (ticket !== undefined) void api.cancelFiling({ id: this.id, version, ticket }).catch(report);
+      };
+      request.signal.addEventListener("abort", cancel, { once: true });
+      const started = new Channel<number>(value => {
+        ticket = value;
+        if (request.signal.aborted) cancel();
+      });
+
       const reply = await api.fileNote({ id: this.id, version, started });
-      if (request.signal.aborted || !reply) return;
-      if (reply.kind === "setup") {
-        this.status.replaceChildren(button(localized("打开 AI 归档设置"), () => api.showSettings({ section: "filing" })));
+      if (request.signal.aborted) return;
+      if (!reply) {
+        popover.show(localized("归档建议已失效，请重试。"));
+      } else if (reply.kind === "setup") {
+        popover.show(localized("请先配置 AI 归档"), {
+          actions: [button(localized("打开 AI 归档设置"), () => {
+            popover.close();
+            return api.showSettings({ section: "filing" });
+          })],
+        });
       } else if (reply.kind === "message") {
-        bindLabel(this.status, "text", () => message(reply.message));
+        popover.show(() => message(reply.message));
       } else {
         ticket = reply.ticket;
-        bindLabel(this.status, "text", localized("请确认归档目录"));
-        const confirmed = await fileDialog(t("AI 建议归入「{folder}」", { folder: reply.folder }), t("移到「{folder}」", { folder: reply.folder }), { signal: request.signal, detail: reply.reason ?? undefined });
-        if (request.signal.aborted) return;
-        if (confirmed === undefined) {
-          cancel();
-          bindLabel(this.status, "text", localized("便签已保留在「收件箱」"));
-          return;
-        }
-        const message = await api.confirmFiling({ id: this.id, version, ticket });
-        if (!request.signal.aborted) this.status.textContent = message;
+        const confirmed = await popover.confirm(reply.folder, reply.reason, request.signal);
+        if (!confirmed || request.signal.aborted) return;
+        request.signal.removeEventListener("abort", cancel);
+        popover.show(localized("正在移动文档…"));
+        const result = await api.confirmFiling({ id: this.id, version, ticket });
+        if (!request.signal.aborted) popover.show(() => message(result));
       }
     } catch (error) {
-      if (!request.signal.aborted) bindLabel(this.status, "text", () => message(error instanceof Error ? error.message : String(error)));
+      if (!request.signal.aborted) popover.show(() => message(error instanceof Error ? error.message : String(error)));
     } finally {
-      if (this.#filing === request) {
-        this.#filing = undefined;
-        this.#fileButton.disabled = false;
-      }
+      if (this.#filing === request) this.#filing = undefined;
     }
   }
 
@@ -603,7 +612,7 @@ export class NoteEditor {
   setMenuContext(active: boolean, attached = false, storage = this.storage) {
     if (this.#menuActive === active && this.#menuAttached === attached && this.storage === storage) return;
     this.storage = storage;
-    this.#fileButton.hidden = storage !== "draft";
+    this.#filingPopover.setAvailable(this.canFile);
     this.#menuActive = active;
     this.#menuAttached = attached;
     this.publishMenu();
@@ -660,7 +669,7 @@ export class NoteEditor {
 
   private dispose() {
     this.#filing?.abort();
-    this.#fileButton.remove();
+    this.#filingPopover.dispose();
     this.#keys.abort();
     this.#unlisten?.();
     this.#stopAppearance?.();

@@ -107,8 +107,28 @@ export interface SettingsView {
 }
 
 export type FilingProtocol = "openAiChat" | "jevSystemOne";
+export type FilingMode = "online" | "local";
 export type FilingConnection = { endpoint: string; model: string; customInstructions: string };
-export type FilingState = { enabled: boolean; protocol: FilingProtocol; profiles: Record<FilingProtocol, FilingConnection> };
+export type FilingState = { enabled: boolean; mode: FilingMode; protocol: FilingProtocol; profiles: Record<FilingProtocol, FilingConnection> };
+type ModelVersion = { version: string; bytes: number };
+export type FilingModelStatus = {
+  releaseConfigured: boolean;
+  installed: ModelVersion | null;
+  available: ModelVersion | null;
+  activity: { kind: "idle" | "checking" } | { kind: "downloading"; percent: number };
+};
+
+export const readFilingModel = () =>
+  invoke<FilingModelStatus>("read_filing_model");
+
+export const checkFilingModel = (install: boolean) =>
+  invoke<void>("check_filing_model", { install });
+
+export const cancelFilingModel = () =>
+  invoke<void>("cancel_filing_model");
+
+export const removeFilingModel = () =>
+  invoke<void>("remove_filing_model");
 
 export type Status = { kind: "idle" | "manual" | "checking" | "current" | "downloading" | "ready" }
   | { kind: "available"; version: string }

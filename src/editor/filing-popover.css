@@ -1,0 +1,42 @@
+@layer jot-ui {
+  .jot-filing-trigger { position: relative; isolation: isolate; overflow: hidden; }
+  .jot-filing-trigger[data-analyzing]::before,
+  .jot-filing-trigger[data-analyzing]::after {
+    content: "";
+    position: absolute;
+    inset-block-end: 2px;
+    block-size: 2px;
+    border-radius: var(--jot-radius-small);
+    pointer-events: none;
+  }
+  .jot-filing-trigger[data-analyzing]::before {
+    inset-inline: 0;
+    background: color-mix(in srgb, var(--jot-color-accent) 24%, transparent);
+  }
+  .jot-filing-trigger[data-analyzing]::after {
+    left: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, var(--jot-color-accent) 35%,
+      color-mix(in srgb, var(--jot-color-accent) 65%, var(--jot-color-text)), var(--jot-color-accent) 65%, transparent);
+    animation: jot-filing-sweep 1.3s linear infinite;
+  }
+  @keyframes jot-filing-sweep {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(250%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .jot-filing-trigger[data-analyzing]::after { left: 30%; animation: none; }
+  }
+
+  .jot-filing-popover {
+    box-sizing: border-box;
+    inline-size: min(20rem, calc(100vw - 16px));
+    block-size: max-content;
+    white-space: normal;
+  }
+  .jot-filing-popover:popover-open { display: grid; align-content: start; gap: var(--jot-space-2); }
+  .jot-filing-popover:focus { outline: none; }
+  .jot-filing-title, .jot-filing-detail { margin: 0; }
+  .jot-filing-popover > .jot-filing-title { color: var(--jot-color-text); font-weight: var(--jot-weight-semibold); }
+  .jot-filing-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--jot-space-2); }
+}

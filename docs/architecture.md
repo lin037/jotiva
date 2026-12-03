@@ -51,34 +51,36 @@ Jotiva 将**文档实体（文档 ID）**与**系统窗口句柄**彻底解耦�
 | `workspace.json`、`folders.json` | 工作区根目录列表（展开目录时按级懒读取）及归档目录显示名、说明与分类开关。 |
 | `appearance.json`、`settings.json` | 当前主题、排版偏好、全局样式微调及快捷键覆写配置。 |
 | `themes/` | 导入的 CSS 主题文件。 |
-| `filing.json` | Jev 归档开关、协议、服务地址与模型名（API 密钥不落明文文件，仅存系统凭据库）。 |
+| `filing.json` | AI 归档开关、归档方式和在线服务配置（API 密钥保存在系统凭据库）。 |
 
 大资料库还会在 Tauri 的 `app_cache_dir()/note-records-v1/` 缓存记录页。可以清理该目录，Jotiva 会用原始记录和磁盘文档重建。已登记文件在打开资料库和使用搜索时会与磁盘核对，无法读取的记录列在「归档 → 待恢复」。
 
 ---
 
-## 5. Jev 归档交互流程
+## 5. AI 归档交互流程
 
 ```mermaid
 sequenceDiagram
     actor U as 用户
     participant E as 编辑器
     participant R as Rust 后端
-    participant J as Jev 服务
-    U->>E: 点击「用 Jev 归档」
+    participant J as 在线服务或本地模型
+    U->>E: 点击「AI 智能归档」
     E->>R: 保存正文，提交文档 ID 与修订号
     R->>R: 校验开关、正文与参与分类的目录列表
-    R->>J: 发送正文摘录与候选目录（choice 单选题）
-    J-->>R: 返回候选目录选项或 other
+    R->>J: 将文档摘录与候选目录交给所选分类方式
+    J-->>R: 返回一个候选目录或暂无建议
     alt 有匹配目录
         R-->>E: 展示建议目录
         U->>E: 确认移动
         E->>R: 执行归档移动
         R->>R: 校验目标目录，移动磁盘文件并保留文档 ID
     else 无匹配目录
-        R-->>E: 提示便签保留在「收件箱」
+        R-->>E: 提示文档仍在原位置
     end
 ```
 
 - OpenAI Chat 使用系统提示词和 JSON Schema 约定输出，通过 `choice` 匹配候选目录 ID。默认使用 temperature 0 和 top_p 1。服务明确拒绝某个采样参数时，仅省略该参数。结构化模式可回退到严格工具调用或 JSON 模式，结果使用同一结构校验。Jev SystemOne 发送 `questions.destination` 类型为 `choice` 的问题，并读取 `answers.destination.choice`。两种协议都提供候选目录名称、用途说明和归档偏好，并用 `other` 表示无匹配。系统凭据按协议保存。
 - 远程地址强制 HTTPS（仅 `127.0.0.1` 与 `[::1]` 允许 HTTP），不跟随重定向，单次请求超时 25 秒，对超时、连接失败或 502/503/504 会在 750 毫秒后重试一次。相关实现位于 [settings/filing.rs](../src-tauri/src/settings/filing.rs)。
+- 本地模型按候选目录读取同层最多三份已有文档的短摘录，跳过当前文档。推理和参考摘录均在本机内存中处理。无推荐时保留原位置，推荐后仍由用户确认移动。
+- 模型权重按需安装到 Tauri 的 `app_local_data_dir()/filing-models/`。启用本地模式且已安装模型时，应用会在启动时和之后每六小时检查发布版本。用户确认下载后，应用验证 GitHub 提供的 ZIP SHA-256、模型清单和文件，并试加载新模型后才切换版本。参考 [本地模型发布配置](developer-guide.md#本地归档模型)。

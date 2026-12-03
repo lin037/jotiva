@@ -49,7 +49,7 @@ impl Note {
     }
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 pub struct NoteLocation {
     pub folder: Option<FolderId>,
     pub path: PathBuf,

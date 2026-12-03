@@ -174,7 +174,7 @@ fn invalid_configuration_is_reported_without_rewriting_it() {
         fs::write(&file, json).unwrap();
         let mut filing = Filing::load(file.clone());
         assert!(filing.configuration_unreadable);
-        assert!(filing.begin(1, 1).is_none());
+        assert!(filing.begin(1, 1, None).is_none());
         assert_eq!(fs::read_to_string(&file).unwrap(), json);
         filing.save(Config::default()).unwrap();
         assert!(!filing.configuration_unreadable);
@@ -213,7 +213,7 @@ fn invalid_configuration_is_reported_without_rewriting_it() {
     let mut filing = Filing::load(file.clone());
     assert_eq!(filing.config.target().unwrap().0, url);
     assert_eq!(filing.config.active().model, "chat-fixture");
-    assert!(filing.begin(1, 1).is_some());
+    assert!(filing.begin(1, 1, None).is_some());
     write_json(
         &file,
         &json!({"enabled":false, "endpoint":"", "model":"local-choice", "protocol":"jevSystemOne"}),
@@ -422,19 +422,19 @@ fn one_attempt_per_saved_revision_and_manual_override_wins() {
         sequence: 0,
         attempts: HashMap::new(),
     };
-    assert!(state.begin(8, 1).is_none());
+    assert!(state.begin(8, 1, None).is_none());
     state.config.enabled = true;
-    let first = state.begin(8, 1).unwrap();
-    assert!(state.begin(8, 1).is_none());
-    let newer = state.begin(8, 2).unwrap();
+    let first = state.begin(8, 1, None).unwrap();
+    assert!(state.begin(8, 1, None).is_none());
+    let newer = state.begin(8, 2, None).unwrap();
     state.cancel(8, 1, first);
     assert_eq!(state.pending_for_edit(8, 2), Some(newer));
     state.manually_moved(8);
     assert_eq!(state.pending_for_edit(8, 2), None);
     // If a WebView closed without responding to a suggestion, a later manual request can replace it.
-    let abandoned = state.begin(8, 2).unwrap();
+    let abandoned = state.begin(8, 2, None).unwrap();
     state.attempts.get_mut(&8).unwrap().suggestion = Some(folder(PathBuf::new()));
-    let retry = state.begin(8, 2).unwrap();
+    let retry = state.begin(8, 2, None).unwrap();
     state.cancel(8, 2, abandoned);
     state.cancel(8, 2, newer);
     assert_eq!(state.pending_for_edit(8, 2), Some(retry));
@@ -509,31 +509,32 @@ fn retries_transient_failure_once_and_respects_cancellation() {
 }
 
 #[test]
-fn only_the_current_unfiled_note_creates_a_markdown_file() {
+fn filing_moves_the_current_saved_document_and_preserves_existing_files() {
     let base = std::env::temp_dir().join(format!("jot-filing-{}", std::process::id()));
     let dest = base.join("managed");
     fs::create_dir_all(&dest).unwrap();
     let dest = folder(fs::canonicalize(dest).unwrap());
     let mut notes = Notes::load(base.join("notes")).unwrap();
     let id = notes.new_note(None, "private source window".into());
-    assert!(notes.filing_text(id, 0).is_none());
+    assert!(notes.filing_note(id, 0).is_none());
     notes.save(id, 0, " \n ".into()).unwrap();
-    assert!(notes.filing_text(id, 1).is_none());
+    assert!(notes.filing_note(id, 1).is_none());
     notes.save(id, 1, "# 设计".into()).unwrap();
-    assert!(apply_destination(&mut notes, id, 1, &dest, &dest).is_err());
+    let location = notes.filing_note(id, 2).unwrap().location.clone();
+    assert!(apply_destination(&mut notes, id, 1, location.as_ref(), &dest, &dest).is_err());
     let mut changed = dest.clone();
     changed.classify = false;
-    assert!(apply_destination(&mut notes, id, 2, &dest, &changed).is_err());
+    assert!(apply_destination(&mut notes, id, 2, location.as_ref(), &dest, &changed).is_err());
     let source = notes.disk_path(id).unwrap().to_owned();
     fs::write(&source, "外部编辑").unwrap();
-    assert!(verify_saved_note(&notes, id, 2).is_err());
-    assert!(apply_destination(&mut notes, id, 2, &dest, &dest).is_err());
+    assert!(verify_saved_note(notes.filing_note(id, 2).unwrap()).is_err());
+    assert!(apply_destination(&mut notes, id, 2, location.as_ref(), &dest, &dest).is_err());
     assert_eq!(fs::read_to_string(&source).unwrap(), "外部编辑");
     fs::write(&source, "# 设计").unwrap();
     // A matching filename belongs to its creator and must never be overwritten.
     let existing = dest.path.join("设计.md");
     fs::write(&existing, "原有文件").unwrap();
-    assert!(apply_destination(&mut notes, id, 2, &dest, &dest).is_ok());
+    assert!(apply_destination(&mut notes, id, 2, location.as_ref(), &dest, &dest).is_ok());
     assert_eq!(fs::read_to_string(&existing).unwrap(), "原有文件");
     let assigned = dest.path.join("设计 (2).md");
     assert_eq!(
@@ -541,12 +542,58 @@ fn only_the_current_unfiled_note_creates_a_markdown_file() {
         Some(assigned.as_path())
     );
     assert_eq!(fs::read_to_string(&assigned).unwrap(), "# 设计");
-    assert!(notes.filing_text(id, 2).is_none());
-    assert!(apply_destination(&mut notes, id, 2, &dest, &dest).is_err());
+    let archived = notes.filing_note(id, 2).unwrap().location.clone();
+    let second = base.join("other");
+    fs::create_dir(&second).unwrap();
+    let mut second = folder(second.canonicalize().unwrap());
+    second.id += 1;
+    assert!(location != archived);
+    assert!(apply_destination(&mut notes, id, 2, location.as_ref(), &second, &second).is_err());
+    let version = notes
+        .save(id, 2, "# 设计\n\n已改为测试计划".into())
+        .unwrap();
+    assert!(apply_destination(&mut notes, id, 2, archived.as_ref(), &second, &second).is_err());
+    assert!(
+        apply_destination(&mut notes, id, version, archived.as_ref(), &second, &second).is_ok()
+    );
+    assert!(!assigned.exists());
+    let filed = notes.filing_note(id, version).unwrap();
+    assert_eq!(filed.location.as_ref().unwrap().folder, Some(second.id));
+    assert_eq!(
+        fs::read_to_string(filed.disk_path().unwrap()).unwrap(),
+        "# 设计\n\n已改为测试计划"
+    );
     let external = notes.open_file(&existing).unwrap();
-    assert!(notes.filing_text(external, 1).is_none());
-    assert!(apply_destination(&mut notes, external, 1, &dest, &dest).is_err());
+    assert!(notes.filing_note(external, 1).is_none());
+    assert!(apply_destination(&mut notes, external, 1, None, &dest, &dest).is_err());
     fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn matching_the_current_folder_does_not_create_a_move_ticket() {
+    let mut filing = Filing::load(PathBuf::new());
+    filing.config.enabled = true;
+    let current = folder(PathBuf::from("archive"));
+    let source = NoteLocation {
+        folder: Some(current.id),
+        path: current.path.join("document.md"),
+    };
+    let ticket = filing.begin(1, 1, Some(source)).unwrap();
+    let reply = filing
+        .propose(
+            1,
+            1,
+            ticket,
+            Ok(Some(Suggestion {
+                folder: current,
+                reason: None,
+            })),
+        )
+        .unwrap();
+    assert!(
+        matches!(reply, Some(FilingReply::Message { message }) if message == "AI 更推荐留在当前目录")
+    );
+    assert!(filing.take_suggestion(1, 1, ticket).is_err());
 }
 
 use crate::net::send;
@@ -682,9 +729,10 @@ fn loopback_choice_requires_confirmation_before_writing() {
     let source = notes.disk_path(id).unwrap().to_owned();
     let mut filing = Filing::load(base.join("filing.json"));
     filing.config.enabled = true;
-    let ticket = filing.begin(id, version).unwrap();
-    verify_saved_note(&notes, id, version).unwrap();
-    let payload = request(notes.filing_text(id, version).unwrap(), &candidates, MODEL).unwrap();
+    let note = notes.filing_note(id, version).unwrap();
+    let ticket = filing.begin(id, version, note.location.clone()).unwrap();
+    verify_saved_note(note).unwrap();
+    let payload = request(&note.markdown, &candidates, MODEL).unwrap();
     let query = |protocol: AiProtocol, key: &str| {
         let url = protocol.service_url(&base_url).unwrap();
         query_model(
@@ -712,11 +760,12 @@ fn loopback_choice_requires_confirmation_before_writing() {
     assert_eq!(fs::read_dir(&archive).unwrap().count(), 0);
     assert_eq!(fs::read_to_string(&source).unwrap(), TEXT);
     assert!(filing.take_suggestion(id, version, ticket + 1).is_err());
-    let chosen = filing.take_suggestion(id, version, ticket).unwrap();
+    let (origin, chosen) = filing.take_suggestion(id, version, ticket).unwrap();
     apply_destination(
         &mut notes,
         id,
         version,
+        origin.as_ref(),
         &chosen,
         folders.destination(chosen.id).unwrap(),
     )
@@ -727,4 +776,18 @@ fn loopback_choice_requires_confirmation_before_writing() {
     assert_eq!(moved.parent().unwrap(), archive);
     assert_eq!(fs::read_to_string(moved).unwrap(), TEXT);
     fs::remove_dir_all(base).unwrap();
+}
+#[test]
+fn local_mode_can_be_enabled_without_online_credentials_or_address() {
+    let mut config = Config {
+        enabled: true,
+        mode: FilingMode::Local,
+        ..Config::default()
+    };
+    assert!(config.validate().is_ok());
+    let mut saved = serde_json::to_value(&config).unwrap();
+    saved.as_object_mut().unwrap().remove("mode");
+    let mut previous = Config::load(saved.to_string().as_bytes()).unwrap();
+    assert!(previous.mode == FilingMode::Online);
+    assert!(previous.validate().is_err());
 }

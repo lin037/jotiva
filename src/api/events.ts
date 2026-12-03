@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Appearance } from "./settings";
 import type { LocalBindings } from "./settings";
 import type { QuickView } from "./notes";
-import type { SettingsTarget, Status } from "./settings";
+import type { FilingModelStatus, SettingsTarget, Status } from "./settings";
 
 export const events = {
   appearanceChanged: "desktop:appearance-changed",
@@ -11,6 +11,7 @@ export const events = {
   droppedTabs: "desktop:dropped-tabs",
   editorAction: "desktop:editor-action",
   filesChanged: "desktop:files-changed",
+  filingModelStatus: "desktop:filing-model-status",
   foldersChanged: "desktop:folders-changed",
   imageSettingsChanged: "desktop:image-settings-changed",
   mainNote: "desktop:main-note",
@@ -34,6 +35,7 @@ interface Payloads {
   [events.droppedTabs]: null;
   [events.editorAction]: string;
   [events.filesChanged]: null;
+  [events.filingModelStatus]: FilingModelStatus;
   [events.foldersChanged]: null;
   [events.imageSettingsChanged]: null;
   [events.mainNote]: number;

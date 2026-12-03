@@ -86,8 +86,9 @@ window.__TAURI_INTERNALS__ = {
       case "read_card": {
         if (window.beforeReadCard) await window.beforeReadCard(args.id);
         const note = await fixtureNote("read", args);
-        return {id:note.id, title:"文档 " + note.id, excerpt:note.markdown.slice(0, 120), source:note.source, folder:null, attached:false,
-          version:note.version, file:note.file, archivePath:note.archivePath};
+        return {id:note.id, title:"文档 " + note.id, excerpt:note.markdown.slice(0, 120), source:note.source,
+          folder:note.location?.folder ?? null, attached:false,
+          version:note.version, file:note.file, archivePath:note.location?.path ?? note.archivePath};
       }
       case "open_editor_note": case "read_note": case "refresh_editor_note": {
         if (key === "open_editor_note" && args.id === window.holdOpening) {

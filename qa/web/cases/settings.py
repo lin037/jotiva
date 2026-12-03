@@ -284,17 +284,27 @@ def verify_filing_settings(browser, url):
       window.keyChecks = 0;
       const keys = new Set();
       let state = {
-        enabled:false, protocol:'jevSystemOne', configurationUnreadable:true, loadError:'missing field protocol at line 1 column 73',
+        enabled:false, mode:'online', protocol:'jevSystemOne', configurationUnreadable:true, loadError:'missing field protocol at line 1 column 73',
         profiles:{
           jevSystemOne:{endpoint:'', model:'jev-latest', customInstructions:''},
           openAiChat:{endpoint:'', model:'', customInstructions:''},
         },
       };
+      window.modelChecks = [];
+      window.modelStatus = {releaseConfigured:true, installed:null, available:null, activity:{kind:'idle'}};
       window.__TAURI_INTERNALS__.invoke = async (command, args) => {
         if (command === 'read_filing') return {...state};
+        if (command === 'read_filing_model') return {...window.modelStatus};
+        if (command === 'check_filing_model') {
+          window.modelChecks.push(args.install);
+          window.modelStatus.available = args.install ? null : {version:'0.1.0',bytes:26780672};
+          if (args.install) window.modelStatus.installed = {version:'0.1.0',bytes:33753661};
+          return;
+        }
+        if (command === 'remove_filing_model') { window.modelStatus.installed = null; return; }
         if (command === 'test_filing_connection') { window.probeFields=args; if (window.probeFailure) throw window.probeFailure; return; }
         if (command === 'save_filing') {
-          if (Object.keys(args).join() !== 'config' || Object.keys(args.config).sort().join() !== 'enabled,profiles,protocol'
+          if (Object.keys(args).join() !== 'config' || Object.keys(args.config).sort().join() !== 'enabled,mode,profiles,protocol'
               || Object.values(args.config.profiles).some(profile => Object.keys(profile).sort().join() !== 'customInstructions,endpoint,model'))
             throw Error('unexpected save fields');
           window.filingSaves.push(args.config);
@@ -386,7 +396,7 @@ def verify_filing_settings(browser, url):
     expect(warning).to_be_hidden()
     expect(activation).to_have_text("当前已启用")
     expect(result).to_have_text("设置已保存。")
-    settings = dict(enabled=True, protocol="jevSystemOne", profiles=dict(
+    settings = dict(enabled=True, mode="online", protocol="jevSystemOne", profiles=dict(
         jevSystemOne=dict(endpoint=base, model="my-choice-model", customInstructions=jev_pref),
         openAiChat=dict(endpoint="", model="", customInstructions=""),
     ))
@@ -474,8 +484,32 @@ def verify_filing_settings(browser, url):
     expect(prefs).to_have_value(jev_pref)
     mode.select_option("openAiChat")
     expect(prefs).to_have_value(chat_pref)
+
+    keys_before_local = page.evaluate("keyChecks")
+    online_tab = form.get_by_role("tab", name="在线服务")
+    local_tab = form.get_by_role("tab", name="本地模型")
+    online_tab.press("ArrowRight")
+    expect(local_tab).to_have_attribute("aria-selected", "true")
+    expect(probe).to_be_hidden()
+    expect(address).to_be_hidden()
+    expect(key_button).to_be_hidden()
+    expect(form.locator("#filing-disclosure")).to_have_text("文档和目录参考摘录只在本机处理。")
+    expect(form.get_by_text("模型 0.1.0 · 下载", exact=False)).to_be_visible()
+    form.get_by_role("button", name="下载模型", exact=True).click()
+    expect(form.get_by_text("已安装 0.1.0", exact=False)).to_be_visible()
+    save.click()
+    expect(result).to_have_text("设置已保存。")
+    assert page.evaluate("filingSaves.at(-1).mode") == "local"
+    assert page.evaluate("filingSaves.at(-1).profiles") == saved["profiles"]
+    assert page.evaluate("keyChecks") == keys_before_local
+    assert page.evaluate("modelChecks") == [False, True]
+    form.get_by_role("button", name="移除模型", exact=True).click()
+    expect(form.get_by_text("未安装", exact=True)).to_be_visible()
+    online_tab.click()
+    expect(prefs).to_have_value(chat_pref)
+    expect(probe).to_be_visible()
     page.close()
-    print("Filing settings passed: protocol-only key actions, long preferences, cancellation and stale checks.")
+    print("Filing settings passed: online profiles, stale key checks, local download and removal.")
 
 
 def verify_settings_help(browser, url):
@@ -483,7 +517,7 @@ def verify_settings_help(browser, url):
     page.add_init_script(UI_IPC + """
       const native = window.__TAURI_INTERNALS__.invoke;
       window.__TAURI_INTERNALS__.invoke = (command, args) => command === 'read_filing'
-        ? Promise.resolve({enabled:false, protocol:'jevSystemOne', profiles:{
+        ? Promise.resolve({enabled:false, mode:'online', protocol:'jevSystemOne', profiles:{
             jevSystemOne:{endpoint:'', model:'jev-latest', customInstructions:''},
             openAiChat:{endpoint:'', model:'', customInstructions:''},
           }})

@@ -70,6 +70,24 @@ cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D w
 - 涉及桌面窗口、WebKit 集成测试、三端烟雾测试或签名发版流程，请参阅 [测试与发布验证](verification.md)。
 - 升级 `@jot-md/editor` 等依赖或修改锁文件后，请使用 Python 3.10+ 运行 `python3 scripts/third-party-notices.py`，将更新后的 [THIRD-PARTY-NOTICES.txt](../src-tauri/notices/THIRD-PARTY-NOTICES.txt) 一并提交。
 
+### 本地归档模型
+
+Jotiva 编入 `jotiva-cascade` 的 Rust 推理库。通用权重独立发布，应用安装包只包含推理代码。
+
+默认的 `pnpm tauri dev` 和安装版按同一应用标识读取 `app_local_data_dir()/filing-models/`。安装状态和推理读取该目录下的 `current.json`，已安装模型可离线使用。
+
+模型仓库公开发布后，将它的 `owner/repo` 写入 Jotiva Release 工作流的仓库变量 `JOTIVA_FILING_MODEL_REPOSITORY`。本地构建可用同名环境变量。未配置时，设置会显示下载源不可用。
+
+模型仓库的稳定 Release 使用 `vX.Y.Z` 标签，并附上打包脚本生成的 `edge-filing-model-X.Y.Z.zip`。ZIP 内部的 `manifest.json` 须使用格式版本 1 和对应模型版本。Jotiva 从 GitHub Release API 读取大小和 SHA-256，且只安装比本机版本更新的包。
+
+用本地 v0.1.0 ZIP 验证安装和离线推理的命令如下。
+
+```sh
+JOTIVA_FILING_TEST_ARCHIVE=/path/to/edge-filing-model-0.1.0.zip \
+  cargo test --locked --manifest-path src-tauri/Cargo.toml \
+  packaged_model_suggests_a_destination_after_installation -- --ignored
+```
+
 ---
 
 ## 工程约定

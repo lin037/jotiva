@@ -161,7 +161,7 @@ pub struct ArchiveEntry {
 
 // An archive destination represents its direct Markdown files. Only opening a
 // file reads its contents and registers a note; listing never adopts a file.
-fn markdown_paths(directory: &std::path::Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn markdown_paths(directory: &std::path::Path) -> Result<Vec<PathBuf>, String> {
     let checked = fs::canonicalize(directory).map_err(|e| e.to_string())?;
     if checked != directory {
         return Err("归档目录的位置已改变，请重新选择目录".into());

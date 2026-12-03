@@ -1,6 +1,7 @@
 use crate::ai::{
+    local_filing::{self, Models},
     provider::{self, AiProtocol, PreviousCredential},
-    tasks::filing::{Suggestion, query_model, request},
+    tasks::filing::{FilingInput, Suggestion, query_model, request},
 };
 use crate::library::LibraryAccess;
 use crate::net::endpoint;
@@ -15,7 +16,7 @@ use crate::{
     desktop, events,
     library::{
         folders::Folder,
-        notes::{NoteId, Notes},
+        notes::{Note, NoteId, NoteLocation, Notes},
     },
     storage::{check_markdown, write_json},
     windows,
@@ -31,8 +32,18 @@ fn default_model() -> String {
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     enabled: bool,
+    #[serde(default)]
+    mode: FilingMode,
     protocol: AiProtocol,
     profiles: Profiles,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum FilingMode {
+    #[default]
+    Online,
+    Local,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -150,6 +161,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             enabled: false,
+            mode: FilingMode::Online,
             protocol: AiProtocol::JevSystemOne,
             profiles: Profiles::default(),
         }
@@ -211,7 +223,8 @@ impl Config {
 
     fn validate(&mut self) -> Result<(), String> {
         for protocol in [AiProtocol::OpenAiChat, AiProtocol::JevSystemOne] {
-            let required = self.enabled && protocol == self.protocol;
+            let required =
+                self.enabled && self.mode == FilingMode::Online && protocol == self.protocol;
             let profile = self.profiles.get_mut(protocol);
             if required || !profile.endpoint.trim().is_empty() {
                 profile.endpoint = endpoint(&profile.endpoint)?.into();
@@ -274,10 +287,15 @@ pub struct Filing {
 struct Attempt {
     version: u64,
     ticket: u64,
+    source: Option<NoteLocation>,
     suggestion: Option<Folder>,
 }
 
 impl Filing {
+    pub(crate) fn local_enabled(&self) -> bool {
+        self.config.enabled && self.config.mode == FilingMode::Local
+    }
+
     pub fn load(file: PathBuf) -> Self {
         let read = fs::read(&file).and_then(|bytes| {
             let mut config = Config::load(&bytes)?;
@@ -306,7 +324,7 @@ impl Filing {
         Ok(())
     }
 
-    fn begin(&mut self, id: NoteId, version: u64) -> Option<u64> {
+    fn begin(&mut self, id: NoteId, version: u64, source: Option<NoteLocation>) -> Option<u64> {
         if !self.config.enabled
             || self
                 .attempts
@@ -321,6 +339,7 @@ impl Filing {
             Attempt {
                 version,
                 ticket: self.sequence,
+                source,
                 suggestion: None,
             },
         );
@@ -340,6 +359,19 @@ impl Filing {
         }
     }
 
+    fn source(
+        &self,
+        id: NoteId,
+        version: u64,
+        ticket: u64,
+    ) -> Result<Option<&NoteLocation>, String> {
+        self.attempts
+            .get(&id)
+            .filter(|attempt| attempt.version == version && attempt.ticket == ticket)
+            .map(|attempt| attempt.source.as_ref())
+            .ok_or_else(|| "归档建议已失效，请重试。".into())
+    }
+
     fn propose(
         &mut self,
         id: NoteId,
@@ -347,10 +379,17 @@ impl Filing {
         ticket: u64,
         result: Result<Option<Suggestion>, String>,
     ) -> Result<Option<FilingReply>, String> {
-        if self.pending_for_edit(id, version) != Some(ticket) {
+        let Ok(source) = self.source(id, version, ticket) else {
             return Ok(None);
-        }
+        };
+        let current_folder = source.and_then(|location| location.folder);
         match result {
+            Ok(Some(chosen)) if current_folder == Some(chosen.folder.id) => {
+                self.cancel(id, version, ticket);
+                Ok(Some(FilingReply::Message {
+                    message: "AI 更推荐留在当前目录".into(),
+                }))
+            }
             Ok(Some(chosen)) => {
                 let folder = chosen.folder.name.clone();
                 self.attempts.get_mut(&id).unwrap().suggestion = Some(chosen.folder);
@@ -364,20 +403,23 @@ impl Filing {
                 self.cancel(id, version, ticket);
                 other.map(|_| {
                     Some(FilingReply::Message {
-                        message: "没有匹配的目录，便签已保留在「收件箱」".into(),
+                        message: "未找到合适的归档目录。文档仍在原位置。".into(),
                     })
                 })
             }
         }
     }
 
-    fn take_suggestion(&mut self, id: NoteId, version: u64, ticket: u64) -> Result<Folder, String> {
-        if self.pending_for_edit(id, version) != Some(ticket) {
-            return Err("这条归档建议已失效，请重新归档".into());
-        }
+    fn take_suggestion(
+        &mut self,
+        id: NoteId,
+        version: u64,
+        ticket: u64,
+    ) -> Result<(Option<NoteLocation>, Folder), String> {
+        self.source(id, version, ticket)?;
         self.attempts
             .remove(&id)
-            .and_then(|a| a.suggestion)
+            .and_then(|a| a.suggestion.map(|destination| (a.source, destination)))
             .ok_or_else(|| "尚无归档建议".into())
     }
 
@@ -522,14 +564,33 @@ pub async fn test_filing_connection(
     .map_err(|e| e.to_string())?
 }
 
-fn verify_saved_note(notes: &Notes, id: NoteId, version: u64) -> Result<(), String> {
-    let text = notes
-        .filing_text(id, version)
-        .ok_or("请在「收件箱」中打开已保存的便签")?;
-    if let Some(path) = notes.disk_path(id) {
-        check_markdown(path, text).map_err(|_| "原文件已更改或无法读取，请先检查文件再归档")?;
+fn filing_note_at<'a>(
+    notes: &'a Notes,
+    id: NoteId,
+    version: u64,
+    source: Option<&NoteLocation>,
+) -> Result<&'a Note, String> {
+    notes
+        .filing_note(id, version)
+        .filter(|note| note.location.as_ref() == source)
+        .ok_or_else(|| "文档已被编辑或移动，请重新归档".into())
+}
+
+fn verify_saved_note(note: &Note) -> Result<(), String> {
+    if let Some(path) = note.disk_path() {
+        check_markdown(path, &note.markdown)
+            .map_err(|_| "原文件已更改或无法读取，请先检查文件再归档")?;
     }
     Ok(())
+}
+
+enum ClassificationInput {
+    Online(FilingInput),
+    Local {
+        text: String,
+        title: String,
+        original: Option<PathBuf>,
+    },
 }
 
 fn classify(
@@ -540,18 +601,66 @@ fn classify(
     config: &Config,
 ) -> Result<Option<Suggestion>, String> {
     let connection = config.active();
-    let (folders, payload) = app.library(|data| {
+    let Some((folders, input)) = app.library(|data| {
+        let source = data.filing.source(id, version, ticket)?;
+        let note = filing_note_at(&data.notes, id, version, source)?;
         let folders = data.folders.filing_candidates();
         if folders.is_empty() {
             return Err("请在归档目录设置中勾选「允许 AI 自动归入此目录」".to_owned());
         }
-        let text = data
-            .notes
-            .filing_text(id, version)
-            .ok_or("请在「收件箱」中打开已保存的便签")?;
-        let payload = request(text, &folders, &connection.model).map_err(|e| e.to_string())?;
-        Ok((folders, payload))
-    })?;
+        let current_folder = source.and_then(|location| location.folder);
+        if folders
+            .iter()
+            .all(|folder| Some(folder.id) == current_folder)
+        {
+            verify_saved_note(note)?;
+            return Ok(None);
+        }
+        let text = &note.markdown;
+        let input = if config.mode == FilingMode::Local {
+            ClassificationInput::Local {
+                text: text.trim().chars().take(6000).collect(),
+                title: data.notes.title(id).unwrap_or_default().to_owned(),
+                original: note.disk_path().map(PathBuf::from),
+            }
+        } else {
+            ClassificationInput::Online(
+                request(text, &folders, &connection.model).map_err(|e| e.to_string())?,
+            )
+        };
+        Ok(Some((folders, input)))
+    })?
+    else {
+        return Ok(None);
+    };
+    let verify = || {
+        app.library(|data| {
+            let source = data.filing.source(id, version, ticket)?;
+            if data.folders.filing_candidates() != folders {
+                return Err("便签或归档设置已更改，请重新归档".into());
+            }
+            verify_saved_note(filing_note_at(&data.notes, id, version, source)?)
+        })
+    };
+    let payload = match input {
+        ClassificationInput::Online(payload) => payload,
+        ClassificationInput::Local {
+            text,
+            title,
+            original,
+        } => {
+            verify()?;
+            let request = local_filing::request(text, title, &folders, original.as_deref())?;
+            let index = app.state::<Models>().suggest(&request)?;
+            verify()?;
+            return Ok(index
+                .and_then(|index| folders.get(index).cloned())
+                .map(|folder| Suggestion {
+                    folder,
+                    reason: None,
+                }));
+        }
+    };
     let (url, _) = config.target()?;
     let previous = connection.previous_key(config.protocol);
     query_model(
@@ -561,14 +670,7 @@ fn classify(
         &connection.custom_instructions,
         &folders,
         |payload| {
-            app.library(|data| {
-                if data.filing.pending_for_edit(id, version) != Some(ticket)
-                    || data.folders.filing_candidates() != folders
-                {
-                    return Err("便签或归档设置已更改，请重新归档".into());
-                }
-                verify_saved_note(&data.notes, id, version)
-            })?;
+            verify()?;
             Ok(provider::post(
                 &app.config().identifier,
                 config.protocol,
@@ -611,12 +713,19 @@ pub async fn file_note(
     let _slot = SLOTS
         .try_acquire()
         .map_err(|_| "已有两份便签正在归档，请稍后重试")?;
+    let model_installed = app.state::<Models>().installed();
     let Some((ticket, config)) = app.library(|data| {
         let filing = &mut data.filing;
-        if !filing.config.enabled {
+        if !filing.config.enabled || (filing.local_enabled() && !model_installed) {
             return Ok(None);
         }
-        let ticket = filing.begin(id, version).ok_or("此便签正在归档")?;
+        let source = data
+            .notes
+            .filing_note(id, version)
+            .ok_or("请打开已保存的收件箱或归档文档")?
+            .location
+            .clone();
+        let ticket = filing.begin(id, version, source).ok_or("此便签正在归档")?;
         Ok::<_, String>(Some((ticket, filing.config.clone())))
     })?
     else {
@@ -640,6 +749,7 @@ fn apply_destination(
     notes: &mut Notes,
     id: NoteId,
     version: u64,
+    source: Option<&NoteLocation>,
     chosen: &Folder,
     current: &Folder,
 ) -> Result<String, String> {
@@ -649,9 +759,7 @@ fn apply_destination(
     {
         return Err("归档目录已更改，请重新归档".into());
     }
-    if notes.filing_text(id, version).is_none() {
-        return Err("便签已被编辑或移动，请重新归档".into());
-    }
+    filing_note_at(notes, id, version, source)?;
     let moved = notes.move_to(id, Some(chosen))?;
     Ok(moved.warning.unwrap_or_else(|| {
         crate::i18n::t("已归档至「{folder}」").replace("{folder}", &chosen.name)
@@ -667,11 +775,12 @@ pub async fn confirm_filing(
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let message = app.library(|data| {
-            let chosen = data.filing.take_suggestion(id, version, ticket)?;
+            let (source, chosen) = data.filing.take_suggestion(id, version, ticket)?;
             apply_destination(
                 &mut data.notes,
                 id,
                 version,
+                source.as_ref(),
                 &chosen,
                 data.folders.destination(chosen.id)?,
             )

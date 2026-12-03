@@ -4,6 +4,7 @@ pub(crate) mod quick;
 pub(crate) mod settings;
 pub(crate) mod workspace;
 use crate::{
+    ai::local_filing,
     desktop, images,
     library::{self, folders},
     menus,
@@ -99,6 +100,10 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         filing::filing_key,
         filing::save_filing,
         filing::test_filing_connection,
+        local_filing::read_filing_model,
+        local_filing::check_filing_model,
+        local_filing::cancel_filing_model,
+        local_filing::remove_filing_model,
         notes::choose_folder,
         notes::save_folder,
         notes::move_note,
