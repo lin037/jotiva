@@ -1307,6 +1307,8 @@ Rust core-foundation-sys 0.8.7 — https://static.crates.io/crates/core-foundati
 Rust core-graphics 0.25.0 — https://static.crates.io/crates/core-graphics/core-graphics-0.25.0.crate
 Rust core-graphics-types 0.2.0 — https://static.crates.io/crates/core-graphics-types/core-graphics-types-0.2.0.crate
 Rust crossbeam-channel 0.5.17 — https://static.crates.io/crates/crossbeam-channel/crossbeam-channel-0.5.17.crate
+Rust crossbeam-deque 0.8.8 — https://static.crates.io/crates/crossbeam-deque/crossbeam-deque-0.8.8.crate
+Rust crossbeam-epoch 0.9.21 — https://static.crates.io/crates/crossbeam-epoch/crossbeam-epoch-0.9.21.crate
 Rust crossbeam-utils 0.8.23 — https://static.crates.io/crates/crossbeam-utils/crossbeam-utils-0.8.23.crate
 Rust displaydoc 0.2.7 — https://static.crates.io/crates/displaydoc/displaydoc-0.2.7.crate
 Rust equivalent 1.0.3 — https://static.crates.io/crates/equivalent/equivalent-1.0.3.crate
@@ -1357,6 +1359,7 @@ Rust piper 0.2.5 — https://static.crates.io/crates/piper/piper-0.2.5.crate
 Rust pkg-config 0.3.34 — https://static.crates.io/crates/pkg-config/pkg-config-0.3.34.crate
 Rust png 0.18.1 — https://static.crates.io/crates/png/png-0.18.1.crate
 Rust polling 3.11.0 — https://static.crates.io/crates/polling/polling-3.11.0.crate
+Rust rayon-core 1.13.0 — https://static.crates.io/crates/rayon-core/rayon-core-1.13.0.crate
 Rust regex 1.13.2 — https://static.crates.io/crates/regex/regex-1.13.2.crate
 Rust regex-automata 0.4.19 — https://static.crates.io/crates/regex-automata/regex-automata-0.4.19.crate
 Rust regex-syntax 0.8.12 — https://static.crates.io/crates/regex-syntax/regex-syntax-0.8.12.crate
@@ -4320,6 +4323,8 @@ limitations under the License.
 ------------------------------------------------------------------------
 
 Rust crossbeam-channel 0.5.17 — https://static.crates.io/crates/crossbeam-channel/crossbeam-channel-0.5.17.crate
+Rust crossbeam-deque 0.8.8 — https://static.crates.io/crates/crossbeam-deque/crossbeam-deque-0.8.8.crate
+Rust crossbeam-epoch 0.9.21 — https://static.crates.io/crates/crossbeam-epoch/crossbeam-epoch-0.9.21.crate
 Rust crossbeam-utils 0.8.23 — https://static.crates.io/crates/crossbeam-utils/crossbeam-utils-0.8.23.crate
 
 The MIT License (MIT)
@@ -10668,6 +10673,36 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 ------------------------------------------------------------------------
 
+Rust rayon-core 1.13.0 — https://static.crates.io/crates/rayon-core/rayon-core-1.13.0.crate
+
+Copyright (c) 2010 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------
+
 Rust reqwest 0.13.5 — https://static.crates.io/crates/reqwest/reqwest-0.13.5.crate
 
 Apache License
@@ -15222,11 +15257,26 @@ SOFTWARE.
 
 npm @codemirror/autocomplete 6.20.4
 npm @codemirror/commands 6.11.1
+npm @codemirror/lang-angular 0.1.4
+npm @codemirror/lang-cpp 6.0.3
 npm @codemirror/lang-css 6.3.1
 npm @codemirror/lang-html 6.4.12
+npm @codemirror/lang-java 6.0.2
 npm @codemirror/lang-javascript 6.2.5
+npm @codemirror/lang-json 6.0.2
+npm @codemirror/lang-less 6.0.2
 npm @codemirror/lang-markdown 6.5.2
+npm @codemirror/lang-php 6.0.2
+npm @codemirror/lang-python 6.2.1
+npm @codemirror/lang-rust 6.0.2
+npm @codemirror/lang-sass 6.0.2
+npm @codemirror/lang-sql 6.10.0
+npm @codemirror/lang-vue 0.1.3
+npm @codemirror/lang-wast 6.0.2
+npm @codemirror/lang-xml 6.1.0
 npm @codemirror/language 6.13.1
+npm @codemirror/language-data 6.5.2
+npm @codemirror/legacy-modes 6.5.5
 npm @codemirror/lint 6.9.8
 npm @codemirror/search 6.7.2
 npm @codemirror/state 6.7.6
@@ -15236,6 +15286,85 @@ npm @codemirror/view 6.43.15
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+------------------------------------------------------------------------
+
+npm @codemirror/lang-go 6.0.1
+npm @codemirror/lang-yaml 6.1.3
+
+MIT License
+
+Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+------------------------------------------------------------------------
+
+npm @codemirror/lang-jinja 6.0.1
+
+MIT License
+
+Copyright (C) 2025 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+------------------------------------------------------------------------
+
+npm @codemirror/lang-liquid 6.3.4
+
+MIT License
+
+Copyright (C) 2018-2023 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -15309,7 +15438,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
-npm @jot-md/editor 0.4.2
+npm @jot-md/editor 0.5.0
 npm @jot-md/editor-protocol 0.3.1
 
 MIT License
@@ -15342,6 +15471,10 @@ npm @lezer/highlight 1.2.5
 npm @lezer/html 1.3.13
 npm @lezer/javascript 1.5.6
 npm @lezer/lr 1.4.12
+npm @lezer/php 1.0.6
+npm @lezer/rust 1.0.3
+npm @lezer/sass 1.1.0
+npm @lezer/xml 1.0.6
 
 MIT License
 
@@ -15367,11 +15500,67 @@ THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
+npm @lezer/cpp 1.1.6
+npm @lezer/go 1.0.1
+npm @lezer/java 1.2.1
 npm @lezer/markdown 1.8.1
+npm @lezer/python 1.1.20
 
 MIT License
 
 Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+------------------------------------------------------------------------
+
+npm @lezer/json 1.0.3
+
+MIT License
+
+Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>, Arun Srinivasan <rulfzid@gmail.com>, and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+------------------------------------------------------------------------
+
+npm @lezer/yaml 1.0.4
+
+MIT License
+
+Copyright (C) 2024 by Marijn Haverbeke <marijnh@gmail.com> and others
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
