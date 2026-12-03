@@ -61,10 +61,7 @@ export function documentPath(manage?: {
     const actions = noteActions(() => editor.id, name, manage.openCopy, () => editor.save());
     void popupMenu(event, [
       ...location,
-      ...(!active.file ? [{ label: t("移到归档目录…"), run: async () => {
-        await editor.save();
-        await manage.move(active.id, active.folder);
-      } }] : []),
+      ...(!active.file ? [{ label: t("移到归档目录…"), run: () => manage.move(active.id, active.folder) }] : []),
       null, actions.rename, actions.duplicate, null, actions.trash,
     ]);
   }

@@ -80,15 +80,11 @@ export async function mount() {
   let card: Card | undefined;
   let dirty = false;
   let cardRead = 0;
-  let resumeMove = false;
-
-  const editFolder = folderEditor(folder => {
-    const resume = resumeMove;
-    resumeMove = false;
-    void library.loadFolders(folder.id).then(refreshCard).then(() => {
-      if (resume && editor && card) return move(editor.id, card.folder, folder.id);
-    }).catch(report);
-  });
+  const folderSaved = async (folder: api.Folder) => {
+    await library.loadFolders(folder.id);
+    await refreshCard();
+  };
+  const editFolder = folderEditor(folderSaved);
   const pickWindow = windowPicker();
   const addSource = () => pickWindow(t("添加要贴靠的应用"), t("添加"), async choice => {
     const key = await sources.add(choice);
@@ -97,20 +93,18 @@ export async function mount() {
   async function saveOpenNote(id: NoteId) {
     if (editor?.id === id) await editor.save();
   }
-  const library = await librarySidebar(open, folder => {
-    resumeMove = false;
-    editFolder(folder);
-  }, addSource, (id, folder) => move(id, folder), saveOpenNote, openTerminal);
+  const library = await librarySidebar(open, folder => { void editFolder(folder).catch(report); },
+    addSource, (id, folder) => move(id, folder), saveOpenNote, openTerminal);
   await onWindowEvent(events.sourceAttached, ({ payload }) => {
     void Promise.all([library.showSource(payload), refreshCard()]).catch(report);
   });
-  const move = moveDocument((result, folder) => {
+  const move: ReturnType<typeof moveDocument> = moveDocument((result, folder) => {
     bindLabel(status, "text", () => result.warning ?? t("已移动"));
     void Promise.all([library.showFolder(folder), refreshCard()]).catch(report);
-  }, () => {
-    resumeMove = true;
-    editFolder();
-  });
+  }, saveOpenNote, (id, current) => editFolder(undefined, async folder => {
+    await folderSaved(folder);
+    await move(id, current, folder.id);
+  }));
 
   function toggleSidebar() {
     library.sidebar.hidden = !library.sidebar.hidden;
@@ -392,9 +386,7 @@ export async function mount() {
       new: newDocument, save: () => editor?.save(), file: () => editor?.file(), find: () => center(), "command.palette":() => center(true),
       overview: showOverview, outline: () => jumpTo("outline"), move: async () => {
         if (!editor || !card || card.file) return;
-        const active = card;
-        await editor.save();
-        await move(active.id, active.folder);
+        await move(card.id, card.folder);
       },
       attach,
       locate: async () => {

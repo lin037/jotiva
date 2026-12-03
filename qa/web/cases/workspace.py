@@ -701,3 +701,58 @@ def verify_recovery_notes(browser, url):
     page.wait_for_function("window.restoredRecovery === 12")
     expect(old).to_be_visible()
     page.close()
+
+
+def verify_archive_move(browser, url):
+    page = browser.new_page()
+    page.add_init_script(UI_IPC + """
+      const native = window.__TAURI_INTERNALS__.invoke;
+      const timeout = window.setTimeout.bind(window);
+      window.setTimeout = (action, delay, ...args) => timeout(action, delay === 650 ? 60000 : delay, ...args);
+      const entries = [
+        {path:'/tmp/Jotiva/inbox/当前.md',id:1,managed:true},
+        {path:'/tmp/Jotiva/inbox/另一篇.md',id:2,managed:true},
+      ];
+      const folders = [{id:1,name:'已有目录',path:'/archive',description:'',classify:false}];
+      window.moveCalls = [];
+      window.pickStatus = '移到归档目录';
+      window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+        if (command === 'archive_entries') return args.folder === null ? entries : [];
+        if (command === 'list_folders') return folders;
+        if (command === 'choose_folder') return '/new-archive';
+        if (command === 'save_folder') {
+          const folder = {...args.input,id:2}; folders.push(folder); return folder;
+        }
+        if (command === 'save_note') {
+          window.moveCalls.push({save:args.id});
+          return ++note.version;
+        }
+        if (command === 'move_note') {
+          window.moveCalls.push({move:args.id,folder:args.folder});
+          return {path:null,warning:null};
+        }
+        return native(command, args);
+      };
+    """)
+    page.goto(url)
+    page.get_by_role("button", name="归档", exact=True).click()
+    editor = page.locator(".cm-content")
+    editor.press("End")
+    editor.press("x")
+    assert page.evaluate("window.moveCalls") == []
+    page.get_by_role("button", name="当前.md", exact=True).click(button="right")
+    move = page.locator("dialog[open]").filter(has_text="移动便签")
+    move.get_by_label("目标文件夹").select_option("1")
+    move.get_by_role("button", name="移动", exact=True).click()
+    expect(move).to_have_count(0)
+    assert page.evaluate("window.moveCalls") == [{"save": 1}, {"move": 1, "folder": 1}]
+
+    page.get_by_role("button", name="另一篇.md", exact=True).click(button="right")
+    move.get_by_role("button", name="添加文件夹…").click()
+    folder = page.locator("dialog[open]").filter(has_text="导入归档目录")
+    folder.get_by_role("button", name="保存文件夹").click()
+    expect(move.get_by_label("目标文件夹")).to_have_value("2")
+    move.get_by_role("button", name="移动", exact=True).click()
+    expect(move).to_have_count(0)
+    assert page.evaluate("window.moveCalls.at(-1)") == {"move": 2, "folder": 2}
+    page.close()

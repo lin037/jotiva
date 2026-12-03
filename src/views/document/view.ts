@@ -30,7 +30,7 @@ export async function mount(id: NoteId) {
       move ??= moveDocument(result => {
         bindLabel(status, "text", () => result.warning ?? t("已移动"));
         void refresh().catch(report);
-      }, () => {
+      }, async note => { if (editor?.id === note) await editor.save(); }, () => {
         editFolder ??= folderEditor(newFolder => {
           void notes.card(id).then(card => move!(id, card.folder, newFolder.id)).catch(report);
         });

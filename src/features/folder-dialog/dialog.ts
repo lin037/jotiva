@@ -4,7 +4,7 @@ import { fileName } from "../document-bar/file-name";
 import { folders, type Folder, type NoteId } from "../../api";
 import { button, element, report } from "../../ui/dom";
 
-export function folderEditor(onSaved: (folder: Folder) => void) {
+export function folderEditor(onSaved: (folder: Folder) => unknown) {
   const dialog = element("dialog", "sheet jot-dialog");
   const form = element("form");
   const heading = element("h2");
@@ -44,6 +44,7 @@ export function folderEditor(onSaved: (folder: Folder) => void) {
   dialog.append(form);
   document.body.append(dialog);
   let id: number | null = null;
+  let saved = onSaved;
   form.addEventListener("submit", async event => {
     event.preventDefault();
     save.disabled = cancel.disabled = true;
@@ -51,7 +52,7 @@ export function folderEditor(onSaved: (folder: Folder) => void) {
     try {
       const folder = await folders.save({ id, name: name.value, description: description.value, path: path.value, classify: classify.checked });
       dialog.close();
-      onSaved(folder);
+      await Promise.resolve().then(() => saved(folder)).catch(report);
     } catch (error) {
       notice.textContent = String(error);
     } finally {
@@ -59,9 +60,10 @@ export function folderEditor(onSaved: (folder: Folder) => void) {
     }
   });
   dialog.addEventListener("cancel", event => { if (save.disabled) event.preventDefault(); });
-  return async (folder?: Folder) => {
+  return async (folder?: Folder, afterSave = onSaved) => {
     const directory = folder?.path ?? await folders.choose().catch(report);
     if (!directory) return;
+    saved = afterSave;
     id = folder?.id ?? null;
     bindLabel(heading, "text", () => folder ? t("归档目录设置") : t("导入归档目录"));
     name.value = folder?.name ?? fileName(directory);
@@ -76,7 +78,8 @@ export function folderEditor(onSaved: (folder: Folder) => void) {
 
 export function moveDocument(
   onMoved: (result: { path: string | null; warning: string | null }, folder: number | null) => void,
-  addFolder: () => void,
+  saveDocument: (id: NoteId) => Promise<void>,
+  addFolder: (id: NoteId, folder: number | null) => unknown,
 ) {
   const dialog = element("dialog", "sheet jot-dialog");
   const form = element("form");
@@ -90,7 +93,7 @@ export function moveDocument(
   const save = element("button", "primary", localized("移动"));
   save.type = "submit";
   const cancel = button(localized("取消"), () => dialog.close());
-  const add = button(localized("添加文件夹…"), () => { dialog.close(); addFolder(); });
+  const add = button(localized("添加文件夹…"), () => { dialog.close(); return addFolder(id, current); });
   actions.append(add, cancel, save);
   form.append(element("h2", undefined, localized("移动便签")), label, path, notice, actions);
   dialog.append(form);
@@ -114,6 +117,7 @@ export function moveDocument(
     notice.textContent = "";
     try {
       const destination = target();
+      await saveDocument(id);
       const moved = await folders.move(id, destination);
       dialog.close();
       onMoved(moved, destination);
