@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <WebKit/WebKit.h>
 
 @interface JotMenuSelection : NSObject
 @property(nonatomic) NSInteger index;
@@ -9,7 +10,7 @@
 - (void)choose:(NSMenuItem *)sender { self.index = sender.tag; }
 @end
 
-NSInteger jot_popup_menu(void *pointer, const char *const *labels, size_t count, double x, double y) {
+NSInteger jot_popup_menu(void *pointer, const char *const *labels, size_t count, NSInteger checkedIndex, double x, double y) {
     NSWindow *window = (__bridge NSWindow *)pointer;
     NSView *view = window.contentView;
     JotMenuSelection *selection = [JotMenuSelection new];
@@ -23,6 +24,7 @@ NSInteger jot_popup_menu(void *pointer, const char *const *labels, size_t count,
         NSMenuItem *item = [menu addItemWithTitle:[NSString stringWithUTF8String:labels[i]]
                                            action:@selector(choose:) keyEquivalent:@""];
         item.tag = i;
+        if ((NSInteger)i == checkedIndex) item.state = NSControlStateValueOn;
         item.target = selection;
     }
     NSPoint point = NSMakePoint(x, view.isFlipped ? y : NSHeight(view.bounds) - y);
@@ -34,6 +36,52 @@ bool jot_copy_text(const char *text) {
     NSPasteboard *clipboard = NSPasteboard.generalPasteboard;
     [clipboard clearContents];
     return [clipboard setString:[NSString stringWithUTF8String:text] forType:NSPasteboardTypeString];
+}
+
+typedef void (*JotPDFCompletion)(void *, bool);
+
+@interface JotPDFExport : NSObject
+@property(nonatomic) JotPDFCompletion complete;
+@property(nonatomic) void *reply;
+@end
+
+@implementation JotPDFExport
+- (void)operation:(NSPrintOperation *)operation finished:(BOOL)success context:(void *)context {
+    JotPDFExport *job = (__bridge_transfer JotPDFExport *)context;
+    job.complete(job.reply, success);
+}
+@end
+
+bool jot_export_pdf(void *pointer, const char *path, double width, double height,
+                    void *reply, JotPDFCompletion complete) {
+    WKWebView *view = (__bridge WKWebView *)pointer;
+    if (!view.window) return false;
+    NSPrintInfo *info = [NSPrintInfo new];
+    const double points = 72.0 / 25.4;
+    info.paperSize = NSMakeSize(MIN(width, height) * points, MAX(width, height) * points);
+    info.orientation = width > height ? NSPaperOrientationLandscape : NSPaperOrientationPortrait;
+    info.topMargin = info.rightMargin = info.bottomMargin = info.leftMargin = 0;
+    info.jobDisposition = NSPrintSaveJob;
+    info.dictionary[NSPrintJobSavingURL] = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
+    NSPrintOperation *operation = [view printOperationWithPrintInfo:info];
+    if (!operation) return false;
+    operation.showsPrintPanel = NO;
+    operation.showsProgressPanel = NO;
+    // WebKit needs the main run loop to receive its page count before drawing.
+    operation.canSpawnSeparateThread = YES;
+    JotPDFExport *job = [JotPDFExport new];
+    job.reply = reply;
+    job.complete = complete;
+    void *context = (__bridge_retained void *)job;
+    @try {
+        [operation runOperationModalForWindow:view.window delegate:job
+                               didRunSelector:@selector(operation:finished:context:) contextInfo:context];
+    } @catch (NSException *error) {
+        NSLog(@"Jotiva PDF operation: %@", error.reason);
+        CFRelease(context);
+        return false;
+    }
+    return true;
 }
 
 // Called on the AppKit event loop for the single File > Close command.
@@ -171,8 +219,8 @@ void jot_configure_quick_titlebar(void *pointer, uint64_t note, void (*resized)(
 
 // WebKit's HTML drop supplies names but intentionally hides absolute paths.
 // Read the corresponding file URLs from this drag, leaving the general clipboard alone.
-char *jot_dropped_file_paths(void) {
-    NSPasteboard *board = [NSPasteboard pasteboardWithName:NSPasteboardNameDrag];
+char *jot_pasteboard_file_paths(bool dragging) {
+    NSPasteboard *board = dragging ? [NSPasteboard pasteboardWithName:NSPasteboardNameDrag] : NSPasteboard.generalPasteboard;
     NSArray<NSURL *> *files = [board readObjectsForClasses:@[NSURL.class]
         options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
@@ -191,6 +239,28 @@ char *jot_choose_folder(void) {
     panel.allowsMultipleSelection = NO;
     panel.canCreateDirectories = YES;
     panel.prompt = @"选择";
+    if ([panel runModal] != NSModalResponseOK) return NULL;
+    return strdup(panel.URL.fileSystemRepresentation);
+}
+
+char *jot_choose_export(const char *directory, const char *name, const char *extension) {
+    NSSavePanel *panel;
+    if (extension[0]) {
+        panel = [NSSavePanel savePanel];
+        panel.nameFieldStringValue = [NSString stringWithUTF8String:name];
+        UTType *type = [UTType typeWithFilenameExtension:[NSString stringWithUTF8String:extension]];
+        if (type) panel.allowedContentTypes = @[type];
+    } else {
+        NSOpenPanel *folder = [NSOpenPanel openPanel];
+        folder.canChooseFiles = NO;
+        folder.canChooseDirectories = YES;
+        folder.allowsMultipleSelection = NO;
+        panel = folder;
+    }
+    panel.canCreateDirectories = YES;
+    if (directory[0]) {
+        panel.directoryURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:directory] isDirectory:YES];
+    }
     if ([panel runModal] != NSModalResponseOK) return NULL;
     return strdup(panel.URL.fileSystemRepresentation);
 }

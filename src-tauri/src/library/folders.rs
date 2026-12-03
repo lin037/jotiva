@@ -1,3 +1,4 @@
+use crate::library::LibraryAccess;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -33,8 +34,6 @@ pub struct Folders {
     pub(super) items: Vec<Folder>,
     temporary_roots: Vec<PathBuf>,
 }
-
-pub use crate::platform::dialogs::{choose, choose_markdown, show_error};
 
 impl Folders {
     pub fn load(file: PathBuf) -> io::Result<Self> {
@@ -101,8 +100,8 @@ impl Folders {
 
     pub fn save(&mut self, input: FolderInput, has_documents: bool) -> Result<Folder, String> {
         let name = input.name.trim();
-        if name.is_empty() || name == "其他" {
-            return Err("请输入文件夹名称，「其他」由 Jotiva 管理".into());
+        if name.is_empty() || name == "未归档" {
+            return Err("请输入文件夹名称，「未归档」由 Jotiva 管理".into());
         }
         if !input.path.is_absolute() {
             return Err("请选择一个已有的文件夹".into());
@@ -162,7 +161,7 @@ pub struct ArchiveEntry {
 
 // An archive destination represents its direct Markdown files. Only opening a
 // file reads its contents and registers a note; listing never adopts a file.
-fn markdown_paths(directory: &std::path::Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn markdown_paths(directory: &std::path::Path) -> Result<Vec<PathBuf>, String> {
     let checked = fs::canonicalize(directory).map_err(|e| e.to_string())?;
     if checked != directory {
         return Err("归档目录的位置已改变，请重新选择目录".into());
@@ -186,38 +185,28 @@ pub async fn archive_entries(
     app: tauri::AppHandle,
     folder: Option<FolderId>,
 ) -> Result<Vec<ArchiveEntry>, String> {
-    use std::sync::{Mutex, RwLock};
-    use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
         let directory = match folder {
-            Some(id) => app
-                .state::<Mutex<Folders>>()
-                .lock()
-                .unwrap()
-                .get(id)?
-                .path
-                .clone(),
-            None => app
-                .state::<RwLock<super::notes::Notes>>()
-                .read()
-                .unwrap()
-                .inbox_directory(),
+            Some(id) => {
+                app.library(|data| data.folders.get(id).map(|folder| folder.path.clone()))?
+            }
+            None => app.library(|data| data.notes.inbox_directory()),
         };
         let paths = markdown_paths(&directory)?;
-        let state = app.state::<RwLock<super::notes::Notes>>();
-        let notes = state.read().unwrap();
-        Ok(paths
-            .into_iter()
-            .map(|path| {
-                let card = notes.card_at_path(&path);
-                ArchiveEntry {
-                    id: card.map(|c| c.id),
-                    managed: folder.is_none()
-                        || card.is_some_and(|c| c.file.is_none() && c.folder == folder),
-                    path,
-                }
-            })
-            .collect())
+        Ok(app.library(|data| {
+            paths
+                .into_iter()
+                .map(|path| {
+                    let card = data.notes.card_at_path(&path);
+                    ArchiveEntry {
+                        id: card.map(|c| c.id),
+                        managed: folder.is_none()
+                            || card.is_some_and(|c| c.file.is_none() && c.folder == folder),
+                        path,
+                    }
+                })
+                .collect()
+        }))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -281,7 +270,7 @@ mod tests {
         let shared = base.join("shared");
         let imported = base.join("import");
         let data = base.join("data");
-        let inbox = data.join("notes/其他");
+        let inbox = data.join("notes/inbox");
         fs::create_dir_all(&inbox).unwrap();
         fs::create_dir(&shared).unwrap();
         fs::create_dir_all(imported.join("nested")).unwrap();

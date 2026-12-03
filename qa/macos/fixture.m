@@ -171,7 +171,9 @@ static const char *drag_file(pid_t jot_pid, CGPoint start, NSWindow *target, BOO
             (long)[windows.firstObject[(__bridge NSString *)kCGWindowLayer] integerValue], NSStringFromRect(quickFrame).UTF8String);
         return "start outside Jotiva";
     }
-    NSPoint end = target ? exposed_point(target) : NSMakePoint(start.x + (start.x < NSMidX(screen.frame) ? 48 : -48), start.y + 8);
+    // Window dragging starts after the title's pointer threshold and a native IPC round trip.
+    // Leave enough travel after that handoff for the position assertion on a busy desktop.
+    NSPoint end = target ? exposed_point(target) : NSMakePoint(start.x + (start.x < NSMidX(screen.frame) ? 120 : -120), start.y + 8);
     if (!end.x) {
         fprintf(stderr, "fixture=%ld visible=%d activeSpace=%d frame=%s screen=%s topmost=%ld\n",
             (long)target.windowNumber, target.visible, target.onActiveSpace,
@@ -210,17 +212,25 @@ static const char *drag_file(pid_t jot_pid, CGPoint start, NSWindow *target, BOO
 }
 
 int main(int argc, char **argv) {
-    if (argc == 3 && (strcmp(argv[1], "document-mode") == 0 || strcmp(argv[1], "close-tab") == 0)) {
-        pid_t pid = atoi(argv[2]);
-        CGKeyCode code = strcmp(argv[1], "close-tab") == 0 ? kVK_ANSI_W : kVK_ANSI_Slash;
-        for (int down = 1; down >= 0; --down) {
-            CGEventRef event = CGEventCreateKeyboardEvent(NULL, code, down);
-            CGEventSetFlags(event, kCGEventFlagMaskCommand);
-            CGEventPostToPid(pid, event);
-            CFRelease(event);
-            usleep(18000);
+    if (argc == 3) {
+        const struct { const char *name; CGKeyCode code; CGEventFlags flags; } keys[] = {
+            {"document-mode", kVK_ANSI_Slash, kCGEventFlagMaskCommand},
+            {"close-tab", kVK_ANSI_W, kCGEventFlagMaskCommand},
+            {"paste", kVK_ANSI_V, kCGEventFlagMaskCommand},
+            {"next-tab", kVK_Tab, kCGEventFlagMaskControl},
+            {"previous-tab", kVK_Tab, kCGEventFlagMaskControl | kCGEventFlagMaskShift},
+        };
+        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+            if (strcmp(argv[1], keys[i].name) != 0) continue;
+            for (int down = 1; down >= 0; --down) {
+                CGEventRef event = CGEventCreateKeyboardEvent(NULL, keys[i].code, down);
+                CGEventSetFlags(event, keys[i].flags);
+                CGEventPostToPid(atoi(argv[2]), event);
+                CFRelease(event);
+                usleep(18000);
+            }
+            return 0;
         }
-        return 0;
     }
     if (argc >= 4 && strcmp(argv[1], "open-markdown") == 0) {
         @autoreleasepool {
@@ -400,9 +410,7 @@ int main(int argc, char **argv) {
                         CGRect frame;
                         if (!quick_frame(jot_pid, &frame) || !quick_on_top_at_center(jot_pid, frame)) puts("no quick");
                         else if ([command hasPrefix:@"click-note"]) {
-                            // The folded window has an expand button at the trailing end of its title bar.
-                            CGPoint point = frame.size.height <= 120 ? CGPointMake(CGRectGetMaxX(frame)-20, CGRectGetMinY(frame)+19)
-                                : CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+                            CGPoint point = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
                             NSArray *args = [command componentsSeparatedByString:@" "];
                             if (args.count == 3) point = CGPointMake(CGRectGetMaxX(frame)-[args[1] doubleValue], CGRectGetMinY(frame)+[args[2] doubleValue]);
                             CGRect pixel = CGRectMake(point.x-.5, point.y-.5, 1, 1);

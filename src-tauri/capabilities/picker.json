@@ -1,0 +1,6 @@
+{
+  "identifier": "picker",
+  "description": "Dismiss the attachment picker after cancellation or selection",
+  "windows": ["attach-*"],
+  "permissions": ["core:window:allow-close"]
+}

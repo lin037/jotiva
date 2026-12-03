@@ -25,6 +25,16 @@
 @end
 
 int main(int argc, char **argv) {
+    if (argc >= 3 && strcmp(argv[1], "--pasteboard") == 0) {
+        @autoreleasepool {
+            NSPasteboard *board = [NSPasteboard pasteboardWithName:@(argv[2])];
+            if (argc == 3) { [board releaseGlobally]; return 0; }
+            NSMutableArray *files = [NSMutableArray array];
+            for (int i = 3; i < argc; i++) [files addObject:[NSURL fileURLWithPath:@(argv[i])]];
+            [board clearContents];
+            return [board writeObjects:files] ? 0 : 1;
+        }
+    }
     if (argc < 4) return 1;
     @autoreleasepool {
         NSApplication *app = NSApplication.sharedApplication;

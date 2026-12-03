@@ -1,39 +1,44 @@
+use crate::library::LibraryAccess;
 use crate::{
     desktop,
     i18n::t,
-    library::{
-        folders::{FolderId, Folders},
-        notes::{NoteId, Notes},
-        workspace::Workspace,
-    },
+    library::{folders::FolderId, notes::NoteId},
     windows,
 };
-use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use std::{
     collections::HashMap,
     io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, RwLock,
-        atomic::{AtomicU32, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        mpsc as channel,
     },
 };
 use tauri::{Manager, WebviewWindow, ipc::Response};
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
-type Master = Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>;
 type Output = Arc<AsyncMutex<mpsc::Receiver<Vec<u8>>>>;
+type Reply = tokio::sync::oneshot::Sender<Result<(), String>>;
+type Input = mpsc::Sender<(String, Reply)>;
 
-struct Session {
-    id: u32,
-    master: Master,
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
-    output: Output,
-    child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
+enum Control {
+    Resize(PtySize, Reply),
+    Stop(channel::SyncSender<()>),
 }
 
+struct Session {
+    control: channel::Sender<Control>,
+    input: Input,
+    output: Output,
+    running: Arc<AtomicBool>,
+}
+
+// Reserve the ID before spawning. Closing the workspace removes reservations as
+// well as open sessions, so a late spawn cannot repopulate a closed registry.
 #[derive(Default)]
-pub struct Terminal(Mutex<HashMap<u32, Session>>);
+pub struct Terminal(Mutex<HashMap<u32, Option<Session>>>);
 
 impl Terminal {
     pub fn has_sessions(&self) -> bool {
@@ -41,32 +46,17 @@ impl Terminal {
     }
 
     pub fn shutdown(&self) {
-        self.0.lock().unwrap().clear();
+        let sessions = std::mem::take(&mut *self.0.lock().unwrap());
+        drop(sessions);
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let mut child = self.child.lock().unwrap();
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            return;
+        let (stopped, wait) = channel::sync_channel(1);
+        if self.control.send(Control::Stop(stopped)).is_ok() {
+            let _ = wait.recv();
         }
-        #[cfg(unix)]
-        if let Some(group) = self
-            .master
-            .lock()
-            .unwrap()
-            .as_ref()
-            .and_then(|pty| pty.process_group_leader())
-            .filter(|id| *id > 1)
-        {
-            // The foreground job may be in a separate process group from the shell.
-            unsafe {
-                libc::killpg(group, libc::SIGHUP);
-            }
-        }
-        let _ = child.kill();
-        let _ = child.wait();
     }
 }
 
@@ -113,8 +103,8 @@ impl Session {
         cmd.env("JOTIVA_INBOX_DIR", inbox);
         let pair = native_pty_system().openpty(size).map_err(failure)?;
         let mut reader = pair.master.try_clone_reader().map_err(failure)?;
-        let writer = pair.master.take_writer().map_err(failure)?;
-        let child = Arc::new(Mutex::new(pair.slave.spawn_command(cmd).map_err(failure)?));
+        let mut writer = pair.master.take_writer().map_err(failure)?;
+        let mut child = pair.slave.spawn_command(cmd).map_err(failure)?;
         drop(pair.slave);
         let (send, recv) = mpsc::channel(8);
         tauri::async_runtime::spawn_blocking(move || {
@@ -132,24 +122,48 @@ impl Session {
                 }
             }
         });
-        let master = Arc::new(Mutex::new(Some(pair.master)));
-        let release = Arc::clone(&master);
-        let shell = Arc::clone(&child);
+        let (input, mut writes) = mpsc::channel::<(String, Reply)>(8);
         tauri::async_runtime::spawn_blocking(move || {
-            while matches!(shell.lock().unwrap().try_wait(), Ok(None)) {
-                std::thread::sleep(std::time::Duration::from_millis(200));
+            while let Some((data, reply)) = writes.blocking_recv() {
+                let _ = reply.send(writer.write_all(data.as_bytes()).map_err(failure));
             }
-            // Closing ConPTY after the shell exits lets the reader consume the final bytes and EOF.
-            let handle = release.lock().unwrap().take();
-            drop(handle);
         });
-        static NEXT: AtomicU32 = AtomicU32::new(1);
+
+        let master = pair.master;
+        let (control, commands) = channel::channel();
+        let running = Arc::new(AtomicBool::new(true));
+        let live = running.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            while matches!(child.try_wait(), Ok(None)) {
+                match commands.recv_timeout(std::time::Duration::from_millis(200)) {
+                    Ok(Control::Resize(size, reply)) => {
+                        let _ = reply.send(master.resize(size).map_err(failure));
+                    }
+                    Ok(Control::Stop(stopped)) => {
+                        #[cfg(unix)]
+                        if let Some(group) = master.process_group_leader().filter(|id| *id > 1) {
+                            // Foreground jobs can have a separate process group from the shell.
+                            unsafe {
+                                libc::killpg(group, libc::SIGHUP);
+                            }
+                        }
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = stopped.send(());
+                        break;
+                    }
+                    Err(channel::RecvTimeoutError::Timeout) => {}
+                    Err(channel::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            live.store(false, Ordering::Release);
+            // Closing ConPTY after shell exit lets the output reader reach EOF.
+        });
         Ok(Self {
-            id: NEXT.fetch_add(1, Ordering::Relaxed),
-            master,
-            writer: Arc::new(Mutex::new(writer)),
+            control,
+            input,
+            running,
             output: Arc::new(AsyncMutex::new(recv)),
-            child,
         })
     }
 }
@@ -166,35 +180,20 @@ impl Location {
     fn resolve(self, app: &tauri::AppHandle) -> Result<(PathBuf, Option<String>), String> {
         let (origin, is_file) = match self {
             Self::Document { id } => {
-                let state = app.state::<RwLock<Notes>>();
-                let notes = state.read().unwrap();
-                match id.and_then(|id| notes.disk_path(id)) {
+                app.library(|data| match id.and_then(|id| data.notes.disk_path(id)) {
                     Some(file) => (file.to_owned(), true),
-                    None => (notes.inbox_directory(), false),
-                }
+                    None => (data.notes.inbox_directory(), false),
+                })
             }
             Self::Archive { folder: Some(id) } => (
-                app.state::<Mutex<Folders>>()
-                    .lock()
-                    .unwrap()
-                    .get(id)?
-                    .path
-                    .clone(),
+                app.library(|data| data.folders.get(id).map(|folder| folder.path.clone()))?,
                 false,
             ),
-            Self::Archive { folder: None } => (
-                app.state::<RwLock<Notes>>()
-                    .read()
-                    .unwrap()
-                    .inbox_directory(),
-                false,
-            ),
+            Self::Archive { folder: None } => {
+                (app.library(|data| data.notes.inbox_directory()), false)
+            }
             Self::Workspace { path } => {
-                let item = app
-                    .state::<Mutex<Workspace>>()
-                    .lock()
-                    .unwrap()
-                    .resolve(&path)?;
+                let item = app.library(|data| data.workspace.resolve(&path))?;
                 let is_file = !item.is_dir();
                 (item, is_file)
             }
@@ -242,7 +241,11 @@ fn with_session<T>(
     workspace_only(window)?;
     let state = window.state::<Terminal>();
     let guard = state.0.lock().unwrap();
-    guard.get(&id).map(f).ok_or_else(|| t("终端已结束").into())
+    guard
+        .get(&id)
+        .and_then(Option::as_ref)
+        .map(f)
+        .ok_or_else(|| t("终端已结束").into())
 }
 
 #[tauri::command]
@@ -254,40 +257,57 @@ pub async fn open_terminal(
 ) -> Result<Started, String> {
     workspace_only(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (directory, file_name) = location.resolve(window.app_handle())?;
         let state = window.state::<Terminal>();
-        let mut sessions = state.0.lock().unwrap();
-        if desktop::quitting(window.app_handle())
-            || window.get_webview_window(windows::MAIN).is_none()
-        {
-            return Err(t("终端已结束").into());
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        state.0.lock().unwrap().insert(id, None);
+        let start = || {
+            if desktop::quitting(window.app_handle())
+                || window.get_webview_window(windows::MAIN).is_none()
+            {
+                return Err(t("终端已结束").into());
+            }
+            let (directory, file_name) = location.resolve(window.app_handle())?;
+            let inbox = window.library(|data| data.notes.inbox_directory());
+            let cmd = shell();
+            let program = cmd
+                .get_argv()
+                .first()
+                .cloned()
+                .unwrap_or_else(|| cmd.get_shell().into());
+            let shell = Path::new(&program)
+                .file_name()
+                .unwrap_or(&program)
+                .to_string_lossy()
+                .trim_end_matches(".exe")
+                .to_owned();
+            let session = Session::start(cmd, &directory, &inbox, size(cols, rows))?;
+            Ok((
+                session,
+                Started {
+                    id,
+                    shell,
+                    directory,
+                    file_name,
+                },
+            ))
+        };
+        match start() {
+            Ok((session, started)) => {
+                let mut sessions = state.0.lock().unwrap();
+                if let Some(slot) = sessions.get_mut(&id) {
+                    *slot = Some(session);
+                    Ok(started)
+                } else {
+                    drop(sessions);
+                    Err(t("终端已结束").into())
+                }
+            }
+            Err(error) => {
+                state.0.lock().unwrap().remove(&id);
+                Err(error)
+            }
         }
-        let inbox = window
-            .state::<RwLock<Notes>>()
-            .read()
-            .unwrap()
-            .inbox_directory();
-        let cmd = shell();
-        let program = cmd
-            .get_argv()
-            .first()
-            .cloned()
-            .unwrap_or_else(|| cmd.get_shell().into());
-        let shell = Path::new(&program)
-            .file_name()
-            .unwrap_or(&program)
-            .to_string_lossy()
-            .trim_end_matches(".exe")
-            .to_owned();
-        let session = Session::start(cmd, &directory, &inbox, size(cols, rows))?;
-        let id = session.id;
-        sessions.insert(id, session);
-        Ok(Started {
-            id,
-            shell,
-            directory,
-            file_name,
-        })
     })
     .await
     .map_err(failure)?
@@ -302,7 +322,11 @@ pub fn live_terminals(window: WebviewWindow) -> Result<usize, String> {
         .lock()
         .unwrap()
         .values()
-        .filter(|s| matches!(s.child.lock().unwrap().try_wait(), Ok(None)))
+        .filter(|session| {
+            session
+                .as_ref()
+                .is_none_or(|s| s.running.load(Ordering::Acquire))
+        })
         .count())
 }
 
@@ -320,26 +344,32 @@ pub async fn read_terminal(window: WebviewWindow, id: u32) -> Result<Response, S
 
 #[tauri::command]
 pub async fn write_terminal(window: WebviewWindow, id: u32, data: String) -> Result<(), String> {
-    let writer = with_session(&window, id, |s| s.writer.clone())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        writer
-            .lock()
-            .unwrap()
-            .write_all(data.as_bytes())
-            .map_err(failure)
-    })
-    .await
-    .map_err(failure)?
+    let input = with_session(&window, id, |s| s.input.clone())?;
+    let (reply, wait) = tokio::sync::oneshot::channel();
+    input
+        .send((data, reply))
+        .await
+        .map_err(|_| t("终端已结束"))?;
+    wait.await.map_err(failure)?
 }
 
 #[tauri::command]
-pub fn resize_terminal(window: WebviewWindow, id: u32, cols: u16, rows: u16) -> Result<(), String> {
-    with_session(&window, id, |s| {
-        if let Some(master) = s.master.lock().unwrap().as_ref() {
-            master.resize(size(cols, rows)).map_err(failure)?;
-        }
-        Ok(())
-    })?
+pub async fn resize_terminal(
+    window: WebviewWindow,
+    id: u32,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    let control = with_session(&window, id, |s| s.control.clone())?;
+    let (reply, wait) = tokio::sync::oneshot::channel();
+    if control
+        .send(Control::Resize(size(cols, rows), reply))
+        .is_err()
+    {
+        return Ok(());
+    }
+    // A shell may exit between lookup and delivery of a resize.
+    wait.await.unwrap_or(Ok(()))
 }
 
 #[tauri::command]
@@ -349,4 +379,35 @@ pub fn close_terminal(window: WebviewWindow, id: u32) -> Result<(), String> {
     let removed = state.0.lock().unwrap().remove(&id);
     drop(removed);
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pty_accepts_input_and_resize_and_delivers_output_before_eof() {
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "read value && echo result-$value"]);
+        let cwd = std::env::temp_dir();
+        let session = Session::start(cmd, &cwd, &cwd, size(80, 24)).unwrap();
+        let (reply, wait) = tokio::sync::oneshot::channel();
+        session
+            .control
+            .send(Control::Resize(size(100, 40), reply))
+            .unwrap();
+        wait.blocking_recv().unwrap().unwrap();
+        let (reply, wait) = tokio::sync::oneshot::channel();
+        session
+            .input
+            .blocking_send(("hello\n".into(), reply))
+            .unwrap();
+        wait.blocking_recv().unwrap().unwrap();
+        let mut bytes = Vec::new();
+        let mut output = session.output.blocking_lock();
+        while let Some(chunk) = output.blocking_recv() {
+            bytes.extend(chunk);
+        }
+        assert!(String::from_utf8_lossy(&bytes).contains("result-hello"));
+    }
 }

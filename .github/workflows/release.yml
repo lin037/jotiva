@@ -13,6 +13,9 @@ on:
 permissions:
   contents: read
 
+env:
+  JOTIVA_FILING_MODEL_REPOSITORY: ${{ vars.JOTIVA_FILING_MODEL_REPOSITORY }}
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
@@ -276,7 +279,7 @@ jobs:
           appimage=("$packages"/appimage/*.AppImage)
           test "$(dpkg-deb --field "${deb[0]}" Version)" = "$VERSION"
           test "$(dpkg-deb --field "${deb[0]}" Architecture)" = amd64
-          xvfb-run -a dbus-run-session -- python3 qa/linux-package.py "${deb[0]}"
+          xvfb-run -a dbus-run-session -- python3 qa/linux/package.py "${deb[0]}"
           "${appimage[0]}" --appimage-extract > /tmp/jotiva-appimage-files
           test -x squashfs-root/AppRun
           test -x squashfs-root/usr/bin/Jotiva

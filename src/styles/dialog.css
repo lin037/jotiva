@@ -12,6 +12,14 @@
   }
   .sheet::backdrop { background: var(--jot-color-backdrop, rgb(0 0 0 / 25%)); }
   .sheet h2 { margin: 0 0 var(--jot-space-5); font-size: var(--jot-type-title); }
+  .sheet-with-scroll-body { overflow: hidden; }
+  .sheet-with-scroll-body > form {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    max-block-size: calc(100dvh - var(--jot-space-7) - 2 * var(--jot-space-6) - 2 * var(--jot-line-width));
+  }
+  .sheet-scroll-body { min-block-size: 0; overflow-y: auto; }
   .sheet-field { display: grid; gap: var(--jot-space-2); margin-bottom: var(--jot-space-4); }
   .sheet-check { display: flex; align-items: center; gap: var(--jot-space-2); }
   .sheet-check input { width: auto; }

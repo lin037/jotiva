@@ -1,15 +1,27 @@
 import { t, bindLabel, localized } from "../../i18n";
-import { sources, type SourceChoice } from "../../desktop/ipc";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { secondaryTitlebar } from "../../desktop/titlebar";
+import { notes, sources, type NoteId, type SourceChoice } from "../../api";
 import { allowWindowAccess } from "../../desktop/window-access";
-import { button, element, report } from "../../ui/dom";
+import { button, element, report, root } from "../../ui/dom";
 import "../../styles/dialog.css";
 import "./source-dialog.css";
 
-type WindowPicker = ((title: string, action: string, choose: (id: number) => Promise<void>) => void) & { dismiss(): void };
+type WindowPicker = (title: string, action: string, choose: (id: number) => Promise<void>) => void;
 let picker: WindowPicker | undefined;
 
 export function windowPicker(): WindowPicker {
-  if (picker) return picker;
+  return picker ??= createPicker();
+}
+
+export function mountAttachmentPicker(id: NoteId) {
+  document.title = t("贴靠到应用");
+  secondaryTitlebar(localized("贴靠到应用"));
+  root.className = "attachment-picker-view";
+  createPicker(root)(document.title, t("贴靠"), async choice => { await notes.attach(id, choice); });
+}
+
+function createPicker(host?: HTMLElement): WindowPicker {
   const dialog = element("dialog", "sheet jot-dialog window-picker");
   const heading = element("h2");
   heading.id = "window-picker-heading";
@@ -31,11 +43,15 @@ export function windowPicker(): WindowPicker {
   const refresh = button(localized("刷新"), load);
   const more = button(localized("显示更多"), () => { visible += pageSize; draw(); search.focus(); });
   more.hidden = true;
-  const cancel = button(localized("取消"), () => dialog.close());
+  function finish() {
+    if (dialog.open) dialog.close();
+    if (host) void getCurrentWindow().close().catch(report);
+  }
+  const cancel = button(localized("取消"), finish);
   const actions = element("div", "sheet-actions");
   actions.append(refresh, cancel);
   dialog.append(heading, search, list, more, notice, actions);
-  document.body.append(dialog);
+  (host ?? document.body).append(dialog);
   let request = 0;
   let loading = false;
   let submitting = false;
@@ -89,7 +105,7 @@ export function windowPicker(): WindowPicker {
     notice.textContent = "";
     try {
       await choose(id);
-      if (ticket === request && dialog.open) dialog.close();
+      if (ticket === request && dialog.open) finish();
     } catch (error) {
       if (ticket === request) notice.textContent = String(error);
     } finally {
@@ -145,6 +161,9 @@ export function windowPicker(): WindowPicker {
     const row = (event.target as Element).closest<HTMLElement>("[data-choice]");
     if (row) void select(Number(row.dataset.choice));
   });
+  if (host) document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && dialog.open && !submitting) { event.preventDefault(); finish(); }
+  });
   dialog.addEventListener("cancel", event => { if (submitting) event.preventDefault(); });
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
@@ -155,18 +174,21 @@ export function windowPicker(): WindowPicker {
   async function showAfterAccess(title: string, label: string, onChoose: typeof choose) {
     access?.abort();
     const current = access = new AbortController();
-    if (!await allowWindowAccess(title, current.signal) || current.signal.aborted) return;
+    if (!await allowWindowAccess(title, current.signal) || current.signal.aborted) {
+      if (host && !current.signal.aborted) finish();
+      return;
+    }
     heading.textContent = title;
     list.setAttribute("aria-label", label);
     choose = onChoose;
     submitting = search.disabled = cancel.disabled = false;
     search.value = "";
-    dialog.showModal();
+    if (host) dialog.show();
+    else dialog.showModal();
     search.focus();
     void load().catch(report);
   }
-  picker = Object.assign((title: string, action: string, onChoose: typeof choose) => {
+  return (title, action, onChoose) => {
     void showAfterAccess(title, action + t("目标窗口"), onChoose).catch(report);
-  }, { dismiss: () => { access?.abort(); if (dialog.open) dialog.close(); } });
-  return picker;
+  };
 }

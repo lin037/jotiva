@@ -21,6 +21,9 @@
   .workspace-count + [role="status"]:not(:empty) { border-inline-start: var(--jot-line-width) solid var(--jot-color-line); padding-inline-start: var(--jot-space-4); }
   /* Give the recovery action the full footer, including at large type in a quick note. */
   .workspace-stats:has([role="status"] button) > :is(.workspace-count, .workspace-move) { display: none; }
+  .workspace-footer:has([role="status"] button) .workspace-metadata { display:none; }
+  .workspace-stats:has([role="status"] button) { flex:1; min-width:0; }
+  .workspace-stats [role="status"]:has(button) { display:flex; flex-wrap:wrap; align-items:center; gap:4px; white-space:normal; border:0; padding-inline:0; }
   body:has(.workspace-footer:not([hidden])) > .error {
     bottom: calc(var(--jot-control-height) + var(--jot-space-4));
   }
@@ -28,4 +31,8 @@
   .workspace-metadata > .icon-button { flex: none; }
   .workspace-move { display: inline-flex; align-items: center; gap: var(--jot-space-2); min-width: 0; border: 0; background: transparent; }
   .workspace-move.workspace-location { display: block; }
+  .workspace-footer[data-no-document]:not(:has([data-status-action]:not([hidden]))) { display: none; }
+  .workspace-footer[data-no-document] { justify-content: flex-end; }
+  .workspace-footer[data-no-document] .workspace-metadata,
+  .workspace-footer[data-no-document] .workspace-stats > :not([data-status-action]) { display: none; }
 }

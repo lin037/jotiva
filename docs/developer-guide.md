@@ -36,10 +36,10 @@ pnpm tauri dev
 | `src/main.ts` | 按 Tauri 窗口标签挂载主窗、设置、速记或独立文档视图。 |
 | `src/views/` | `workspace`（主窗、文件树、标签、内置终端）、`quick`（速记）、`document`（独立文档窗）与 `settings`（设置）。 |
 | `src/editor/` | 编辑器生命周期、Worker 通信、保存队列、修订合并、图片处理与大纲（三个编辑入口共用 `note-editor.ts`）。 |
-| `src/desktop/` | 前端 IPC 封装、快捷键清单与窗口焦点控制。 |
+| `src/api/`, `src/desktop/` | 前端 IPC 封装、快捷键清单与窗口焦点控制。 |
 | `src/appearance/`、`src/ui/`、`src/styles/` | 主题与配色计算、通用组件与列表、CSS tokens 与全局样式。 |
-| `src-tauri/src/main.rs`、`events.rs` | 注册 Tauri 命令、应用状态与前后端事件定义。 |
-| `src-tauri/src/desktop.rs`、`desktop/note_windows.rs`、`windows.rs` | 窗口状态流转、宿主绑定、速记面板与独立文档窗口调度。 |
+| `src-tauri/src/startup.rs`, `commands/mod.rs`、`events.rs` | 注册 Tauri 命令、应用状态与前后端事件定义。 |
+| `src-tauri/src/desktop/mod.rs`、`desktop/note_windows.rs`、`windows.rs` | 窗口状态流转、宿主绑定、速记面板与独立文档窗口调度。 |
 | `src-tauri/src/library/`、`storage.rs` | 便签库、工作区与归档索引、文件移动及原子写入替换。 |
 | `src-tauri/src/images/`、`terminal.rs`、`updates.rs` | 图片保存/压缩/上传、PTY 终端会话与软件更新。 |
 | `src-tauri/src/host.rs`、`platform/{macos,windows,linux}/`、`menus.rs` | 跨平台系统契约、宿主窗口适配与应用菜单。 |
@@ -69,6 +69,24 @@ cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D w
 
 - 涉及桌面窗口、WebKit 集成测试、三端烟雾测试或签名发版流程，请参阅 [测试与发布验证](verification.md)。
 - 升级 `@jot-md/editor` 等依赖或修改锁文件后，请使用 Python 3.10+ 运行 `python3 scripts/third-party-notices.py`，将更新后的 [THIRD-PARTY-NOTICES.txt](../src-tauri/notices/THIRD-PARTY-NOTICES.txt) 一并提交。
+
+### 本地归档模型
+
+Jotiva 编入 `jotiva-cascade` 的 Rust 推理库。通用权重独立发布，应用安装包只包含推理代码。
+
+默认的 `pnpm tauri dev` 和安装版按同一应用标识读取 `app_local_data_dir()/filing-models/`。安装状态和推理读取该目录下的 `current.json`，已安装模型可离线使用。
+
+开发构建和发布版默认使用 [lin037/jotiva-cascade](https://github.com/lin037/jotiva-cascade/releases)。如需测试其他模型仓库，可在构建时用环境变量 `JOTIVA_FILING_MODEL_REPOSITORY` 指定 `owner/repo`。Jotiva 的 Release 工作流也接受同名仓库变量。
+
+模型仓库的稳定 Release 使用 `vX.Y.Z` 标签，并附上打包脚本生成的 `jotiva-cascade-model-X.Y.Z.zip` 和 `jotiva-cascade-release.json`。ZIP 内部的 `manifest.json` 须使用格式版本 1 和对应模型版本。Jotiva 从 GitHub Release API 读取大小和 SHA-256，遇到限流时读取同一 Release 的 JSON 资产。Jotiva 只安装比本机版本更新的包。
+
+可用下面的命令验证 v0.1.1 的安装和离线推理。省略环境变量时，测试从 GitHub 下载当前稳定版。
+
+```sh
+JOTIVA_FILING_TEST_ARCHIVE=/path/to/jotiva-cascade-model-0.1.1.zip \
+  cargo test --locked --manifest-path src-tauri/Cargo.toml \
+  packaged_model_suggests_a_destination_after_installation -- --ignored
+```
 
 ---
 

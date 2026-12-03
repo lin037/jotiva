@@ -21,14 +21,14 @@ export const desktopPlatform = {
   editor: appKit ? "mac" : "windows",
   get trash() { return appKit ? t("废纸篓") : t("回收站"); },
   get reveal() { return { macos: t("在 Finder 中显示"), windows: t("在文件资源管理器中显示"), linux: t("在文件管理器中显示") }[os]; },
-  get keyStore() { return { macos: t("macOS 钥匙串"), windows: t("Windows 凭据管理器"), linux: t("系统密钥环") }[os]; },
+  get keyStore() { return { macos: t("macOS 钥匙串"), windows: t("Windows 凭据管理器"), linux: t("系统密码库") }[os]; },
 } as const;
 document.documentElement.dataset.platform = os;
 document.documentElement.toggleAttribute("data-custom-caption", desktopPlatform.customCaption);
 
 export const fileName = (path: string) => path.slice(path.lastIndexOf(desktopPlatform.pathSeparator) + 1);
 
-export function primaryPressed(event: KeyboardEvent) {
+export function primaryPressed(event: Pick<KeyboardEvent, "metaKey" | "ctrlKey">) {
   return appKit ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 

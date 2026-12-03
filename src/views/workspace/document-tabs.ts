@@ -1,11 +1,10 @@
+import * as api from "../../api";
 import { t, bindLabel, localized } from "../../i18n";
-import { invoke } from "@tauri-apps/api/core";
 import type { OpenTerminal } from "./terminal";
-import { desktopPlatform } from "../../desktop/platform";
-import { notes, type NoteId } from "../../desktop/ipc";
+import { notes, type NoteId } from "../../api";
 import type { TabSession } from "../../editor/note-editor";
-import { copyText, popupMenu } from "../../ui/context-menu";
-import { noteActions } from "./document-file-menu";
+import { copyText, popupMenu } from "../../desktop/context-menu";
+import { noteActions, exportFileAction, type ExportFile } from "../../features/document-bar/menu";
 import { button, element, report } from "../../ui/dom";
 
 export type OpenMode = "keep" | "preview" | "select";
@@ -18,7 +17,7 @@ interface Tab {
 }
 
 // The order on screen is independent of the order in which documents were last visited.
-export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void>, close: (ids: NoteId[]) => Promise<void>, save: (id: NoteId) => Promise<void>, newTerminal: OpenTerminal) {
+export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void>, close: (ids: NoteId[]) => Promise<void>, save: (id: NoteId) => Promise<void>, newTerminal: OpenTerminal, exportFile: ExportFile) {
   const bar = element("nav", "document-tabs");
   bar.setAttribute("role", "tablist");
   bindLabel(bar, "aria-label", localized("已打开的文档"));
@@ -27,6 +26,12 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
   const recent = new Set<NoteId>();
   let active: NoteId | undefined;
   let preview: NoteId | undefined;
+
+  function adjacent(id: NoteId | undefined, step: number) {
+    const ids = [...tabs.keys()];
+    const index = id === undefined ? -1 : ids.indexOf(id);
+    return ids.length ? ids[(index + step % ids.length + ids.length) % ids.length] : undefined;
+  }
 
   function pin(id = preview) {
     if (id === undefined || id !== preview) return;
@@ -43,7 +48,7 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
     const multiple = tabs.size > 1;
     if (multiple === multi) return;
     multi = multiple;
-    void invoke("workspace_tab_menu", { multiple }).catch(report);
+    void api.workspaceTabMenu({ multiple }).catch(report);
   }
   function add(id: NoteId) {
     const existing = tabs.get(id);
@@ -76,8 +81,9 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
           await copyText((await notes.read(id)).markdown);
         } },
         duplicate,
+        exportFileAction(() => exportFile(() => id)),
         { label: t("在此处新建终端"), run: () => newTerminal({ kind: "document", id }) },
-        { label: t("在新窗口打开"), run: async () => { await save(id); await invoke("open_document_window", { id }); } },
+        { label: t("在新窗口打开"), run: async () => { await save(id); await api.openDocumentWindow({ id }); } },
         null, { label: t("关闭标签"), run: () => close([id]) },
         ...(left.length ? [{ label: t("关闭左侧标签"), run: () => close(left) }] : []),
         ...(right.length ? [{ label: t("关闭右侧标签"), run: () => close(right) }] : []),
@@ -87,19 +93,17 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
     title.addEventListener("keydown", event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const ids = [...tabs.keys()];
-      const index = ids.indexOf(id);
-      const target = event.key === "ArrowLeft" ? ids[(index + ids.length - 1) % ids.length]
-        : event.key === "ArrowRight" ? ids[(index + 1) % ids.length]
+      const target = event.key === "ArrowLeft" ? adjacent(id, -1)
+        : event.key === "ArrowRight" ? adjacent(id, 1)
         : event.key === "Home" ? ids[0] : event.key === "End" ? ids[ids.length - 1] : undefined;
       if (target !== undefined) {
         event.preventDefault();
-        void open(target, "select").then(() => tabs.get(target)?.title.focus()).catch(report);
+        void open(target, "select").then(() => { if (active === target) tabs.get(target)?.title.focus(); }).catch(report);
       } else if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         void close([id]).then(() => active !== undefined && !bar.hidden && tabs.get(active)?.title.focus()).catch(report);
       }
     });
-    bar.hidden = !desktopPlatform.customCaption && tabs.size < 2;
     return tab;
   }
 
@@ -126,7 +130,7 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
     active = id;
     recent.delete(id);
     recent.add(id);
-    bar.hidden = !desktopPlatform.customCaption && tabs.size < 2 && preview === undefined;
+    bar.hidden = false;
     tab.title.tabIndex = 0;
     tab.title.setAttribute("aria-selected", "true");
     if (!bar.hidden) tab.row.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -139,7 +143,7 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
     syncMenu();
     recent.delete(id);
     if (active === id) active = undefined;
-    bar.hidden = tabs.size === 0 || (!desktopPlatform.customCaption && tabs.size === 1 && active !== undefined && preview === undefined);
+    bar.hidden = tabs.size === 0;
   }
 
   return {
@@ -161,6 +165,11 @@ export function documentTabs(open: (id: NoteId, mode?: OpenMode) => Promise<void
       const session = tab?.session;
       if (tab) tab.session = undefined;
       return session;
+    },
+    destination(id: NoteId | undefined, offset: number) {
+      const start = id ?? active;
+      if (start === undefined || !tabs.has(start) || (id === undefined && !multi)) return undefined;
+      return offset ? adjacent(start, offset) : start;
     },
     previous: (keep: (id: NoteId) => boolean = () => true) =>
       [...recent].reverse().find(id => id !== active && keep(id)) ?? [...tabs.keys()].find(id => id !== active && keep(id)),

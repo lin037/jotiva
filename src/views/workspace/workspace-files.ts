@@ -1,26 +1,22 @@
+import { onDesktopEvent, events } from "../../api/events";
+import * as api from "../../api";
+import type { FileEntry } from "../../api/notes";
 import type { OpenMode } from "./document-tabs";
 import { t, bindLabel, localized } from "../../i18n";
 import { desktopPlatform, displayPath } from "../../desktop/platform";
-import { invoke } from "@tauri-apps/api/core";
-import { openLibraryFile, type NoteId } from "../../desktop/ipc";
-import { listen } from "@tauri-apps/api/event";
-import { popupMenu, copyText } from "../../ui/context-menu";
+import { openLibraryFile, type NoteId } from "../../api";
+import { popupMenu, copyText } from "../../desktop/context-menu";
 import { attachOnSwitch, workspaceFileType } from "./document-drag";
-import { afterNaming, createInline, editFileName, nameCreatedDocument, fileName, isDescendant } from "../../ui/file-name";
+import { afterNaming, createInline, editFileName, nameCreatedDocument, fileName, isDescendant } from "../../features/document-bar/file-name";
 import { fileSelection } from "./file-selection";
 import { fileDialog } from "../../ui/file-dialog";
 import { button, element, report } from "../../ui/dom";
 import type { OpenTerminal } from "./terminal";
 import { treeRow } from "./source-tree";
-import { manageFolderImages } from "../../ui/image-dialog";
+import { manageFolderImages } from "../../features/image-rules/dialog";
+import { exportFileAction, type ExportFile } from "../../features/document-bar/menu";
 
-interface FileEntry {
-  name: string;
-  path: string;
-  directory: boolean;
-}
-
-export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknown, flush: (paths: string[]) => Promise<void>, newTerminal: OpenTerminal) {
+export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknown, flush: (paths: string[]) => Promise<void>, newTerminal: OpenTerminal, currentNote: () => NoteId | undefined, exportFile: ExportFile) {
   const panel = element("div", "workspace-files");
   bindLabel(panel, "aria-label", localized("工作区文件"));
   const expanded = new Set<string>();
@@ -32,9 +28,9 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
   const selection = fileSelection(panel, renameFile, relativePath, flush);
 
   function renameFile(row: HTMLElement) {
-    const path = row.dataset.file!;
+    const path = row.dataset.directory ?? row.dataset.file!;
     editFileName(row, fileName(path), async name => {
-      await flush([path]);
+      if (row.dataset.file) await flush([path]);
       await change(path, { kind: "rename", name });
     });
   }
@@ -43,7 +39,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     return root ? path.slice(root.length).replace(/^\//, "") || "." : path;
   }
   async function add() {
-    if (await invoke<boolean>("add_workspace_folder")) await refresh();
+    if (await api.addWorkspaceFolder()) await refresh();
   }
 
   function fileRow(file: FileEntry) {
@@ -64,6 +60,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     const name = root && roots.some(path => path !== file.path && fileName(path) === file.name)
       ? file.path : file.name;
     const entry = treeRow(name, expanded.has(file.path), async () => {
+      entry.focus({ preventScroll: true });
       if (expanded.has(file.path)) {
         expanded.delete(file.path);
         ++request;
@@ -91,7 +88,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
       entry.setAttribute("aria-expanded", "true");
       let files: FileEntry[];
       try {
-        files = await invoke<FileEntry[]>("workspace_children", { path: file.path });
+        files = await api.workspaceChildren({ path: file.path });
       } catch (error) {
         if (request === current) {
           expanded.delete(file.path);
@@ -136,7 +133,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     return branch;
   }
 
-  type Action = { kind: "createDirectory" | "rename"; name: string }
+  type Action = { kind: "rename"; name: string }
     | { kind: "move"; directory: string } | { kind: "trash" | "duplicate" };
 
   function owningRoot(path: string) {
@@ -145,7 +142,7 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
   }
 
   async function change(path: string, action: Action) {
-    const result = await invoke<{path: string | null}>("workspace_action", { path, action });
+    const result = await api.workspaceAction({ path, action });
     if ((action.kind === "rename" || action.kind === "move") && result.path) {
       for (const old of Array.from(expanded)) {
         if (old === path || isDescendant(old, path)) {
@@ -154,7 +151,6 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
         }
       }
     }
-    if (action.kind === "createDirectory") expanded.add(path);
     if (action.kind === "move") expanded.add(action.directory);
     await refresh();
     return result.path;
@@ -163,7 +159,8 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
   function createFile(row: HTMLElement) {
     const directory = row.dataset.directory!;
     return createInline(async () => {
-      const { path } = await invoke<{ path: string }>("workspace_action", { path: directory, action: { kind: "createFile" } });
+      const { path } = await api.workspaceAction({ path: directory, action: { kind: "createFile" } });
+      if (!path) return;
       selected = path;
       expanded.add(directory);
       const id = await openLibraryFile(path);
@@ -175,9 +172,22 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     }).catch(report);
   }
 
-  async function createDirectory(directory: string) {
-    const name = await fileDialog(t("新建文件夹"), t("创建"), { initial: t("未命名文件夹") });
-    if (name) await change(directory, { kind: "createDirectory", name });
+  async function createDirectory(row: HTMLElement) {
+    const directory = row.dataset.directory!;
+    if (!expanded.has(directory)) {
+      expanded.add(directory);
+      await readers.get(row)?.();
+    }
+    const children = row.parentElement?.nextElementSibling;
+    if (!row.isConnected || !expanded.has(directory) || !(children instanceof HTMLElement)) return;
+    if (children.querySelector(":scope > .tree-name-field")) return;
+    const placeholder = element("div");
+    children.prepend(placeholder);
+    const field = editFileName(placeholder, "", async name => {
+      await api.workspaceAction({ path: directory, action: { kind: "createDirectory", name } });
+      await readers.get(row)?.();
+    }, row, { label: localized("新文件夹名称"), commitOnBlur: false });
+    field.addEventListener("naming-finished", () => placeholder.remove(), { once: true });
   }
 
   panel.addEventListener("contextmenu", event => {
@@ -188,26 +198,23 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     const directory = !!row.dataset.directory;
     const menu = directory ? [
       { label: t("新建文档"), run: () => createFile(row) },
-      { label: t("新建文件夹…"), run: () => createDirectory(path) },
-      { label: t("图片管理…"), run: () => manageFolderImages(path, row) },
+      { label: t("新建文件夹…"), run: () => createDirectory(row) },
+      { label: t("图片管理…"), run: () => manageFolderImages(path, row, { id: currentNote() }) },
     ] : [
       { label: t("打开"), run: async () => openNote(await openLibraryFile(path)) },
-      { label: t("在新窗口打开"), run: async () => invoke("open_document_window", { id: await openLibraryFile(path) }) },
-      ...(desktopPlatform.hostWindows ? [{ label: t("挂载到窗口…"), run: async () => attachOnSwitch(await openLibraryFile(path)) }] : []),
+      { label: t("在新窗口打开"), run: async () => api.openDocumentWindow({ id: await openLibraryFile(path) }) },
+      exportFileAction(() => exportFile(() => openLibraryFile(path))),
+      ...(desktopPlatform.hostWindows ? [{ label: t("贴靠到应用…"), run: async () => attachOnSwitch(await openLibraryFile(path)) }] : []),
     ];
     popupMenu(event, [
       ...menu, { label: t("在此处新建终端"), run: () => newTerminal({kind:"workspace", path}) }, null,
-      { label: desktopPlatform.reveal, run: () => invoke("reveal_file", { path }) },
+      { label: desktopPlatform.reveal, run: () => api.revealFile({ path }) },
       { label: t("复制绝对路径"), run: () => copyText(displayPath(path)) },
       { label: t("复制相对路径"), run: () => copyText(relativePath(path)) }, null,
-      { label: t("重命名…"), run: async () => {
-        if (!directory) { renameFile(row); return; }
-        const next = await fileDialog(t("重命名"), t("保存"), { initial: name });
-        if (next && next !== name) await change(path, { kind: "rename", name: next });
-      } },
+      { label: t("重命名…"), run: () => renameFile(row) },
       ...(!row.dataset.root ? [{ label: t("制作副本"), run: () => change(path, { kind: "duplicate" }) }] : []),
       ...(row.dataset.root ? [{ label: t("从工作区移除"), run: async () => {
-        await invoke("remove_workspace_folder", { path });
+        await api.removeWorkspaceFolder({ path });
         await refresh();
       } }] : []),
       { label: t("移到{trash}…", { trash: desktopPlatform.trash }), run: async () => {
@@ -215,6 +222,14 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
           detail: directory ? t("文件夹及其中所有内容都会移到{trash}。", { trash: desktopPlatform.trash }) : undefined }) !== undefined) await change(path, { kind: "trash" });
       } },
     ]);
+  });
+
+  panel.addEventListener("keydown", event => {
+    const row = event.target;
+    if (event.key === "F2" && row instanceof HTMLElement && row.dataset.directory) {
+      event.preventDefault();
+      renameFile(row);
+    }
   });
 
   const filesType = "application/x-jot-selected-files";
@@ -277,13 +292,13 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     const path = event.dataTransfer!.getData(directoryType) || event.dataTransfer!.getData(workspaceFileType);
     if (path && path !== directory) void change(path, { kind: "move", directory }).catch(report);
   });
-  void listen("desktop:files-changed", () => {
+  void onDesktopEvent(events.filesChanged, () => {
     if (panel.isConnected && !panel.closest("[hidden]")) void refresh(true).catch(report);
   }).catch(report);
 
   async function refresh(preserveRows = false) {
     const current = ++revision;
-    const paths = await invoke<string[]>("workspace_roots");
+    const paths = await api.workspaceRoots();
     if (current !== revision) return;
     if (preserveRows && panel.childElementCount && paths.length === roots.length && paths.every((path, i) => path === roots[i])) {
       // Refocusing while the mouse is down must preserve WebKit's native drag source.
@@ -308,8 +323,10 @@ export function workspaceFiles(openNote: (id: NoteId, mode?: OpenMode) => unknow
     setActive(path?: string) {
       if (path !== selected) selection.follow(path);
       selected = path;
-      for (const row of panel.querySelectorAll<HTMLElement>("[data-file]")) {
-        row.setAttribute("aria-current", String(row.dataset.file === path));
+      const targets = '[data-file][aria-current="true"]' + (path ? `, [data-file="${CSS.escape(path)}"]` : "");
+      for (const row of panel.querySelectorAll<HTMLElement>(targets)) {
+        const current = String(row.dataset.file === path);
+        if (row.getAttribute("aria-current") !== current) row.setAttribute("aria-current", current);
       }
     },
   };

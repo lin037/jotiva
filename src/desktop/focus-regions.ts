@@ -1,5 +1,5 @@
+import * as api from "../api";
 import { t } from "../i18n";
-import { invoke } from "@tauri-apps/api/core";
 import { report } from "../ui/dom";
 
 // Read semantic regions on demand, so newly mounted tabs, panes and windows participate immediately.
@@ -21,7 +21,7 @@ function name(region: HTMLElement) {
 export function bindFocusRegions() {
   window.addEventListener("keydown", event => {
     if (event.code !== "F6" || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.defaultPrevented
-      || document.querySelector('dialog[open], [popover]:not(.jot-tooltip):popover-open, .recording-key[aria-pressed="true"]')) return;
+      || document.querySelector('dialog[open], [popover]:not(.jot-tooltip):popover-open, [data-shortcut-capture]')) return;
     const regions = Array.from(document.querySelectorAll<HTMLElement>(regionSelector)).filter(visible);
     if (!regions.length) return;
     event.preventDefault();
@@ -35,7 +35,7 @@ export function bindFocusRegions() {
     };
     if (event.altKey) {
       const menu = regions.map((region, i) => `${i + 1}  ${name(region)}`);
-      void invoke<number | null>("context_menu", { labels: menu, x: Math.round(innerWidth / 2), y: 40 })
+      void api.contextMenu({ labels: menu, x: Math.round(innerWidth / 2), y: 40 })
         .then(index => { if (index !== null) visit(index); }).catch(report);
       return;
     }

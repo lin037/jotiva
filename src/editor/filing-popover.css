@@ -1,0 +1,13 @@
+@layer jot-ui {
+  .jot-filing-popover {
+    box-sizing: border-box;
+    inline-size: min(20rem, calc(100vw - 16px));
+    block-size: max-content;
+    white-space: normal;
+  }
+  .jot-filing-popover:popover-open { display: grid; align-content: start; gap: var(--jot-space-2); }
+  .jot-filing-popover:focus { outline: none; }
+  .jot-filing-title, .jot-filing-detail { margin: 0; }
+  .jot-filing-popover > .jot-filing-title { color: var(--jot-color-text); font-weight: var(--jot-weight-semibold); }
+  .jot-filing-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--jot-space-2); }
+}

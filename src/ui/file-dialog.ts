@@ -6,10 +6,10 @@ interface FileDialogOptions {
   initial?: string;
   allowEmpty?: boolean;
   detail?: string;
-  signal?: AbortSignal;
+  cancelLabel?: string;
 }
 
-export function fileDialog(title: string, action: string, { initial, allowEmpty, detail, signal }: FileDialogOptions = {}): Promise<string | undefined> {
+export function fileDialog(title: string, action: string, { initial, allowEmpty, detail, cancelLabel }: FileDialogOptions = {}): Promise<string | undefined> {
   return new Promise(resolve => {
     const dialog = element("dialog", "sheet jot-dialog");
     const form = element("form");
@@ -20,7 +20,7 @@ export function fileDialog(title: string, action: string, { initial, allowEmpty,
     const ok = element("button", "primary", action);
     ok.type = "submit";
     const buttons = element("div", "sheet-actions");
-    buttons.append(button(localized("取消"), () => dialog.close()), ok);
+    buttons.append(button(cancelLabel ?? localized("取消"), () => dialog.close()), ok);
     form.append(heading);
     if (initial !== undefined) {
       const label = element("label", "sheet-field");
@@ -49,16 +49,12 @@ export function fileDialog(title: string, action: string, { initial, allowEmpty,
       event.preventDefault();
       if (!composing && !confirmingCandidate) dialog.close("submit");
     });
-    const dismiss = () => dialog.close();
     dialog.addEventListener("close", () => {
-      signal?.removeEventListener("abort", dismiss);
       dialog.remove();
       resolve(dialog.returnValue === "submit" ? input.value.trim() : undefined);
     }, { once: true });
     document.body.append(dialog);
     dialog.showModal();
-    signal?.addEventListener("abort", dismiss, { once: true });
-    if (signal?.aborted) { dismiss(); return; }
     if (initial !== undefined) {
       input.focus();
       const dot = initial.lastIndexOf(".");

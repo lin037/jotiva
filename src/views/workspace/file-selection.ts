@@ -1,10 +1,10 @@
+import * as api from "../../api";
 import { t } from "../../i18n";
 import { desktopPlatform, displayPath } from "../../desktop/platform";
 import { deleteSelectionPressed } from "../../desktop/platform";
-import { invoke } from "@tauri-apps/api/core";
-import { copyText, popupMenu } from "../../ui/context-menu";
+import { copyText, popupMenu } from "../../desktop/context-menu";
 import { report } from "../../ui/dom";
-import { fileName } from "../../ui/file-name";
+import { fileName } from "../../features/document-bar/file-name";
 import { fileDialog } from "../../ui/file-dialog";
 import "./file-selection.css";
 
@@ -15,10 +15,19 @@ export function fileSelection(panel: HTMLElement, rename: (row: HTMLElement) => 
   let anchor: HTMLElement | undefined;
   let lastClick = -Infinity;
   const rows = () => Array.from(panel.querySelectorAll<HTMLElement>("button[data-file]"));
-  const sync = (row: HTMLElement) => row.setAttribute("aria-pressed", String(selected.has(row.dataset.file!)));
+  const sync = (row: HTMLElement) => {
+    const pressed = String(selected.has(row.dataset.file!));
+    if (row.getAttribute("aria-pressed") !== pressed) row.setAttribute("aria-pressed", pressed);
+  };
   const paint = () => {
     panel.classList.toggle("has-file-selection", selected.size > 0);
-    rows().forEach(sync);
+    if (selected.size > 1) {
+      rows().forEach(sync);
+      return;
+    }
+    const path = selected.values().next().value;
+    const targets = 'button[data-file][aria-pressed="true"]' + (path ? `, button[data-file="${CSS.escape(path)}"]` : "");
+    panel.querySelectorAll<HTMLElement>(targets).forEach(sync);
   };
   function clear() { selected.clear(); anchor = undefined; lastClick = -Infinity; paint(); }
   function paths(row: HTMLElement) {
@@ -67,7 +76,7 @@ export function fileSelection(panel: HTMLElement, rename: (row: HTMLElement) => 
       if (await fileDialog(t("将选中的 {count} 个文件移到{trash}？", { count: files.length, trash: desktopPlatform.trash }), t("移到{trash}", { trash: desktopPlatform.trash }), { detail: sample }) === undefined) return;
     }
     await flush(files);
-    await invoke("file_selection_action", { paths: files, action: directory ? { kind: "move", directory } : { kind: "trash" } });
+    await api.fileSelectionAction({ paths: files, action: directory ? { kind: "move", directory } : { kind: "trash" } });
     clear();
   }
   panel.addEventListener("contextmenu", event => {
@@ -102,7 +111,7 @@ export function fileSelection(panel: HTMLElement, rename: (row: HTMLElement) => 
   function follow(path?: string) {
     if (path && selected.size === 1 && selected.has(path)) return;
     clear();
-    const row = path && rows().find(item => item.dataset.file === path);
+    const row = path && panel.querySelector<HTMLElement>(`button[data-file="${CSS.escape(path)}"]`);
     if (row) {
       selected.add(row.dataset.file!);
       anchor = row;

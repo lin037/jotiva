@@ -6,8 +6,7 @@
     --jot-editor-inset-bottom: var(--jot-editor-pad-bottom);
   }
   .jot-editor[data-jot-context="quick"] {
-    --jot-editor-size: var(--jot-quick-font-size);
-    --jot-editor-inset: max(var(--jot-quick-editor-pad), calc(var(--jot-heading-fold-button-size) + var(--jot-space-2)));
+    --jot-editor-inset: var(--jot-quick-content-inset);
     --jot-editor-inset-top: var(--jot-space-3);
     --jot-editor-inset-bottom: var(--jot-space-6);
   }
@@ -16,7 +15,6 @@
 /* Hosts set layout through the component API. These rules define frame and paint. */
 .jot-editor {
   --jot-heading-fold-gutter-width: 0px;
-  --jot-heading-fold-button-size: max(20px, 1.5rem);
   --jot-heading-fold-offset: calc(var(--jot-editor-inset) - var(--jot-heading-fold-button-size) - var(--jot-space-1));
   --jot-heading-fold-color: var(--jot-color-muted);
   --jot-heading-fold-hover-background: var(--jot-color-hover);

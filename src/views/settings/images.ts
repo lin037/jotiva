@@ -1,12 +1,21 @@
-import { invoke } from "@tauri-apps/api/core";
-import { folders, imageSettings, type ImageConfig, type ImageMode, type ImageRule, type ImageUpload } from "../../desktop/ipc";
+import { helpTip, withHelp } from "../../ui/help-tip";
+import * as api from "../../api";
+import { folders, imageSettings, type ImageConfig, type ImageUploadProfile } from "../../api";
 import { displayPath } from "../../desktop/platform";
-import { bindLabel, localized, message, t, type Label } from "../../i18n";
-import { button, disclosureSummary, element } from "../../ui/dom";
-import { imageCheck, imageField, imageFolderLabel, imageFolderName, imageInput, imageModeDetail, imageModeName, imageModes,
-  imagePreview, imageUploadFields } from "../../ui/image-controls";
-import { manageFolderImages } from "../../ui/image-dialog";
-import { isDescendant } from "../../ui/file-name";
+import { bindLabel, localized, message, t } from "../../i18n";
+import { iconButton } from "../../ui/chrome";
+import { button, element, report } from "../../ui/dom";
+import {
+  defaultImageDirectory, imageCheck, imageChoices, imageFolderLabel, imageFolderName,
+  imageChoice, imageDirectoryField, imageField, imageInput, imagePath, ruleSummary,
+  type ImageChoice,
+} from "../../features/image-rules/controls";
+import { confirmRemoveImageRule, manageFolderImages, pickRuleFolder } from "../../features/image-rules/dialog";
+import { confirmDialog } from "../../ui/feedback";
+import { editImageUpload } from "./image-upload";
+
+type Snapshot = Awaited<ReturnType<typeof imageSettings.read>>;
+const globalValues = ({ rules: _rules, uploads: _uploads, ...defaults }: ImageConfig) => JSON.stringify(defaults);
 
 export function mountImageSettings(page: HTMLElement) {
   const form = element("form", "image-settings-form");
@@ -14,100 +23,62 @@ export function mountImageSettings(page: HTMLElement) {
   form.hidden = true;
   const content = element("div");
   const defaults = element("section", "settings-group image-settings-defaults");
-  const modeOptions = element("fieldset", "image-choice-group");
-  modeOptions.append(element("legend", "image-section-title", localized("默认保存方式")));
-  const choices = element("div", "image-choices");
-  const modeButtons = new Map<ImageMode, HTMLInputElement>();
-  for (const mode of imageModes) {
-    const choice = imageInput("image-mode-" + mode, "radio");
-    choice.name = "image-mode";
-    choice.value = mode;
-    choice.addEventListener("change", () => {
-      draft.defaultMode = mode;
-      otherMode = undefined;
-      otherMethods.open = false;
-      placeFields();
-      changed();
-    });
-    modeButtons.set(mode, choice);
-    choices.append(imageCheck(imageModeName[mode], choice, imageModeDetail[mode]));
-  }
-  modeOptions.append(choices);
-
-  const subfolder = imageInput("image-subfolder");
-  subfolder.placeholder = "_assets";
-  subfolder.addEventListener("input", () => { draft.subfolder = subfolder.value.trim(); changed(); });
-  const directory = imageInput("image-directory");
-  directory.readOnly = true;
-  const choose = button(localized("选择…"), async () => {
-    const path = await folders.choose();
-    if (path) {
-      draft.directory = path;
-      directory.value = displayPath(path);
-      changed();
-    }
-  });
-  const upload = imageUploadFields("image", value => { Object.assign(draft, value); changed(); });
-  const fields = {
-    relative: imageField(localized("图片子文件夹名称"), subfolder, localized("可填写多层子文件夹，例如 media/images。")),
-    fixed: imageField(localized("图片目录"), directory, undefined, choose),
-    http: upload.node,
-  };
-  const parameters = element("div", "image-parameters image-fields");
-  const otherMethods = element("details", "image-other-methods");
-  const otherChoices = element("div", "image-button-row");
-  const otherParameters = element("div", "image-fields");
-  let otherMode: ImageMode | undefined;
-  const methodButtons = new Map(imageModes.map(mode => {
-    const choice = button(imageModeName[mode], () => {
-      otherMode = mode;
-      placeFields();
-    });
-    otherChoices.append(choice);
-    return [mode, choice] as const;
-  }));
-  otherMethods.append(
-    disclosureSummary(localized("配置其他保存方式")),
-    element("p", "image-help muted", localized("这里的参数供选择该方式的目录规则使用。若规则单独指定了本地图片位置，以规则为准。")),
-    otherChoices, otherParameters,
-  );
-
-  const preview = element("p", "image-preview");
+  const directory = imageDirectoryField("image-directory", applyDestination);
+  directory.row.classList.add("image-directory-settings");
+  const pathHelp = element("div", "image-directory-help");
+  pathHelp.append(directory.help);
+  directory.row.append(pathHelp);
   const grouping = imageInput("image-group", "checkbox");
-  grouping.addEventListener("input", () => { draft.groupByDocument = grouping.checked; changed(); });
+  grouping.onchange = () => { draft.groupByDocument = grouping.checked; changed(); };
   const compress = imageInput("image-compress", "checkbox");
-  compress.addEventListener("input", () => { draft.compress = compress.checked; changed(); });
+  compress.onchange = () => { draft.compress = compress.checked; changed(); };
   const processing = element("div", "image-processing");
   processing.append(
-    imageCheck(localized("按文档名创建子文件夹"), grouping, localized("仅在图片保存在本机时生效。")),
-    imageCheck(localized("自动压缩静态图片"), compress, localized("减小静态 PNG、JPEG 的体积，保留原尺寸和动图。")),
+    withHelp(imageCheck(localized("按文档名称自动建子文件夹"), grouping),
+      helpTip(localized("查看图片子文件夹说明"), localized("如 _assets/文档名/img.png，仅本地保存生效。"))),
+    withHelp(imageCheck(localized("自动压缩静态图片"), compress),
+      helpTip(localized("查看图片压缩说明"), localized("压缩静态 PNG/JPEG 体积，保持原尺寸，不处理动图。"))),
   );
-  defaults.append(modeOptions, parameters, preview, processing, otherMethods);
-
-  const rules = element("section", "settings-group");
-  const ruleRows = element("div", "image-rule-list");
-  const ruleButtons = new Map<string, HTMLButtonElement>();
-  const addRules = element("details", "image-add-rule");
-  const addSummary = disclosureSummary(localized("添加目录规则"));
-  addRules.append(addSummary);
-  const folderChoices = element("div", "image-folder-choices");
-  addRules.append(folderChoices, button(localized("浏览系统文件夹…"), async event => {
-    const origin = event.currentTarget as HTMLElement;
-    const path = await folders.choose();
-    if (path) await editRule(path, origin);
-  }));
-  rules.append(
-    element("h2", "image-section-title", localized("按目录单独设置")),
-    element("p", "image-help muted", localized("子目录使用最近的上级规则。各级都没有规则时，使用全局默认方式。")),
-    ruleRows, addRules,
-  );
+  const uploadPanel = element("section", "image-upload-panel");
+  uploadPanel.hidden = true;
+  uploadPanel.id = "image-upload-panel";
+  const defaultUpload = element("select");
+  defaultUpload.id = "image-default-upload";
+  defaultUpload.onchange = () => {
+    draft.defaultUpload = defaultUpload.value || null;
+    drawUploadAction();
+    changed();
+  };
+  const addUpload = button(localized("新建上传配置…"), () => newUpload());
+  const editDefaultUpload = button(localized("编辑上传配置…"), () => {
+    const profile = saved.config.uploads.find(item => item.id === draft.defaultUpload);
+    if (profile) openUpload(profile, editDefaultUpload);
+    else return newUpload(editDefaultUpload);
+  });
+  const uploadControls = imageField(localized("默认上传配置"), defaultUpload, undefined, editDefaultUpload);
+  const uploadRows = element("div", "image-rule-list");
+  const uploadStatus = element("p", "image-help muted");
+  uploadStatus.setAttribute("role", "status");
+  const uploadHeading = element("header", "image-list-heading");
+  uploadHeading.append(element("h2", "image-section-title", localized("上传配置")), addUpload);
+  uploadPanel.append(uploadHeading, uploadRows, uploadStatus);
+  const defaultHelpTip = helpTip(localized("查看默认保存方式说明"), () => [
+    [localized("相对路径"), localized("如 _assets：图片保存在每篇文档同级目录，写作 ![](_assets/img.png)。")],
+    [localized("绝对路径"), localized("如 /Users/…/assets：所有文档统一存到此目录，写作 ![](file:///…/img.png)。")],
+    [localized("按目录共用"), localized("如需某个文件夹及其子文件夹共用同一图片目录，请在下方「按目录单独设置」中添加规则。")],
+  ]);
+  const choices = imageChoices("image-mode", localized("默认保存方式"), value => {
+    destination = value;
+    applyDestination();
+  }, { local: directory.row, http: uploadControls }, defaultHelpTip);
+  defaults.append(choices.group, uploadPanel, processing);
 
   const status = element("p", "image-help");
   status.setAttribute("role", "status");
   const error = element("p", "image-error");
   error.setAttribute("role", "alert");
   const discard = button(localized("放弃更改"), async () => {
-    setDraft(await imageSettings.read());
+    await load(true);
   });
   const save = element("button", "primary", localized("保存设置"));
   save.type = "submit";
@@ -115,94 +86,227 @@ export function mountImageSettings(page: HTMLElement) {
   actions.append(discard, save);
   const footer = element("div", "image-save-bar");
   footer.append(error, status, actions);
-  content.append(defaults, rules);
+  content.append(defaults);
   form.append(content, footer);
-  page.append(form);
 
-  let saved: Awaited<ReturnType<typeof imageSettings.read>>;
+  const rules = element("section", "settings-group image-rule-settings");
+  rules.hidden = true;
+  const ruleRows = element("div", "image-rule-list");
+  const ruleButtons = new Map<string, HTMLButtonElement>();
+  const ruleFeedback = element("p", "image-help muted");
+  ruleFeedback.setAttribute("role", "status");
+  const newRule = button(localized("添加目录规则"), async () => {
+    const path = await pickRuleFolder(localized("添加目录规则"), folderGroups, true);
+    if (path) await editRule(path, newRule);
+    else newRule.focus();
+  });
+  let pendingUpload: { path: string; draft: api.ImageRule } | undefined;
+  const resume = button(localized("继续编辑图片规则…"), async () => {
+    if (pendingUpload) await editRule(pendingUpload.path, resume, pendingUpload.draft);
+  });
+  resume.hidden = true;
+  uploadControls.append(resume);
+  const ruleHeading = element("header", "image-list-heading");
+  ruleHeading.append(withHelp(element("h2", "image-section-title", localized("按目录单独设置")),
+    helpTip(localized("查看目录规则说明"), localized("子文件夹沿用上级的图片规则。若多个上级都有规则，使用最近的一条。没有匹配规则时使用默认保存方式。"))), newRule);
+  rules.append(ruleHeading, ruleRows, ruleFeedback);
+  page.append(form, rules);
+
+  let saved: Snapshot;
   let draft: ImageConfig;
+  let destination: ImageChoice;
   let remoteUpdate = false;
   let saving = false;
   let loadNumber = 0;
-  const dirty = () => JSON.stringify(draft) !== JSON.stringify(saved.config);
+  let inboxPath = "";
+  let folderGroups: Parameters<typeof pickRuleFolder>[1] = [];
+  const dirty = () => globalValues(draft) !== globalValues(saved.config);
+  const folderName = (path: string) => path === inboxPath ? t("未归档") : imageFolderName(path);
 
-  function placeFields() {
-    if (!otherMode || otherMode === draft.defaultMode) otherMode = imageModes.find(mode => mode !== draft.defaultMode);
-    for (const mode of imageModes) {
-      const choice = methodButtons.get(mode)!;
-      const active = mode === draft.defaultMode;
-      choice.hidden = active;
-      choice.setAttribute("aria-pressed", String(mode === otherMode));
-      fields[mode].hidden = !active && mode !== otherMode;
-      (active ? parameters : otherParameters).append(fields[mode]);
+  function applyDestination() {
+    const { path, absolute } = imagePath(directory.input.value);
+    draft.subfolder = saved.config.subfolder;
+    draft.directory = saved.config.directory;
+    if (absolute) {
+      if (path !== imagePath(displayPath(draft.directory)).path) draft.directory = path;
+    } else {
+      draft.subfolder = path;
     }
+    draft.defaultMode = destination === "http" ? "http" : absolute ? "fixed" : "relative";
+    if (destination === "http") draft.localDirectoryAbsolute = absolute;
+    else delete draft.localDirectoryAbsolute;
+    drawDirectoryHelp();
+    changed();
+  }
+
+  function drawDirectoryHelp() {
+    const { path, absolute } = imagePath(directory.input.value);
+    bindLabel(directory.help, "text", () => absolute
+      ? t("写入 file:// 绝对链接。")
+      : t("写入相对链接，如 ![]({folder}/img.png)。", { folder: path || "_assets" }));
   }
 
   function changed(feedback = false) {
     const unsaved = dirty();
-    save.disabled = saving || !unsaved || remoteUpdate;
+    save.disabled = saving || !unsaved || remoteUpdate
+      || !directory.input.value.trim()
+      || (destination === "http" && !draft.defaultUpload);
     discard.hidden = !unsaved && !remoteUpdate;
     discard.disabled = saving;
     footer.toggleAttribute("data-dirty", unsaved);
     bindLabel(status, "text", remoteUpdate ? localized("图片设置已在别处更新，放弃当前更改可载入新设置。")
       : feedback ? localized("已保存") : unsaved ? localized("有未保存的更改") : "");
-    imagePreview(preview, draft, draft.defaultMode);
   }
 
   function drawRules() {
     ruleButtons.clear();
-    ruleRows.replaceChildren(...draft.rules.map(rule => {
-      const row = button("", event => editRule(rule.path, event.currentTarget as HTMLElement), "image-folder-choice image-rule");
-      ruleButtons.set(rule.path, row);
-      row.tabIndex = 0;
-      row.append(imageFolderLabel(rule.path), element("span", "image-help muted", imageModeName[rule.mode]));
-      bindLabel(row, "aria-label", () => t("编辑 {name} 的图片规则", { name: imageFolderName(rule.path) }));
+    if (!saved.config.rules.length) {
+      ruleRows.replaceChildren(element("p", "image-help muted image-empty-rules", localized("尚无文件夹规则，当前使用默认设置。")));
+      return;
+    }
+    ruleRows.replaceChildren(...saved.config.rules.map(rule => {
+      const row = element("div", "image-rule");
+      const edit = button("", () => editRule(rule.path, edit), "image-rule-edit");
+      ruleButtons.set(rule.path, edit);
+      const name = () => folderName(rule.path);
+      edit.append(imageFolderLabel(rule.path, name), element("span", "image-help muted", () => ruleSummary(rule, saved.config)));
+      edit.title = displayPath(rule.path);
+      bindLabel(edit, "aria-label", () => t("编辑 {name} 的图片规则", { name: name() }));
+      const remove = iconButton("close", () => t("移除 {name} 的图片规则", { name: name() }), localized("移除规则"), async () => {
+        remove.disabled = true;
+        ruleFeedback.textContent = "";
+        try {
+          const current = await imageSettings.read(rule.path);
+          const inherited = current.folder?.inheritedRule;
+          if (!await confirmRemoveImageRule(name(), inherited ? folderName(inherited.path) : undefined)) return;
+          acceptRule(await imageSettings.saveFolder(rule.path, null, current.revision));
+          newRule.focus();
+        } catch (reason) {
+          ruleFeedback.textContent = message(String(reason));
+          void load().catch(report);
+        } finally { remove.disabled = false; }
+      });
+      row.append(edit, remove);
       return row;
     }));
   }
 
-  function editRule(path: string, origin: HTMLElement) {
+  function drawUploadAction() {
+    editDefaultUpload.hidden = !defaultUpload.hidden && !draft.defaultUpload;
+    editDefaultUpload.classList.toggle("image-full-row", Boolean(defaultUpload.hidden));
+    bindLabel(editDefaultUpload, "text", localized(defaultUpload.hidden ? "新建上传配置…" : "编辑上传配置…"));
+  }
+
+  function drawUploads() {
+    const option = element("option", undefined, localized("选择上传配置"));
+    option.value = "";
+    defaultUpload.replaceChildren(option, ...saved.config.uploads.map(profile => {
+      const item = element("option", undefined, profile.name);
+      item.value = profile.id;
+      return item;
+    }));
+    defaultUpload.value = draft.defaultUpload ?? "";
+    defaultUpload.hidden = !saved.config.uploads.length;
+    drawUploadAction();
+    uploadRows.replaceChildren(...saved.config.uploads.map(profile => {
+      const row = element("div", "image-rule");
+      const edit = button("", () => openUpload(profile, edit), "image-rule-edit");
+      edit.append(element("strong", undefined, profile.name), element("small", "image-help muted",
+        profile.method === "put" ? "PUT" : "POST · multipart/form-data"));
+      const remove = iconButton("close", () => t("移除上传配置「{name}」", { name: profile.name }), localized("移除"),
+        async () => {
+          if (!await confirmDialog(t("移除上传配置「{name}」？", { name: profile.name }), t("移除"))) return;
+          try {
+            const view = await imageSettings.saveUpload(profile.id, null, saved.revision);
+            if (view.config.defaultUpload !== saved.config.defaultUpload) {
+              if (draft.defaultUpload === profile.id) draft.defaultUpload = view.config.defaultUpload;
+              saved.config.defaultUpload = view.config.defaultUpload;
+            }
+            accept(view);
+            addUpload.focus();
+          } catch (reason) { uploadStatus.textContent = message(String(reason)); }
+        });
+      row.append(edit, remove);
+      return row;
+    }));
+    uploadPanel.hidden = !saved.config.uploads.length;
+  }
+
+  function openUpload(profile: ImageUploadProfile | undefined, origin: HTMLElement) {
+    uploadStatus.textContent = "";
+    const existing = new Set(saved.config.uploads.map(item => item.id));
+    editImageUpload(profile, saved.revision, view => {
+      accept(view);
+      const created = view.config.uploads.find(item => !existing.has(item.id));
+      if (created && pendingUpload) pendingUpload.draft.uploadProfile = created.id;
+      bindLabel(uploadStatus, "text", localized("已保存"));
+      if (pendingUpload) requestAnimationFrame(() => resume.focus({ preventScroll: true }));
+    }, origin);
+  }
+
+  async function newUpload(origin?: HTMLElement) {
+    if (!saved) await load();
+    if (!saved) return;
+    openUpload(undefined, origin ?? (uploadPanel.hidden ? editDefaultUpload : addUpload));
+  }
+
+  function editRule(path: string, origin: HTMLElement, initial?: api.ImageRule) {
     return manageFolderImages(path, origin, {
-      read: path => {
-        const inherited = draft.rules.filter(rule => isDescendant(path, rule.path))
-          .sort((a, b) => b.path.length - a.path.length)[0] ?? null;
-        const effective = draft.rules.find(rule => rule.path === path) ?? inherited;
-        return { config: draft, revision: saved.revision, folder: { path, effectiveRule: effective, inheritedRule: inherited } };
+      initial,
+      onSaved: view => {
+        pendingUpload = undefined;
+        resume.hidden = true;
+        acceptRule(view);
       },
-      apply: async (path: string, rule: ImageRule | null, settings: ImageUpload | null, revision: number) => {
-        if (remoteUpdate || saved.revision !== revision) throw new Error(t("图片设置已在别处更新，请重新载入后再保存。"));
-        const index = draft.rules.findIndex(entry => entry.path === path);
-        if (rule && index < 0) draft.rules.push(rule);
-        else if (index >= 0) draft.rules.splice(index, 1, ...(rule ? [rule] : []));
-        if (settings) {
-          Object.assign(draft, settings);
-          upload.set(draft);
-        }
-        addRules.open = false;
-        drawRules();
-        changed();
+      configureUpload: draft => {
+        pendingUpload = { path, draft };
+        resume.hidden = false;
+        // Open after the rule dialog has closed and left the top layer.
+        requestAnimationFrame(() => { void newUpload().catch(report); });
       },
-      focusAfterClose: path => {
-        (ruleButtons.get(path) ?? addSummary).focus({ preventScroll: true });
-      },
+      focusAfterClose: () => (ruleButtons.get(path) ?? (origin.isConnected ? origin : newRule)).focus({ preventScroll: true }),
     });
   }
 
-  function setDraft(value: typeof saved, feedback = false) {
+  function acceptRule(value: Snapshot) {
+    accept(value);
+    bindLabel(ruleFeedback, "text", localized("规则已保存"));
+  }
+
+  function setDraft(value: Snapshot, feedback = false) {
     saved = value;
     draft = structuredClone(value.config);
     remoteUpdate = false;
-    modeButtons.get(draft.defaultMode)!.checked = true;
-    directory.value = displayPath(draft.directory);
-    subfolder.value = draft.subfolder;
+    destination = imageChoice(draft.defaultMode);
+    choices.select(destination);
+    directory.input.value = defaultImageDirectory(draft);
+    drawDirectoryHelp();
     grouping.checked = draft.groupByDocument;
     compress.checked = draft.compress;
-    upload.set(draft);
-    placeFields();
-    drawRules();
     error.textContent = "";
-    form.hidden = false;
+    form.hidden = rules.hidden = uploadPanel.hidden = false;
+    drawRules();
+    drawUploads();
     changed(feedback);
+  }
+
+  function accept(value: Snapshot, discardChanges = false) {
+    if (saved && value.revision < saved.revision) return;
+    if (discardChanges || !saved || !dirty()) {
+      setDraft(value);
+    } else if (globalValues(saved.config) === globalValues(value.config)) {
+      saved = value;
+      draft.rules = value.config.rules;
+      drawRules();
+      drawUploads();
+      changed();
+    } else {
+      remoteUpdate = true;
+      saved = { ...saved, config: { ...saved.config, rules: value.config.rules, uploads: value.config.uploads } };
+      drawRules();
+      drawUploads();
+      changed();
+    }
   }
 
   form.addEventListener("input", () => { error.textContent = ""; });
@@ -215,37 +319,31 @@ export function mountImageSettings(page: HTMLElement) {
     try {
       setDraft(await imageSettings.save(draft, saved.revision), true);
     } catch (reason) {
-      error.textContent = message(reason instanceof Error ? reason.message : String(reason));
-      const current = await imageSettings.read().catch(() => undefined);
-      remoteUpdate = current !== undefined && current.revision !== saved.revision;
+      error.textContent = message(String(reason));
+      const latest = await imageSettings.read().catch(() => undefined);
+      if (latest && latest.revision !== saved.revision) accept(latest);
     } finally {
       saving = content.inert = false;
       changed(error.textContent === "");
     }
   });
 
-  return async () => {
+  async function load(discardChanges = false) {
     const turn = ++loadNumber;
     const [value, roots, archives, inbox] = await Promise.all([
-      imageSettings.read(), invoke<string[]>("workspace_roots"), folders.list(), folders.inbox(),
+      imageSettings.read(), api.workspaceRoots(), folders.list(), folders.inbox(),
     ]);
-    if (turn !== loadNumber || saving || (saved && value.revision < saved.revision)) return;
-    folderChoices.replaceChildren();
-    const appendChoices = (title: "工作区" | "归档", entries: { path: string; name?: Label }[]) => {
-      if (!entries.length) return;
-      folderChoices.append(element("p", "image-help muted", localized(title)));
-      for (const { path, name } of entries) {
-        const choice = button("", event => editRule(path, event.currentTarget as HTMLElement), "image-folder-choice");
-        choice.append(imageFolderLabel(path, name));
-        folderChoices.append(choice);
-      }
-    };
-    appendChoices("工作区", roots.map(path => ({ path })));
-    appendChoices("归档", [{ path: inbox, name: localized("其他") }, ...archives]);
-    if (!saved || !dirty()) setDraft(value);
-    else if (value.revision !== saved.revision) {
-      remoteUpdate = true;
-      changed();
-    }
-  };
+    if (turn !== loadNumber || saving) return;
+    inboxPath = inbox;
+    const current = new Set(value.config.rules.map(rule => rule.path));
+    const option = (path: string, name?: string) => ({
+      path, title: () => current.has(path) ? t("{name} · 已配置", { name: name || folderName(path) }) : name || folderName(path),
+    });
+    folderGroups = [
+      { title: localized("工作区"), items: roots.map(path => option(path)) },
+      { title: localized("归档"), items: [option(inbox), ...archives.map(({ path, name }) => option(path, name))] },
+    ];
+    accept(value, discardChanges);
+  }
+  return { isDirty: () => !!saved && dirty(), discard: () => { if (saved) setDraft(saved); }, load, newUpload };
 }

@@ -1,21 +1,24 @@
+import { onDesktopEvent, events } from "../../api/events";
+import * as api from "../../api";
 import { t, bindLabel, localized } from "../../i18n";
 import { desktopPlatform, displayPath } from "../../desktop/platform";
-import { listen } from "@tauri-apps/api/event";
-import { invoke } from "@tauri-apps/api/core";
-import { copyText, popupMenu } from "../../ui/context-menu";
-import { manageFolderImages } from "../../ui/image-dialog";
-import { noteActions } from "./document-file-menu";
+import { copyText, popupMenu } from "../../desktop/context-menu";
+import { manageFolderImages } from "../../features/image-rules/dialog";
+import { noteActions, exportFileAction, type ExportFile } from "../../features/document-bar/menu";
 import { attachOnSwitch } from "./document-drag";
-import { folders, notes, openLibraryFile, type Folder, type NoteId } from "../../desktop/ipc";
+import { folders, notes, openLibraryFile, type Folder, type NoteId } from "../../api";
 import { iconButton } from "../../ui/chrome";
 import { button, element, report } from "../../ui/dom";
-import { afterNaming, createInline, editFileName, nameCreatedDocument, fileName } from "../../ui/file-name";
+import { afterNaming, createInline, editFileName, nameCreatedDocument, fileName } from "../../features/document-bar/file-name";
 import { fileSelection } from "./file-selection";
+import { containingFolderRow } from "../../features/file-tree/rows";
 import type { OpenMode } from "./document-tabs";
 import { archiveFiles } from "./archive-files";
 import { sourceTree, treeRow } from "./source-tree";
 import type { OpenTerminal } from "./terminal";
 import { workspaceFiles } from "./workspace-files";
+import { sidebarSplitter } from "./sidebar-splitter";
+import { recoveryFiles } from "./recovery-files";
 
 export async function librarySidebar(
   open: (id: NoteId, mode?: OpenMode) => unknown,
@@ -24,6 +27,7 @@ export async function librarySidebar(
   moveArchive: (id: NoteId, folder: number | null) => unknown,
   saveOpenNote: (id: NoteId) => Promise<void>,
   newTerminal: OpenTerminal,
+  exportFile: ExportFile,
 ) {
   const sidebar = element("aside", "library-sidebar jot-sidebar");
   sidebar.id = "workspace-library";
@@ -33,9 +37,11 @@ export async function librarySidebar(
   async function flush(paths: string[]) {
     if (current !== undefined && currentPath && paths.includes(currentPath)) await saveOpenNote(current);
   }
-  const files = workspaceFiles(open, flush, newTerminal);
+  const files = workspaceFiles(open, flush, newTerminal, () => current, exportFile);
   const archive = element("div", "archive-tree");
+  const recovery = recoveryFiles(open);
   const tree = element("div", "library-tree");
+  tree.id = "workspace-files-tree";
   tree.setAttribute("role", "region");
   bindLabel(tree, "aria-label", localized("文件树"));
   const source = sourceTree(open, addSource);
@@ -67,8 +73,21 @@ export async function librarySidebar(
       if (next) focusRow(next);
     }
   });
+  tree.addEventListener("contextmenu", event => {
+    if (event.defaultPrevented || (event.target as Element).closest("button, input")) return;
+    void popupMenu(event, inWorkspace
+      ? [{ label: t("添加工作区文件夹…"), run: files.add }]
+      : [{ label: t("导入归档目录"), run: () => editFolder() }]);
+  });
   sidebar.append(bar, tree);
-  if (desktopPlatform.hostWindows) sidebar.append(source.panel);
+  if (desktopPlatform.hostWindows) {
+    sidebar.append(sidebarSplitter(sidebar, {
+      label: localized("调整文件与窗口便签分区高度"),
+      controls: tree.id + " " + source.panel.id,
+      storageKey: "jot-library-share",
+      defaultShare: 52,
+    }), source.panel);
+  }
   const [initialFolders, inbox] = await Promise.all([folders.list(), folders.inbox()]);
   let items = initialFolders;
   let inWorkspace = true;
@@ -83,7 +102,7 @@ export async function librarySidebar(
       return;
     }
     if (afterNaming(archive, drawFolders)) return;
-    const groups = [{ id: null, name: t("其他"), description: "", path: inbox }, ...items];
+    const groups = [{ id: null, name: t("未归档"), description: "", path: inbox }, ...items];
     const ids = new Set(groups.map(folder => folder.id));
     for (const id of expandedFolders) if (!ids.has(id)) expandedFolders.delete(id);
     for (const id of lists.keys()) {
@@ -94,7 +113,7 @@ export async function librarySidebar(
       const branch = element("section");
       branch.dataset.archiveGroup = String(folder.id ?? "");
       const line = element("div", "library-line");
-      const row = treeRow(folder.id === null ? localized("其他") : folder.name, expanded, () => {
+      const row = treeRow(folder.id === null ? localized("未归档") : folder.name, expanded, () => {
         if (expanded) expandedFolders.delete(folder.id);
         else expandedFolders.add(folder.id);
         drawFolders();
@@ -116,7 +135,7 @@ export async function librarySidebar(
       }
       return branch;
     });
-    archive.replaceChildren(...branches);
+    archive.replaceChildren(...branches, recovery.branch);
   }
 
   async function createInArchive(row: HTMLElement) {
@@ -126,7 +145,7 @@ export async function librarySidebar(
       drawFolders();
       row = archive.querySelector<HTMLElement>(`[data-archive-folder="${folder ?? ""}"]`)!;
     }
-    const id = await invoke<NoteId>("create_archive_note", { folder, name: t("未命名") });
+    const id = await api.createArchiveNote({ folder, name: t("未命名") });
     await open(id);
     const list = lists.get(folder);
     await list?.refresh();
@@ -158,9 +177,9 @@ export async function librarySidebar(
       void popupMenu(event, [
         { label: t("新建文档"), run: () => createInline(() => createInArchive(row)) },
         terminal,
-        { label: t("图片管理…"), run: () => manageFolderImages(directory, row) },
+        { label: t("图片管理…"), run: () => manageFolderImages(directory, row, { id: current }) },
         ...(group ? [{ label: t("归档目录设置…"), run: () => editFolder(group) }] : []),
-        { label: desktopPlatform.reveal, run: () => invoke("reveal_file", { path: directory }) },
+        { label: desktopPlatform.reveal, run: () => api.revealFile({ path: directory }) },
         { label: t("复制绝对路径"), run: () => copyText(displayPath(directory)) },
       ]);
       return;
@@ -171,12 +190,12 @@ export async function librarySidebar(
     const actions = noteActions(resolveId, name, open, saveOpenNote);
     void popupMenu(event, [
       { label: t("打开"), run: async () => open(await resolveId()) },
-      { label: t("在新窗口打开"), run: async () => invoke("open_document_window", { id: await resolveId() }) },
-      ...(desktopPlatform.hostWindows ? [{ label: t("挂载到窗口…"), run: async () => attachOnSwitch(await resolveId()) }] : []), null,
+      { label: t("在新窗口打开"), run: async () => api.openDocumentWindow({ id: await resolveId() }) },
+      ...(desktopPlatform.hostWindows ? [{ label: t("贴靠到应用…"), run: async () => attachOnSwitch(await resolveId()) }] : []), null,
       { label: t("重命名…"), run: () => renameFile(row) },
       ...(row.dataset.archivePath ? [{ label: t("移到归档目录…"), run: async () => moveArchive(await resolveId(), group?.id ?? null) }] : []),
-      actions.duplicate, terminal, null,
-      { label: desktopPlatform.reveal, run: () => invoke("reveal_file", { path }) },
+      actions.duplicate, exportFileAction(() => exportFile(resolveId)), terminal, null,
+      { label: desktopPlatform.reveal, run: () => api.revealFile({ path }) },
       { label: t("复制绝对路径"), run: () => copyText(displayPath(path)) },
       { label: t("复制相对路径"), run: () => copyText(name) }, null, actions.trash,
     ]);
@@ -196,9 +215,10 @@ export async function librarySidebar(
     bindLabel(add, "data-tip", () => workspace ? t("添加目录") : t("导入目录"));
     drawFolders();
     if (workspace) await files.refresh();
+    else await recovery.refresh();
   }
-  const refreshArchive = () => Promise.all(Array.from(lists.values(), list => list.refresh()));
-  await listen("desktop:files-changed", () => {
+  const refreshArchive = () => Promise.all([...Array.from(lists.values(), list => list.refresh()), recovery.refresh()]);
+  await onDesktopEvent(events.filesChanged, () => {
     if (!inWorkspace && !sidebar.hidden) void refreshArchive().catch(report);
   });
   void switchTo(localStorage.getItem("jot-library-view") !== "archive").catch(report);
@@ -220,8 +240,7 @@ export async function librarySidebar(
     async createAtFocus() {
       const row = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       if (!row || !sidebar.contains(row)) return false;
-      const directory = row.dataset.file
-        ? row.closest("section")?.querySelector<HTMLElement>(":scope > .library-line > button") : row;
+      const directory = row.dataset.file ? containingFolderRow(row) : row;
       if (directory?.dataset.directory) files.createFile(directory);
       else if (directory?.dataset.archiveFolder !== undefined) await createInline(() => createInArchive(directory));
       else return false;

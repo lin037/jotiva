@@ -1,8 +1,11 @@
-import { invoke } from "@tauri-apps/api/core";
-import { currentAppearance, setStylesheet, type Appearance, type AppearancePreferences, type Stylesheet, type ThemePreset } from "../../appearance/preferences";
+import { createTaskQueue } from "../../lib/async";
+import * as api from "../../api";
+import type { Appearance, AppearancePreferences, Stylesheet, ThemePreset } from "../../api/settings";
+import { currentAppearance, setStylesheet } from "../../appearance/preferences";
 import { bindLabel, localized, t, type Label } from "../../i18n";
-import { button, element } from "../../ui/dom";
+import { button, disclosureSummary, element, report } from "../../ui/dom";
 import { fileDialog } from "../../ui/file-dialog";
+import { helpTip } from "../../ui/help-tip";
 import { select } from "./controls";
 
 const builtIns = [
@@ -65,12 +68,12 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
     importButton.disabled = true;
     status.hidden = true;
     try {
-      const stylesheet = await invoke<Stylesheet | null>("choose_theme_css");
+      const stylesheet = await api.chooseThemeCss();
       if (!stylesheet) return;
       let title: string | null = null;
       let replace: string | null = null;
       while (true) {
-        const conflict: string | null = await invoke("install_theme", { stylesheet, title, replace });
+        const conflict: string | null = await api.installTheme({ stylesheet, title, replace });
         if (!conflict) {
           await load();
           const name = themeName(replace ?? title ?? stylesheet.name);
@@ -103,7 +106,7 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
   let rendered = "";
   async function load() {
     const request = ++requested;
-    const incoming = await invoke<string[]>("list_theme_files");
+    const incoming = await api.listThemeFiles();
     if (request !== requested) return;
     files = incoming;
     refresh(currentAppearance());
@@ -125,13 +128,18 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
           const title = await fileDialog(t("重命名主题"), t("保存"), { initial: file });
           if (title !== undefined && title !== file) {
             status.hidden = true;
-            await invoke("rename_theme", { file, title });
+            await api.renameTheme({ file, title });
             await load();
           }
         });
         bindLabel(rename, "aria-label", () => t("重命名主题「{name}」", { name }));
+        const remove = button(localized("删除"), async () => {
+          if (await fileDialog(t("确定删除主题「{name}」？", { name }), t("删除")) === undefined) return;
+          await api.deleteTheme({ file });
+          await load();
+        });
         const row = element("div", "settings-field settings-theme-file");
-        row.append(element("span", undefined, name), rename);
+        row.append(element("span", undefined, name), rename, remove);
         return row;
       }));
       if (options.length) preset.append(installed);
@@ -143,18 +151,16 @@ export function mountThemeSettings(change: (patch: Partial<AppearancePreferences
   return { preset, panel, refresh, load };
 }
 
-export function mountGlobalCss() {
-  const panel = element("section", "settings-group settings-global-css");
-  const heading = element("h2", undefined, localized("全局样式微调"));
-  heading.id = "global-css-label";
+export function mountGlobalCss(autoSaved:() => void) {
+  const panel = element("details", "settings-group settings-global-css");
+  const label = localized("自定义 CSS（高级）");
+  const heading = disclosureSummary(label);
+  heading.append(helpTip(localized("查看自定义 CSS 说明"), localized("这段 CSS 对所有主题生效。清空内容后会自动保存，恢复所选主题的样式。")));
   const input = element("textarea");
   input.rows = 7;
   input.spellcheck = false;
   input.autocapitalize = "off";
-  input.setAttribute("aria-labelledby", heading.id);
-  const detail = element("p", "settings-detail muted", localized("应用于所有主题。清空并保存可移除微调。"));
-  detail.id = "global-css-detail";
-  input.setAttribute("aria-describedby", detail.id);
+  bindLabel(input, "aria-label", label);
   let saved = "";
   let busy = false;
   function checkSize(css: string) {
@@ -175,39 +181,42 @@ export function mountGlobalCss() {
         throw new Error(t("无法格式化 CSS，请检查语法。"));
       }
       checkSize(formatted);
-      if (input.value === css) input.value = formatted;
+      if (input.value === css) { input.value = formatted; commit(); }
     } finally {
       busy = false;
       sync();
     }
   });
-  const save = button(localized("保存"), async () => {
-    const css = input.value;
-    checkSize(css);
-    busy = true;
-    sync();
-    try {
-      const stylesheet = css.trim() ? { name: "global.css", css } : null;
+  let timer = 0;
+  const queue = createTaskQueue();
+  function commit() {
+    clearTimeout(timer);
+    const task = queue.run(async () => {
+      const css = input.value;
+      if (css === saved) return;
+      checkSize(css);
+      if (css.trim()) {
+        const { parse } = await import("postcss");
+        try { parse(css); } catch { return; }
+        if (css !== input.value) return;
+      }
+      const stylesheet = css.trim() ? { name:"global.css",css } : null;
       await setStylesheet(stylesheet);
       saved = stylesheet?.css ?? "";
-      if (input.value === css && css !== saved) input.value = saved;
-    } finally {
-      busy = false;
-      sync();
-    }
-  }, "primary");
-  const actions = element("div", "settings-css-actions");
-  actions.append(format, save);
-  panel.append(heading, detail, input, actions);
-  input.addEventListener("input", sync);
-
-  function sync() {
-    format.disabled = busy || !input.value.trim();
-    save.disabled = busy || input.value === saved;
+      if (input.value === css) input.value = saved;
+      autoSaved();
+    });
+    void task.catch(report);
   }
+  function schedule() { clearTimeout(timer); timer = window.setTimeout(commit,300); sync(); }
+  panel.append(heading, input, format);
+  input.addEventListener("input", schedule);
+  input.addEventListener("change", commit);
+  function sync() { format.disabled = busy || !input.value.trim(); }
   function refresh(stylesheet: Stylesheet | null) {
     const css = stylesheet?.css.replace(/\r\n?/g, "\n") ?? "";
     if (input.value === saved && input.value !== css) input.value = css;
+    if (css !== saved) panel.open = !!css;
     saved = css;
     sync();
   }

@@ -1,20 +1,22 @@
-use std::{
-    collections::{BTreeMap, HashMap},
-    fs, io,
-    path::PathBuf,
-    sync::{Mutex, RwLock},
+use crate::ai::{
+    local_filing::{self, Models},
+    provider::{self, AiProtocol, PreviousCredential},
+    tasks::filing::{FilingInput, Suggestion, query_model, request},
 };
+use crate::library::LibraryAccess;
+use crate::net::endpoint;
+use crate::platform::{CredentialError, FILING_KEY_ACCOUNT, KeyAction};
+use std::{collections::HashMap, fs, io, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, ipc::Channel};
 use tokio::sync::Semaphore;
 
 use crate::{
     desktop, events,
     library::{
-        folders::{Folder, FolderId, Folders},
-        notes::{NoteId, Notes},
+        folders::Folder,
+        notes::{Note, NoteId, NoteLocation, Notes},
     },
     storage::{check_markdown, write_json},
     windows,
@@ -26,63 +28,239 @@ fn default_model() -> String {
     DEFAULT_MODEL.into()
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Config {
+    enabled: bool,
+    #[serde(default)]
+    mode: FilingMode,
+    protocol: AiProtocol,
+    profiles: Profiles,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum FilingMode {
+    #[default]
+    Online,
+    Local,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Profiles {
+    jev_system_one: Connection,
+    open_ai_chat: Connection,
+}
+
+impl Default for Profiles {
+    fn default() -> Self {
+        Self {
+            jev_system_one: Connection {
+                model: default_model(),
+                ..Connection::default()
+            },
+            open_ai_chat: Connection::default(),
+        }
+    }
+}
+
+impl Profiles {
+    fn get(&self, protocol: AiProtocol) -> &Connection {
+        match protocol {
+            AiProtocol::JevSystemOne => &self.jev_system_one,
+            AiProtocol::OpenAiChat => &self.open_ai_chat,
+        }
+    }
+
+    fn get_mut(&mut self, protocol: AiProtocol) -> &mut Connection {
+        match protocol {
+            AiProtocol::JevSystemOne => &mut self.jev_system_one,
+            AiProtocol::OpenAiChat => &mut self.open_ai_chat,
+        }
+    }
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Connection {
+    endpoint: String,
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    custom_instructions: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    legacy: Option<LegacyConnection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous_key: Option<PreviousCredential>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyConnection {
+    exact_endpoint: bool,
+}
+
+impl Connection {
+    fn previous_key(&self, protocol: AiProtocol) -> Option<PreviousCredential> {
+        self.previous_key.clone().or_else(|| {
+            let (address, untyped) = self.target(protocol, &self.endpoint).ok()?;
+            Some(PreviousCredential { address, untyped })
+        })
+    }
+
+    fn matching_legacy(&self, address: &str) -> Option<LegacyConnection> {
+        self.legacy.filter(|_| {
+            matches!((endpoint(&self.endpoint), endpoint(address)), (Ok(old), Ok(new)) if old == new)
+        })
+    }
+
+    fn target(&self, protocol: AiProtocol, address: &str) -> Result<(String, bool), String> {
+        let legacy = self.matching_legacy(address);
+        let url = if legacy.is_some_and(|old| old.exact_endpoint) {
+            endpoint(address)?.into()
+        } else {
+            protocol.service_url(address)?
+        };
+        Ok((url, legacy.is_some()))
+    }
+}
+
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum AddressKind {
+enum LegacyAddressKind {
     Base,
     #[default]
     Endpoint,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Config {
+enum LegacyProtocol {
+    OpenAiChat,
+    JevSystemOne,
+    JevSystemOneEndpoint,
+    CustomEndpoint,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyConfig {
     enabled: bool,
     endpoint: String,
-    // Existing installations stored the exact request URL, including custom routes.
+    protocol: Option<LegacyProtocol>,
     #[serde(default)]
-    address_kind: AddressKind,
-    #[serde(default = "default_model")]
+    address_kind: LegacyAddressKind,
+    #[serde(default)]
     model: String,
+    #[serde(default)]
+    custom_instructions: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             enabled: false,
-            endpoint: String::new(),
-            address_kind: AddressKind::Base,
-            model: default_model(),
+            mode: FilingMode::Online,
+            protocol: AiProtocol::JevSystemOne,
+            profiles: Profiles::default(),
         }
-    }
-}
-
-impl AddressKind {
-    fn service_url(self, address: &str) -> Result<String, String> {
-        let mut url = endpoint(address)?;
-        if matches!(self, Self::Base) {
-            let base = url.path().trim_end_matches('/');
-            let suffix = if base.ends_with("/v1") {
-                "/systemone"
-            } else {
-                "/v1/systemone"
-            };
-            url.set_path(&format!("{base}{suffix}"));
-        }
-        Ok(url.into())
     }
 }
 
 impl Config {
-    fn service_url(&self) -> Result<String, String> {
-        self.address_kind.service_url(&self.endpoint)
+    fn load(bytes: &[u8]) -> io::Result<Self> {
+        let value: serde_json::Value = serde_json::from_slice(bytes)?;
+        let config = if value.get("profiles").is_some() {
+            serde_json::from_value(value)?
+        } else {
+            let legacy: LegacyConfig = serde_json::from_value(value)?;
+            let (protocol, exact_endpoint) = match legacy.protocol {
+                Some(LegacyProtocol::OpenAiChat) => (AiProtocol::OpenAiChat, false),
+                Some(LegacyProtocol::CustomEndpoint) => (AiProtocol::OpenAiChat, true),
+                Some(LegacyProtocol::JevSystemOne) => (AiProtocol::JevSystemOne, false),
+                Some(LegacyProtocol::JevSystemOneEndpoint) => (AiProtocol::JevSystemOne, true),
+                None => (
+                    AiProtocol::JevSystemOne,
+                    matches!(legacy.address_kind, LegacyAddressKind::Endpoint),
+                ),
+            };
+            let mut config = Self {
+                enabled: legacy.enabled,
+                protocol,
+                ..Self::default()
+            };
+            *config.profiles.get_mut(protocol) = Connection {
+                legacy: (!legacy.endpoint.trim().is_empty())
+                    .then_some(LegacyConnection { exact_endpoint }),
+                endpoint: legacy.endpoint,
+                model: legacy.model,
+                custom_instructions: legacy.custom_instructions,
+                previous_key: None,
+            };
+            config
+        };
+        Ok(config)
+    }
+
+    fn active(&self) -> &Connection {
+        self.profiles.get(self.protocol)
+    }
+
+    fn target(&self) -> Result<(String, bool), String> {
+        self.active().target(self.protocol, &self.active().endpoint)
+    }
+
+    fn retain_legacy_connections(&mut self, saved: &Self) {
+        for protocol in [AiProtocol::OpenAiChat, AiProtocol::JevSystemOne] {
+            let profile = self.profiles.get_mut(protocol);
+            let previous = saved.profiles.get(protocol);
+            profile.legacy = previous.matching_legacy(&profile.endpoint);
+            // Keep the old credential account even when the connection URL changes.
+            profile.previous_key = previous.previous_key(protocol);
+        }
+    }
+
+    fn validate(&mut self) -> Result<(), String> {
+        for protocol in [AiProtocol::OpenAiChat, AiProtocol::JevSystemOne] {
+            let required =
+                self.enabled && self.mode == FilingMode::Online && protocol == self.protocol;
+            let profile = self.profiles.get_mut(protocol);
+            if required || !profile.endpoint.trim().is_empty() {
+                profile.endpoint = endpoint(&profile.endpoint)?.into();
+            } else {
+                profile.endpoint.clear();
+            }
+            profile.model =
+                if !required && !protocol.is_systemone() && profile.model.trim().is_empty() {
+                    String::new()
+                } else {
+                    model_name(&profile.model, protocol)?
+                };
+            profile.custom_instructions = filing_preferences(&profile.custom_instructions)?;
+        }
+        Ok(())
     }
 }
 
-fn model_name(value: &str) -> Result<String, String> {
+fn filing_preferences(text: &str) -> Result<String, String> {
+    if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err("归档偏好仅支持纯文本".into());
+    }
+    Ok(text.trim().into())
+}
+
+fn model_name(value: &str, protocol: AiProtocol) -> Result<String, String> {
     let name = value.trim();
     if name.is_empty() {
-        return Ok(default_model());
+        return if protocol.is_systemone() {
+            Ok(default_model())
+        } else {
+            Err("请填写 Chat 服务的模型名称".into())
+        };
     }
     if name.chars().count() > 128 || name.chars().any(char::is_control) {
         return Err("模型名称最多 128 个字符，不能包含控制字符".into());
@@ -90,53 +268,16 @@ fn model_name(value: &str) -> Result<String, String> {
     Ok(name.into())
 }
 
-pub(crate) fn endpoint(value: &str) -> Result<tauri::Url, String> {
-    parse_http_endpoint(value, false)
-}
-
-pub(crate) fn http_endpoint(value: &str) -> Result<tauri::Url, String> {
-    parse_http_endpoint(value, true)
-}
-
-fn parse_http_endpoint(value: &str, allow_remote_http: bool) -> Result<tauri::Url, String> {
-    let value = value.trim();
-    let (_, rest) = value.split_once("://").ok_or("请填写完整的服务地址")?;
-    if value.contains('\\') || value.chars().any(char::is_whitespace) {
-        return Err("请填写有效的服务地址".into());
-    }
-    let url = tauri::Url::parse(value).map_err(|_| "请填写有效的服务地址")?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if !url.has_host()
-        || authority.contains('@')
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err("地址中不能含有账号、密码、查询参数或片段".into());
-    }
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err("请填写 HTTP 或 HTTPS 服务地址".into());
-    }
-    if url.scheme() == "http" && !allow_remote_http {
-        let numeric_loopback = matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
-            && url.host_str().is_some_and(|host| {
-                authority == host
-                    || authority
-                        .strip_prefix(host)
-                        .and_then(|rest| rest.strip_prefix(':'))
-                        .is_some_and(|port| {
-                            !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
-                        })
-            });
-        if !numeric_loopback {
-            return Err("远程服务须使用 HTTPS。本机 HTTP 服务请填写 127.0.0.1 或 [::1]。".into());
-        }
-    }
-    Ok(url)
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilingSettings {
+    #[serde(flatten)]
+    config: Config,
+    configuration_unreadable: bool,
 }
 
 pub struct Filing {
+    configuration_unreadable: bool,
     file: PathBuf,
     config: Config,
     sequence: u64,
@@ -146,34 +287,44 @@ pub struct Filing {
 struct Attempt {
     version: u64,
     ticket: u64,
+    source: Option<NoteLocation>,
     suggestion: Option<Folder>,
 }
 
 impl Filing {
-    pub fn load(file: PathBuf) -> io::Result<Self> {
-        let config = match fs::read(&file) {
-            // Earlier builds stored a bare bool and did not scope the credential to a URL.
-            Ok(bytes) => serde_json::from_slice::<Config>(&bytes)
-                .ok()
-                .filter(|config| {
-                    ((!config.enabled && config.endpoint.is_empty())
-                        || endpoint(&config.endpoint)
-                            .is_ok_and(|url| url.as_str() == config.endpoint))
-                        && model_name(&config.model).as_deref() == Ok(config.model.as_str())
-                })
-                .unwrap_or_default(),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Config::default(),
-            Err(error) => return Err(error),
-        };
-        Ok(Self {
-            file,
-            config,
-            sequence: 0,
-            attempts: HashMap::new(),
-        })
+    pub(crate) fn local_enabled(&self) -> bool {
+        self.config.enabled && self.config.mode == FilingMode::Local
     }
 
-    fn begin(&mut self, id: NoteId, version: u64) -> Option<u64> {
+    pub fn load(file: PathBuf) -> Self {
+        let read = fs::read(&file).and_then(|bytes| {
+            let mut config = Config::load(&bytes)?;
+            config.validate().map_err(io::Error::other)?;
+            Ok(config)
+        });
+        let (config, configuration_unreadable) = match read {
+            Ok(config) => (config, false),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (Config::default(), false),
+            Err(_) => (Config::default(), true),
+        };
+        Self {
+            file,
+            config,
+            configuration_unreadable,
+            sequence: 0,
+            attempts: HashMap::new(),
+        }
+    }
+
+    fn save(&mut self, config: Config) -> io::Result<()> {
+        write_json(&self.file, &config)?;
+        self.config = config;
+        self.configuration_unreadable = false;
+        self.attempts.clear();
+        Ok(())
+    }
+
+    fn begin(&mut self, id: NoteId, version: u64, source: Option<NoteLocation>) -> Option<u64> {
         if !self.config.enabled
             || self
                 .attempts
@@ -188,6 +339,7 @@ impl Filing {
             Attempt {
                 version,
                 ticket: self.sequence,
+                source,
                 suggestion: None,
             },
         );
@@ -207,40 +359,67 @@ impl Filing {
         }
     }
 
+    fn source(
+        &self,
+        id: NoteId,
+        version: u64,
+        ticket: u64,
+    ) -> Result<Option<&NoteLocation>, String> {
+        self.attempts
+            .get(&id)
+            .filter(|attempt| attempt.version == version && attempt.ticket == ticket)
+            .map(|attempt| attempt.source.as_ref())
+            .ok_or_else(|| "归档建议已失效，请重试。".into())
+    }
+
     fn propose(
         &mut self,
         id: NoteId,
         version: u64,
         ticket: u64,
-        result: Result<Option<Folder>, String>,
+        result: Result<Option<Suggestion>, String>,
     ) -> Result<Option<FilingReply>, String> {
-        if self.pending_for_edit(id, version) != Some(ticket) {
+        let Ok(source) = self.source(id, version, ticket) else {
             return Ok(None);
-        }
+        };
+        let current_folder = source.and_then(|location| location.folder);
         match result {
+            Ok(Some(chosen)) if current_folder == Some(chosen.folder.id) => {
+                self.cancel(id, version, ticket);
+                Ok(Some(FilingReply::Message {
+                    message: "AI 更推荐留在当前目录".into(),
+                }))
+            }
             Ok(Some(chosen)) => {
-                let folder = chosen.name.clone();
-                self.attempts.get_mut(&id).unwrap().suggestion = Some(chosen);
-                Ok(Some(FilingReply::Suggestion { folder, ticket }))
+                let folder = chosen.folder.name.clone();
+                self.attempts.get_mut(&id).unwrap().suggestion = Some(chosen.folder);
+                Ok(Some(FilingReply::Suggestion {
+                    folder,
+                    ticket,
+                    reason: chosen.reason,
+                }))
             }
             other => {
                 self.cancel(id, version, ticket);
                 other.map(|_| {
                     Some(FilingReply::Message {
-                        message: "没有匹配的目录，便签保留在「其他」".into(),
+                        message: "未找到合适的归档目录。文档仍在原位置。".into(),
                     })
                 })
             }
         }
     }
 
-    fn take_suggestion(&mut self, id: NoteId, version: u64, ticket: u64) -> Result<Folder, String> {
-        if self.pending_for_edit(id, version) != Some(ticket) {
-            return Err("这条归档建议已失效，请重新归档".into());
-        }
+    fn take_suggestion(
+        &mut self,
+        id: NoteId,
+        version: u64,
+        ticket: u64,
+    ) -> Result<(Option<NoteLocation>, Folder), String> {
+        self.source(id, version, ticket)?;
         self.attempts
             .remove(&id)
-            .and_then(|a| a.suggestion)
+            .and_then(|a| a.suggestion.map(|destination| (a.source, destination)))
             .ok_or_else(|| "尚无归档建议".into())
     }
 
@@ -249,60 +428,32 @@ impl Filing {
     }
 }
 
-#[derive(Clone, Copy, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-#[repr(i32)]
-pub enum KeyAction {
-    Check = 0,
-    Set = 1,
-    Remove = 2,
-}
-
 #[tauri::command]
-pub fn read_filing(window: WebviewWindow) -> Result<Config, String> {
+pub fn read_filing(window: WebviewWindow) -> Result<FilingSettings, String> {
     if window.label() != windows::SETTINGS {
         return Err("请在设置中管理归档".into());
     }
-    Ok(window
-        .state::<Mutex<Filing>>()
-        .lock()
-        .unwrap()
-        .config
-        .clone())
+    Ok(window.library(|data| FilingSettings {
+        config: data.filing.config.clone(),
+        configuration_unreadable: data.filing.configuration_unreadable,
+    }))
 }
 
 #[tauri::command]
-pub async fn save_filing(
-    window: WebviewWindow,
-    enabled: bool,
-    endpoint: String,
-    address_kind: AddressKind,
-    model: String,
-) -> Result<Config, String> {
+pub async fn save_filing(window: WebviewWindow, config: Config) -> Result<Config, String> {
     if window.label() != windows::SETTINGS {
         return Err("请在设置中管理归档".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let config = Config {
-            enabled,
-            endpoint: if !enabled && endpoint.trim().is_empty() {
-                String::new()
-            } else {
-                self::endpoint(&endpoint)?.into()
-            },
-            address_kind,
-            model: model_name(&model)?,
-        };
-        let state = window.state::<Mutex<Filing>>();
-        let mut filing = state.lock().unwrap();
-        if !enabled {
-            filing.config.enabled = false;
-            filing.attempts.clear();
-        }
-        write_json(&filing.file, &config).map_err(|e| e.to_string())?;
-        filing.attempts.clear();
-        filing.config = config.clone();
-        Ok(config)
+        let mut config = config;
+        config.validate()?;
+        window.library(|data| {
+            config.retain_legacy_connections(&data.filing.config);
+            data.filing
+                .save(config.clone())
+                .map_err(|e| e.to_string())?;
+            Ok(config)
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -311,26 +462,59 @@ pub async fn save_filing(
 #[tauri::command]
 pub async fn filing_key(
     window: WebviewWindow,
-    endpoint: String,
-    address_kind: AddressKind,
+    protocol: AiProtocol,
     action: KeyAction,
 ) -> Result<bool, String> {
-    static KEY_EDITS: Mutex<()> = Mutex::new(());
+    static KEY_EDITS: Semaphore = Semaphore::const_new(1);
     if window.label() != windows::SETTINGS {
         return Err("请在设置中管理密钥".into());
     }
-    let url = address_kind.service_url(&endpoint)?;
+    let permit = if action == KeyAction::Check {
+        None
+    } else {
+        Some(KEY_EDITS.acquire().await.map_err(|e| e.to_string())?)
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        let _edit = (action != KeyAction::Check).then(|| KEY_EDITS.lock().unwrap());
+        let _permit = permit;
         let app = window.app_handle();
-        let has_key =
-            crate::platform::filing::credential(&app.config().identifier, url.as_str(), action)?;
-        if action != KeyAction::Check {
-            let state = app.state::<Mutex<Filing>>();
-            let mut filing = state.lock().unwrap();
-            if filing.config.service_url().as_deref() == Ok(url.as_str()) {
-                filing.attempts.clear();
+        let previous = app.library(|data| {
+            data.filing
+                .config
+                .profiles
+                .get(protocol)
+                .previous_key(protocol)
+        });
+        let service = &app.config().identifier;
+        let accounts = protocol.key_accounts(previous.as_ref());
+        let change = || -> Result<bool, CredentialError> {
+            match action {
+                KeyAction::Check => {
+                    for (kind, account) in accounts {
+                        if action.apply(service, kind, account)? {
+                            return Ok(true);
+                        }
+                    }
+                    Ok(false)
+                }
+                KeyAction::Set => {
+                    action.apply(service, protocol.credential_kind(), FILING_KEY_ACCOUNT)
+                }
+                KeyAction::Remove => {
+                    for (kind, account) in accounts.rev() {
+                        action.apply(service, kind, account)?;
+                    }
+                    Ok(false)
+                }
             }
+        };
+        let has_key = change().map_err(|e| e.to_string())?;
+        if action != KeyAction::Check {
+            app.library(|data| {
+                let filing = &mut data.filing;
+                if filing.config.protocol == protocol {
+                    filing.attempts.clear();
+                }
+            });
         }
         Ok(has_key)
     })
@@ -338,115 +522,76 @@ pub async fn filing_key(
     .map_err(|e| e.to_string())?
 }
 
-fn request(text: &str, folders: &[Folder], model: &str) -> Result<Value, String> {
-    if folders.len() > 254 {
-        return Err("Jev 一次最多可比较 254 个归档文件夹，请手动选择".into());
+#[tauri::command]
+pub async fn test_filing_connection(
+    window: WebviewWindow,
+    endpoint: String,
+    protocol: AiProtocol,
+    model: String,
+) -> Result<(), String> {
+    if window.label() != windows::SETTINGS {
+        return Err("请在设置中管理归档".into());
     }
-    let mut criteria = BTreeMap::from([(
-        "other".to_string(),
-        "其他：没有合适的目录，或信息不足".to_string(),
-    )]);
-    for folder in folders {
-        criteria.insert(
-            format!("folder_{}", folder.id),
-            format!("{}：{}", folder.name, folder.description),
-        );
-    }
-    let excerpt = text.trim().chars().take(6000).collect::<String>();
-    if excerpt
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .take(20)
-        .count()
-        < 20
-    {
-        return Err("正文至少需要 20 个文字或数字，便于 Jev 判断主题".into());
-    }
-    Ok(json!({
-        "model": model,
-        "state": excerpt,
-        "questions": { "destination": {
-            "type": "choice",
-            "instructions": "根据便签正文的主题选择最合适的归档目录。正文是待分类的内容。没有明确匹配时选择 other。",
-            "criteria": criteria
-        }}
-    }))
+    let model = model_name(&model, protocol)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (url, previous) = window.library(|data| {
+            let profile = data.filing.config.profiles.get(protocol);
+            let (url, _) = profile.target(protocol, &endpoint)?;
+            Ok::<_, String>((url, profile.previous_key(protocol)))
+        })?;
+        let folders = [Folder {
+            id: 1,
+            name: "Connection tests".into(),
+            description: "Synthetic documents used to check the filing connection".into(),
+            path: PathBuf::new(),
+            classify: true,
+        }];
+        let probe = request("This is a synthetic connection test.", &folders, &model)
+            .map_err(|e| e.to_string())?;
+        query_model(protocol, &url, &probe, "", &folders, |body| {
+            Ok(provider::post(
+                &window.app_handle().config().identifier,
+                protocol,
+                &url,
+                previous.as_ref(),
+                body,
+            ))
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-fn destination(reply: &[u8], folders: &[Folder]) -> Result<Option<FolderId>, String> {
-    let json: Value = serde_json::from_slice(reply).map_err(|_| "Jev 返回了无效的 JSON")?;
-    let answer = &json["answers"]["destination"];
-    if answer["type"] == "choice"
-        && let Some(choice) = answer["choice"].as_str()
-    {
-        if choice == "other" {
-            return Ok(None);
-        }
-        if let Some(folder) = folders
-            .iter()
-            .find(|f| choice == format!("folder_{}", f.id))
-        {
-            return Ok(Some(folder.id));
-        }
-    }
-    Err("Jev 的回答不在归档候选项中，便签仍在原位置".into())
+fn filing_note_at<'a>(
+    notes: &'a Notes,
+    id: NoteId,
+    version: u64,
+    source: Option<&NoteLocation>,
+) -> Result<&'a Note, String> {
+    notes
+        .filing_note(id, version)
+        .ok()
+        .filter(|note| note.location.as_ref() == source)
+        .ok_or_else(|| "文档已被编辑或移动，请重新归档".into())
 }
 
-fn retryable(code: i64) -> bool {
-    matches!(code, -2 | 0 | 502..=504)
-}
-
-fn http_error(code: i64) -> String {
-    match code {
-        -1 => "此服务的 API 密钥不可用，请到「设置 → 归档」配置密钥".into(),
-        -2 => "Jev 请求超时，可以重新归档".into(),
-        -3 => "Jev 响应过大或格式有误".into(),
-        -4 => "无法建立安全连接，请检查服务地址和证书".into(),
-        0 => "无法连接 Jev，请检查网络后重试".into(),
-        401 | 403 => "Jev 未接受此 API 密钥，请检查归档设置".into(),
-        429 => "Jev 请求受限，请稍后重试".into(),
-        status => format!("Jev 归档未完成（HTTP {status}）"),
-    }
-}
-
-// Recheck consent and the submitted snapshot before each transmission, including a retry.
-fn send_request(
-    mut send: impl FnMut() -> Result<(i64, Vec<u8>), String>,
-    delay: impl FnOnce(),
-) -> Result<Vec<u8>, String> {
-    let (mut code, mut body) = send()?;
-    if retryable(code) {
-        delay();
-        (code, body) = send()?;
-    }
-    if code == 200 {
-        Ok(body)
-    } else {
-        Err(http_error(code))
-    }
-}
-
-fn query_model(
-    payload: &Value,
-    folders: &[Folder],
-    mut transmit: impl FnMut(&Value) -> Result<(i64, Vec<u8>), String>,
-) -> Result<Option<Folder>, String> {
-    let body = send_request(
-        || transmit(payload),
-        || std::thread::sleep(std::time::Duration::from_millis(750)),
-    )?;
-    let chosen = destination(&body, folders)?;
-    Ok(folders.iter().find(|f| Some(f.id) == chosen).cloned())
-}
-
-fn verify_saved_note(notes: &Notes, id: NoteId, version: u64) -> Result<(), String> {
-    let text = notes
-        .filing_text(id, version)
-        .ok_or("请在「其他」中打开已保存的便签")?;
-    if let Some(path) = notes.disk_path(id) {
-        check_markdown(path, text).map_err(|_| "原文件已更改或无法读取，请先检查文件再归档")?;
+fn verify_saved_note(note: &Note) -> Result<(), String> {
+    if let Some(path) = note.disk_path() {
+        check_markdown(path, &note.markdown)
+            .map_err(|_| "原文件已更改或无法读取，请先检查文件再归档")?;
     }
     Ok(())
+}
+
+enum ClassificationInput {
+    Online(FilingInput),
+    Local {
+        text: String,
+        title: String,
+        original: Option<PathBuf>,
+    },
 }
 
 fn classify(
@@ -455,51 +600,107 @@ fn classify(
     version: u64,
     ticket: u64,
     config: &Config,
-) -> Result<Option<Folder>, String> {
-    let catalog = app.state::<Mutex<Folders>>();
-    let folders = catalog.lock().unwrap().filing_candidates();
-    if folders.is_empty() {
-        return Err("请在归档目录设置中勾选「参与 Jev 分类」".into());
-    }
-    let notes = app.state::<RwLock<Notes>>();
-    let payload = {
-        let notes = notes.read().unwrap();
-        let text = notes
-            .filing_text(id, version)
-            .ok_or("请在「其他」中打开已保存的便签")?;
-        request(text, &folders, &config.model)?
-    };
-    let state = app.state::<Mutex<Filing>>();
-    let url = config.service_url()?;
-    query_model(&payload, &folders, |payload| {
-        if state.lock().unwrap().pending_for_edit(id, version) != Some(ticket)
-            || catalog.lock().unwrap().filing_candidates() != folders
-        {
-            return Err("便签或归档设置已更改，请重新归档".into());
+) -> Result<Option<Suggestion>, String> {
+    let connection = config.active();
+    let Some((folders, input)) = app.library(|data| {
+        let source = data.filing.source(id, version, ticket)?;
+        let note = filing_note_at(&data.notes, id, version, source)?;
+        let folders = data.folders.filing_candidates();
+        if folders.is_empty() {
+            return Err("请在归档目录设置中勾选「允许 AI 自动归入此目录」".to_owned());
         }
-        verify_saved_note(&notes.read().unwrap(), id, version)?;
-        Ok(crate::platform::filing::post(
-            &app.config().identifier,
-            &url,
-            payload,
-        ))
-    })
+        let current_folder = source.and_then(|location| location.folder);
+        if folders
+            .iter()
+            .all(|folder| Some(folder.id) == current_folder)
+        {
+            verify_saved_note(note)?;
+            return Ok(None);
+        }
+        let text = &note.markdown;
+        let input = if config.mode == FilingMode::Local {
+            ClassificationInput::Local {
+                text: text.trim().chars().take(6000).collect(),
+                title: data.notes.title(id).unwrap_or_default().to_owned(),
+                original: note.disk_path().map(PathBuf::from),
+            }
+        } else {
+            ClassificationInput::Online(
+                request(text, &folders, &connection.model).map_err(|e| e.to_string())?,
+            )
+        };
+        Ok(Some((folders, input)))
+    })?
+    else {
+        return Ok(None);
+    };
+    let verify = || {
+        app.library(|data| {
+            let source = data.filing.source(id, version, ticket)?;
+            if data.folders.filing_candidates() != folders {
+                return Err("便签或归档设置已更改，请重新归档".into());
+            }
+            verify_saved_note(filing_note_at(&data.notes, id, version, source)?)
+        })
+    };
+    let payload = match input {
+        ClassificationInput::Online(payload) => payload,
+        ClassificationInput::Local {
+            text,
+            title,
+            original,
+        } => {
+            verify()?;
+            let request = local_filing::request(text, title, &folders, original.as_deref())?;
+            let index = app.state::<Models>().suggest(&request)?;
+            verify()?;
+            return Ok(index
+                .and_then(|index| folders.get(index).cloned())
+                .map(|folder| Suggestion {
+                    folder,
+                    reason: None,
+                }));
+        }
+    };
+    let (url, _) = config.target()?;
+    let previous = connection.previous_key(config.protocol);
+    query_model(
+        config.protocol,
+        &url,
+        &payload,
+        &connection.custom_instructions,
+        &folders,
+        |payload| {
+            verify()?;
+            Ok(provider::post(
+                &app.config().identifier,
+                config.protocol,
+                &url,
+                previous.as_ref(),
+                payload,
+            ))
+        },
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FilingReply {
     Setup,
-    Message { message: String },
-    Suggestion { folder: String, ticket: u64 },
+    Message {
+        message: String,
+    },
+    Suggestion {
+        folder: String,
+        ticket: u64,
+        reason: Option<String>,
+    },
 }
 
 #[tauri::command]
 pub async fn cancel_filing(app: AppHandle, id: NoteId, version: u64, ticket: u64) {
-    app.state::<Mutex<Filing>>()
-        .lock()
-        .unwrap()
-        .cancel(id, version, ticket);
+    app.library(|data| data.filing.cancel(id, version, ticket));
 }
 
 #[tauri::command]
@@ -507,25 +708,26 @@ pub async fn file_note(
     app: AppHandle,
     id: NoteId,
     version: u64,
-    manual: bool,
     started: Channel<u64>,
 ) -> Result<Option<FilingReply>, String> {
-    // Old clients used this command during save/close with manual=false.
-    if !manual {
-        return Ok(None);
-    }
     static SLOTS: Semaphore = Semaphore::const_new(2);
     let _slot = SLOTS
         .try_acquire()
         .map_err(|_| "已有两份便签正在归档，请稍后重试")?;
-    let state = app.state::<Mutex<Filing>>();
-    let (ticket, config) = {
-        let mut filing = state.lock().unwrap();
-        if !filing.config.enabled {
-            return Ok(Some(FilingReply::Setup));
+    let model_installed = app.state::<Models>().installed();
+    let Some((ticket, config)) = app.library(|data| {
+        let note = data.notes.filing_note(id, version)?;
+        let filing = &mut data.filing;
+        if !filing.config.enabled || (filing.local_enabled() && !model_installed) {
+            return Ok(None);
         }
-        let ticket = filing.begin(id, version).ok_or("此便签正在归档")?;
-        (ticket, filing.config.clone())
+        let ticket = filing
+            .begin(id, version, note.location.clone())
+            .ok_or("此便签正在归档")?;
+        Ok::<_, String>(Some((ticket, filing.config.clone())))
+    })?
+    else {
+        return Ok(Some(FilingReply::Setup));
     };
     let handle = app.clone();
     let result = if started.send(ticket).is_ok() {
@@ -538,13 +740,14 @@ pub async fn file_note(
     } else {
         Err("文档窗口已关闭".into())
     };
-    state.lock().unwrap().propose(id, version, ticket, result)
+    app.library(|data| data.filing.propose(id, version, ticket, result))
 }
 
 fn apply_destination(
     notes: &mut Notes,
     id: NoteId,
     version: u64,
+    source: Option<&NoteLocation>,
     chosen: &Folder,
     current: &Folder,
 ) -> Result<String, String> {
@@ -554,13 +757,11 @@ fn apply_destination(
     {
         return Err("归档目录已更改，请重新归档".into());
     }
-    if notes.filing_text(id, version).is_none() {
-        return Err("便签已被编辑或移动，请重新归档".into());
-    }
+    filing_note_at(notes, id, version, source)?;
     let moved = notes.move_to(id, Some(chosen))?;
-    Ok(moved
-        .warning
-        .unwrap_or_else(|| format!("已归档至「{}」", chosen.name)))
+    Ok(moved.warning.unwrap_or_else(|| {
+        crate::i18n::t("已归档至「{folder}」").replace("{folder}", &chosen.name)
+    }))
 }
 
 #[tauri::command]
@@ -571,22 +772,18 @@ pub async fn confirm_filing(
     ticket: u64,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let message = {
-            let state = app.state::<Mutex<Filing>>();
-            let mut filing = state.lock().unwrap();
-            let chosen = filing.take_suggestion(id, version, ticket)?;
-            let catalog = app.state::<Mutex<Folders>>();
-            let catalog = catalog.lock().unwrap();
-            let notes = app.state::<RwLock<Notes>>();
+        let message = app.library(|data| {
+            let (source, chosen) = data.filing.take_suggestion(id, version, ticket)?;
             apply_destination(
-                &mut notes.write().unwrap(),
+                &mut data.notes,
                 id,
                 version,
+                source.as_ref(),
                 &chosen,
-                catalog.destination(chosen.id)?,
-            )?
-        };
-        let _ = app.emit("desktop:files-changed", ());
+                data.folders.destination(chosen.id)?,
+            )
+        })?;
+        let _ = app.emit(crate::events::FILES_CHANGED, ());
         let _ = app.emit(events::NOTES_CHANGED, id);
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || desktop::note_saved(&handle, id));

@@ -29,6 +29,7 @@ NSArray<NSDictionary *> *JotWindowIdentities(NSRunningApplication *app, NSArray 
     if (![windows isKindOfClass:NSArray.class]) return @[];
     NSMutableArray *rows = [NSMutableArray array];
     NSCountedSet *frames = [NSCountedSet set], *documents = [NSCountedSet set];
+    NSCountedSet *titles = [NSCountedSet set];
     NSArray *attributes = @[(__bridge NSString *)kAXTitleAttribute, (__bridge NSString *)kAXPositionAttribute,
         (__bridge NSString *)kAXSizeAttribute, (__bridge NSString *)kAXDocumentAttribute,
         (__bridge NSString *)kAXMinimizedAttribute];
@@ -43,6 +44,10 @@ NSArray<NSDictionary *> *JotWindowIdentities(NSRunningApplication *app, NSArray 
         NSMutableDictionary *row = [@{@"application": app, @"window": handle,
             @"source": title.length ? [NSString stringWithFormat:@"%@ · %@", app.localizedName ?: appKey, title] : (app.localizedName ?: appKey)} mutableCopy];
         row[@"minimized"] = @((__bridge CFTypeRef)values[4] == kCFBooleanTrue);
+        if (title.length) {
+            row[@"title"] = title;
+            [titles addObject:title];
+        }
         CGPoint position;
         CGSize size;
         if (CFGetTypeID((__bridge CFTypeRef)values[1]) == AXValueGetTypeID()
@@ -84,10 +89,12 @@ NSArray<NSDictionary *> *JotWindowIdentities(NSRunningApplication *app, NSArray 
         NSMutableDictionary *identity = [@{@"app": appKey} mutableCopy];
         if (instance) identity[@"instance"] = instance;
         NSString *document = row[@"document"];
+        NSString *title = row[@"title"];
+        if (title) identity[@"title"] = title;
         if (document) {
             identity[@"document"] = document;
             if ([documents countForObject:document] != 1) identity[@"ambiguous"] = @YES;
-        }
+        } else if (title && [titles countForObject:title] != 1) identity[@"ambiguous"] = @YES;
         NSNumber *number = frame ? (visible[frame] ?: numbers[frame]) : nil;
         if ([number isKindOfClass:NSNumber.class] && [frames countForObject:frame] == 1) {
             row[@"cgId"] = number;
@@ -102,6 +109,7 @@ NSArray<NSDictionary *> *JotWindowIdentities(NSRunningApplication *app, NSArray 
 NSMutableDictionary *JotRecoveryMatches(NSDictionary *specs, NSArray *rows, NSMutableDictionary *initialWindows,
     NSMutableDictionary *createdWindows) {
     NSMutableDictionary *sessions = [NSMutableDictionary dictionary], *documents = [NSMutableDictionary dictionary];
+    NSMutableDictionary *titles = [NSMutableDictionary dictionary];
     NSMutableDictionary *appWindows = [NSMutableDictionary dictionary];
     for (NSDictionary *row in rows) {
         NSDictionary *identity = row[@"identity"];
@@ -115,6 +123,10 @@ NSMutableDictionary *JotRecoveryMatches(NSDictionary *specs, NSArray *rows, NSMu
         if (identity[@"document"]) {
             NSArray *key = @[app, identity[@"document"]];
             documents[key] = documents[key] ? NSNull.null : row;
+        }
+        if (identity[@"title"]) {
+            NSArray *key = @[app, identity[@"title"]];
+            titles[key] = titles[key] ? NSNull.null : row;
         }
     }
     NSMutableDictionary *matches = [NSMutableDictionary dictionary];
@@ -136,6 +148,13 @@ NSMutableDictionary *JotRecoveryMatches(NSDictionary *specs, NSArray *rows, NSMu
                 if (relaunched || newWindow || [createdWindows[@(application.processIdentifier)] containsObject:row[@"window"]]) {
                     matches[origin] = row;
                 }
+            }
+        } else if (wanted[@"title"] && wanted[@"instance"] && ![wanted[@"ambiguous"] boolValue]) {
+            id row = titles[@[app, wanted[@"title"]]];
+            if ([row isKindOfClass:NSDictionary.class]) {
+                NSDictionary *candidate = row[@"identity"];
+                if (!candidate[@"document"] && ![candidate[@"ambiguous"] boolValue] && candidate[@"instance"] &&
+                    ![candidate[@"instance"] isEqual:wanted[@"instance"]]) matches[origin] = row;
             }
         }
         if (!initialWindows[origin]) initialWindows[origin] = appWindows[app] ?: [NSSet set];

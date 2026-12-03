@@ -23,7 +23,6 @@ function insert(value) {
 export async function workspace(ctx) {
   const {id, run, waitFor, title} = ctx;
   if (document.documentElement.lang !== "en") throw Error("Expected the saved English interface");
-  const search = document.querySelector(".workspace-search input");
   const maximized = await run("plugin:window|is_maximized");
   await input(ctx, "title bar system menu", {systemCommand: maximized ? 0xf120 : 0xf030});
   document.querySelector(".titlebar-logo").dispatchEvent(new MouseEvent("contextmenu", {bubbles:true, cancelable:true}));
@@ -36,10 +35,10 @@ export async function workspace(ctx) {
   }
   editor().focus();
   await input(ctx, "workspace search", {keys:["ControlKey","K"]});
-  await waitFor(() => search === document.activeElement, "Ctrl+K opens workspace search");
+  const search = await waitFor(() => document.activeElement?.matches(".spotlight input") && document.activeElement, "Ctrl+K opens workspace search");
   search.value = "QA-find-";
   search.dispatchEvent(new Event("input", {bubbles:true}));
-  const results = document.querySelector("#jot-search-results");
+  const results = search.closest(".spotlight").querySelector(".results");
   // Ctrl+K also loads the unfiltered list. Wait for the typed query's own first batch.
   await waitFor(() => {
     const titles = [...results.querySelectorAll("[role=option] strong")];
@@ -49,7 +48,8 @@ export async function workspace(ctx) {
     results.scrollTop = results.scrollHeight;
     await waitFor(() => results.querySelectorAll("[role=option]").length >= count, "search batch " + count);
   }
-  search.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true}));
+  await input(ctx, "Close search", {keys:["Escape"]});
+  await waitFor(() => search.getAttribute("aria-expanded") === "false", "search closed");
   const dir = document.querySelector("[data-directory]");
   dir.focus();
   dir.dispatchEvent(new KeyboardEvent("keydown", {ctrlKey:true, key:"n", code:"KeyN", bubbles:true, cancelable:true}));
@@ -68,8 +68,14 @@ export async function workspace(ctx) {
   await waitFor(() => document.querySelector('[role=tab][aria-selected=true]')?.dataset.note === String(other), "second tab");
   await waitFor(() => visible(editor()) && document.hasFocus(), "editor keyboard focus");
   editor().focus();
+  const tabs = [...document.querySelectorAll('.document-tab-name')];
+  if (tabs.length < 2 || tabs.at(-1).dataset.note !== String(other)) throw Error("New document should be the last tab");
   await input(ctx, "Ctrl+Tab", {keys: ["ControlKey", "Tab"]});
-  const tab = await waitFor(() => document.querySelector('[role=tab][aria-selected=true][data-note="' + id + '"]'), "previous document");
+  await waitFor(() => tabs[0].getAttribute("aria-selected") === "true", "cycled from last to first tab");
+  await input(ctx, "Ctrl+Shift+Tab", {keys: ["ControlKey", "ShiftKey", "Tab"]});
+  await waitFor(() => tabs.at(-1).getAttribute("aria-selected") === "true", "cycled from first to last tab");
+  await run("show_main", {id});
+  const tab = await waitFor(() => document.querySelector('[role=tab][aria-selected=true][data-note="' + id + '"]'), "original document selected");
   await waitFor(async () => (await run("source_choices"))?.some(row => row.title.includes(title)), "real Edge host");
   await run("clear_source_choices");
   mark("mount-note", String(id));
@@ -101,7 +107,7 @@ export async function mounted(ctx) {
     return view.kind === "edit" && view.id === id && visible(editor()) &&
       document.querySelector(".quick-view[data-mode=edit]:not([inert])") && await run("plugin:window|is_focused");
   }, "presented mounted editor");
-  const header = document.querySelector(".quick-edit-pane .quick-titlebar");
+  const header = document.querySelector(".quick-note .quick-titlebar");
   const close = header.querySelector('[data-caption="close"]');
   const title = header.querySelector(".quick-title");
   const controls = [...header.querySelectorAll(":scope > button, .caption-button")].filter(visible);
@@ -111,10 +117,12 @@ export async function mounted(ctx) {
     return rect.left < bounds.left || rect.right > bounds.right + 1 || document.elementFromPoint(
       rect.left + rect.width / 2, rect.top + rect.height / 2)?.closest("button") !== button;
   })) throw Error("Mounted caption controls overlap or extend outside the header");
-  const pin = header.querySelector("[data-pin]");
-  if (pin.getAttribute("aria-pressed") !== "true") pin.click();
-  await waitFor(async () => (await run("quick_view")).pinned &&
-    document.querySelector(".quick-edit-pane [data-pin]")?.getAttribute("aria-pressed") === "true", "mounted pin");
+  const status = header.querySelector(".quick-status-pill");
+  if (status.dataset.pinned !== "true") {
+    status.click();
+    await input(ctx, "Select pin menu item", {keys:["Down", "Enter"]});
+  }
+  await waitFor(async () => (await run("quick_view")).pinned && status.dataset.pinned === "true", "mounted pin");
   const origin = await run("plugin:window|outer_position");
   await input(ctx, "drag mounted caption", center(title));
   await waitFor(async () => {
@@ -141,7 +149,7 @@ export async function mounted(ctx) {
   await waitFor(async () => (await run("read_note", {id})).markdown.includes("quick-sync"), "saved text");
   mark("quick-edited");
   await waitFor(() => flag("main-edited") && editor()?.textContent.includes("main-sync"), "pinned editor receives workspace edit");
-  const collapse = await waitFor(() => document.querySelector('.quick-edit-pane button[aria-label="Collapse note"]'), "fold action");
+  const collapse = await waitFor(() => document.querySelector('.quick-note button[aria-label="Collapse note"]'), "fold action");
   collapse.click();
   await waitFor(() => visible(document.querySelector(".quick-folded-bar [data-caption=close]")), "folded window controls");
   await input(ctx, "global quick capture from Edge", {external: true, keys: ["ControlKey", "ShiftKey", "F9"]});

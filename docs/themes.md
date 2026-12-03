@@ -51,7 +51,6 @@ Jotiva 将 **「整套外观主题」** 和 **「个人排版偏好」** 拆开�
   --jot-color-on-accent: #ffffff;
   --jot-color-sidebar: #f5f2fa;
   --jot-editor-scale: 1.15;
-  --jot-quick-scale: 1.08;
   --jot-sidebar-width: clamp(12rem, 24%, 17rem);
 }
 
@@ -67,11 +66,24 @@ Jotiva 将 **「整套外观主题」** 和 **「个人排版偏好」** 拆开�
 | --- | --- |
 | **基础配色** | `--jot-color-bg`、`--jot-color-text`、`--jot-color-muted`、`--jot-color-hover`、`--jot-color-active`、`--jot-color-line`、`--jot-color-backdrop` |
 | **强调与焦点** | `--jot-color-accent`、`--jot-color-accent-fill`、`--jot-color-on-accent`、`--jot-color-focus`、`--jot-focus-ring` |
-| **布局与字号** | `--jot-color-chrome`、`--jot-color-sidebar`、`--jot-sidebar-width`、`--jot-outline-width`、`--jot-font-base`、`--jot-editor-scale`、`--jot-quick-scale` |
-| **正文与稿纸** | `--jot-editor-font-family`、`--jot-editor-font-size`、`--jot-quick-font-size`、`--jot-editor-pad-inline`、`--jot-color-rule-paper`、`--jot-editor-heading-ratio-1`–`6` |
+| **布局与字号** | `--jot-color-chrome`、`--jot-color-sidebar`、`--jot-sidebar-width`、`--jot-outline-width`、`--jot-font-base`、`--jot-editor-scale` |
+| **正文与稿纸** | `--jot-editor-font-family`、`--jot-editor-font-size`、`--jot-editor-pad-inline`、`--jot-color-rule-paper`、`--jot-editor-heading-ratio-1`–`6` |
 | **代码块与引用** | `--jot-color-surface`（行内代码底色）、`--jot-color-quote`、`--jot-color-line-strong` |
 | **Mermaid 图表** | 流程图/时序图等自动映射 `--jot-color-surface`、`--jot-color-accent`、`--jot-color-text`、`--jot-color-muted`；多系列图（饼图/Git/思维导图/时间线）使用 `--jot-color-series-1` 至 `12` |
 | **窗口与局部范围** | `.jot-workspace`、`.jot-document-window`、`.jot-quick`、`.jot-titlebar`、`.jot-sidebar`、`.jot-settings`、`.jot-editor[data-jot-context="workspace"]`、`.jot-editor[data-jot-context="quick"]` |
 
 > [!NOTE]
 > 拖动主窗分隔条保存栏宽后，会优先使用你拖出的宽度；双击分隔条可恢复主题默认宽度。请尽量基于上述公开 token 编写样式，编辑器内部生成的节点类名可能随版本调整。
+
+### Windows 和 Linux 的主窗口标志
+
+左上角的 `.jot-titlebar-logo` 默认跟随标题栏的辅助文字颜色。可以在主题或「全局样式微调」中分别设置图案和底色。
+
+```css
+:root {
+  --jot-color-titlebar-logo-fg: #6760ad;
+  --jot-color-titlebar-logo-bg: #ebe7f5;
+}
+```
+
+要隐藏标志，在 `:root` 中设置 `--jot-titlebar-logo-display: none;`。隐藏后会收起标志占用的空间，应用菜单仍可使用。

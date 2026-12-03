@@ -1,19 +1,30 @@
 //! Compile-time selection of the desktop adapter. All three targets implement the same contracts.
 mod contract;
-pub(crate) use contract::{FileManager, HostBackend};
+mod credentials;
+pub(crate) use contract::{
+    CredentialStore, DesktopIntegration, FileManager, HostBackend, ShortcutBackend, StorageBackend,
+    WindowPlatform,
+};
+pub(crate) use credentials::{CredentialError, CredentialKind, FILING_KEY_ACCOUNT, KeyAction};
 
 #[cfg_attr(target_os = "macos", path = "macos/mod.rs")]
 #[cfg_attr(windows, path = "windows/mod.rs")]
 #[cfg_attr(target_os = "linux", path = "linux/mod.rs")]
 mod native;
-pub(crate) use native::*;
+pub(crate) use native::Native;
+#[cfg(target_os = "macos")]
+pub(crate) use native::dialogs::choose_export;
+#[cfg(windows)]
+pub(crate) use native::system_window_menu;
+#[cfg(target_os = "macos")]
+pub(crate) use native::{file_drop, menu};
 
 #[cfg(not(target_os = "macos"))]
-mod shared;
+mod tauri_std;
 #[cfg(not(target_os = "macos"))]
-pub(crate) use shared::{
-    builder, dialogs, filing, geometry, shortcuts, startup_files, system_font_size, window,
-};
+pub(crate) use tauri_std::dialogs::choose_export;
+#[cfg(not(target_os = "macos"))]
+pub(crate) use tauri_std::geometry;
 
 #[cfg(unix)]
 mod unix_storage;

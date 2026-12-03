@@ -7,13 +7,49 @@ use std::{collections::BTreeMap, fs, io, path::PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::storage::write_json;
-use shortcuts::Bindings;
+use shortcuts::{Bindings, Capture};
 
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+const STANDALONE_KEY: &str = "Alt+Shift+Space";
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge {
+    #[default]
+    Right,
+    Left,
+}
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Close {
+    #[default]
+    Dismiss,
+    Collapse,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct NotePreferences {
+    pub dock_edge: Edge,
+    pub close: Close,
+}
+impl Default for NotePreferences {
+    fn default() -> Self {
+        Self {
+            dock_edge: Edge::Right,
+            close: Close::Dismiss,
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
-    pub quick: String,
+    #[serde(default)]
+    pub notes: NotePreferences,
+    pub quick: Option<String>,
     pub search: Option<String>,
+    pub standalone: Option<String>,
+    pub focus_note: Option<String>,
     pub dock: Option<String>,
     #[serde(default)]
     pub local: BTreeMap<String, Option<String>>,
@@ -22,20 +58,24 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            quick: "Control+Shift+Space".into(),
-            search: None,
-            dock: None,
+            notes: NotePreferences::default(),
+            quick: Some("Control+Shift+Space".into()),
+            search: Some("Control+Shift+KeyK".into()),
+            standalone: Some(STANDALONE_KEY.into()),
+            focus_note: Some("Control+Shift+KeyJ".into()),
+            dock: Some("Control+Shift+KeyD".into()),
             local: BTreeMap::new(),
         }
     }
 }
 
+#[derive(Clone)]
 pub struct Settings {
     file: PathBuf,
     pub preferences: Preferences,
     pub bindings: Bindings,
     pub shortcut_error: Option<String>,
-    pub recording: bool,
+    pub capture: Capture,
 }
 
 impl Settings {
@@ -45,20 +85,27 @@ impl Settings {
             Err(err) if err.kind() == io::ErrorKind::NotFound => Preferences::default(),
             Err(err) => return Err(err.into()),
         };
-        // The quick-note menu now uses the registered global shortcut.
-        preferences.local.remove("quickNote");
+        // The active-notes scope now uses the regular search shortcut.
+        preferences.local.remove("overview");
         let bindings = Bindings::parse(&preferences)?;
+        bindings.preserve_custom_shortcuts(&mut preferences);
         Ok(Self {
             file,
             preferences,
             bindings,
             shortcut_error: None,
-            recording: false,
+            capture: Capture::default(),
         })
     }
 
-    pub fn install(&mut self) {
-        self.shortcut_error = self.bindings.install().err();
+    pub fn update_notes(&mut self, notes: NotePreferences) -> Result<(), String> {
+        let next = Preferences {
+            notes,
+            ..self.preferences.clone()
+        };
+        write_json(&self.file, &next).map_err(|e| e.to_string())?;
+        self.preferences = next;
+        Ok(())
     }
 
     pub fn update(&mut self, preferences: Preferences) -> Result<(), String> {
@@ -82,5 +129,26 @@ impl Settings {
         self.bindings = next;
         self.shortcut_error = None;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loading_settings_discards_the_retired_overview_shortcut() {
+        let file =
+            std::env::temp_dir().join(format!("jot-shortcuts-{}.json", uuid::Uuid::new_v4()));
+        fs::write(
+            &file,
+            r#"{"search":null,"local":{"overview":"Control+Shift+F8","search":null}}"#,
+        )
+        .unwrap();
+        let settings = Settings::load(file.clone());
+        fs::remove_file(file).unwrap();
+        let preferences = settings.unwrap().preferences;
+        assert_eq!(preferences.local, BTreeMap::from([("search".into(), None)]));
+        shortcuts::validate_local(&preferences).unwrap();
     }
 }

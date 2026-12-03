@@ -1,18 +1,19 @@
+import * as api from "../../api";
+import type { TerminalLocation } from "../../api/windows";
 import { onAppearanceChange } from "../../appearance/preferences";
-import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { localized, bindLabel, t } from "../../i18n";
 import { displayPath, desktopPlatform } from "../../desktop/platform";
-import { notes } from "../../desktop/ipc";
+import { notes } from "../../api";
 import { icon, iconButton } from "../../ui/chrome";
 import { fileDialog } from "../../ui/file-dialog";
-import { popupMenu } from "../../ui/context-menu";
+import { popupMenu } from "../../desktop/context-menu";
 import { button, element, report } from "../../ui/dom";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
 
-export type TerminalLocation = { kind: "document"; id: number | null } | { kind: "workspace"; path: string } | { kind: "archive"; folder: number | null };
+
 export type OpenTerminal = (location?: TerminalLocation) => Promise<void>;
 
 interface Session {
@@ -83,6 +84,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
   let opening = Promise.resolve();
   function resize() {
     if (!panel.hidden && active?.screen.clientWidth && active.screen.clientHeight) active.fit.fit();
+    list.setAttribute("aria-orientation", list.parentNode === bar || getComputedStyle(list).display === "flex" ? "horizontal" : "vertical");
     handle.setAttribute("aria-valuenow", String(panel.offsetHeight));
   }
   new ResizeObserver(resize).observe(body);
@@ -144,6 +146,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
     visible(true);
     update();
     resize();
+    s.tab.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (focusTab || !s.live) s.tab.focus(); else s.client.focus();
   }
   async function rename(s: Session) {
@@ -160,9 +163,10 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
     const index = entries.findIndex(s => s.tab === event.target);
     if (index < 0) return;
     let next: Session;
+    const horizontal = list.getAttribute("aria-orientation") === "horizontal";
     switch (event.key) {
-      case "ArrowDown": next = entries[(index + 1) % entries.length]; break;
-      case "ArrowUp": next = entries[(index + entries.length - 1) % entries.length]; break;
+      case horizontal ? "ArrowRight" : "ArrowDown": next = entries[(index + 1) % entries.length]; break;
+      case horizontal ? "ArrowLeft" : "ArrowUp": next = entries[(index + entries.length - 1) % entries.length]; break;
       case "Home": next = entries[0]; break;
       case "End": next = entries[entries.length - 1]; break;
       case "F2":
@@ -181,7 +185,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
   async function pump(s: Session) {
     try {
       while (s.live) {
-        const bytes = new Uint8Array(await invoke<ArrayBuffer>("read_terminal", { id: s.id }));
+        const bytes = new Uint8Array(await api.readTerminal({ id: s.id }));
         if (!bytes.length || !s.live) break;
         await new Promise<void>(done => s.client.write(bytes, done));
       }
@@ -191,7 +195,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
         s.live = false;
         s.client.options.disableStdin = true;
         update();
-        await invoke("close_terminal", {id: s.id}).catch(report);
+        await api.closeTerminal({id: s.id}).catch(report);
       }
     }
   }
@@ -205,7 +209,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
         const recent = mostRecent(matching);
         if (recent) { activate(recent); return; }
       }
-      const {id, shell, directory, fileName} = await invoke<{ id: number; shell: string; directory: string; fileName: string | null }>("open_terminal", { location, cols:80, rows:24 });
+      const {id, shell, directory, fileName} = await api.openTerminal({ location, cols:80, rows:24 });
       const screen = element("div", "terminal-screen");
       const client = new Terminal({ ...appearanceOptions(), cursorBlink: true, scrollback: 3000, minimumContrastRatio: 4.5 });
       const fit = new FitAddon();
@@ -240,10 +244,10 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
         client.open(screen);
         let writes = Promise.resolve();
         client.onData(data => {
-          writes = writes.then(async () => { if (s.live) await invoke("write_terminal", {id, data}); })
+          writes = writes.then(async () => { if (s.live) await api.writeTerminal({id, data}); })
             .catch(e => { if (s.live) report(e); });
         });
-        client.onResize(({cols, rows}) => { if (s.live) void invoke("resize_terminal", {id, cols, rows}).catch(e => { if (s.live) report(e); }); });
+        client.onResize(({cols, rows}) => { if (s.live) void api.resizeTerminal({id, cols, rows}).catch(e => { if (s.live) report(e); }); });
         list.append(row);
         sessions.set(id, s);
         activate(s);
@@ -253,7 +257,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
         row.remove();
         screen.remove();
         client.dispose();
-        await invoke("close_terminal", {id});
+        await api.closeTerminal({id});
         throw e;
       }
     });
@@ -274,7 +278,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
       update();
       hide();
     }
-    if (running) await invoke("close_terminal", { id: s.id });
+    if (running) await api.closeTerminal({ id: s.id });
   }
   async function toggle() {
     await opening;
@@ -302,7 +306,7 @@ export function terminalPanel(parent: HTMLElement, toggleButton: HTMLButtonEleme
       const card = !row.dataset.file && row.dataset.note ? await notes.card(Number(row.dataset.note)) : undefined;
       const path = row.dataset.file || card?.file || card?.archivePath;
       if (!path || !s.live || s !== active) return;
-      if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/u.test(path)) throw Error(t("路径包含终端控制字符"));
+      if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/u.test(path)) throw Error(t("文件夹路径包含特殊字符，无法在终端中打开"));
       s.client.focus();
       s.client.paste(desktopPlatform.quoteShellPath(displayPath(path)));
     })().catch(report);

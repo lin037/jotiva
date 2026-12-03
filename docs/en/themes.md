@@ -51,7 +51,6 @@ For themes or **Global CSS tweaks** that work reliably across presets, override 
   --jot-color-on-accent: #ffffff;
   --jot-color-sidebar: #f5f2fa;
   --jot-editor-scale: 1.15;
-  --jot-quick-scale: 1.08;
   --jot-sidebar-width: clamp(12rem, 24%, 17rem);
 }
 
@@ -67,11 +66,24 @@ For themes or **Global CSS tweaks** that work reliably across presets, override 
 | --- | --- |
 | **Core palette** | `--jot-color-bg`, `--jot-color-text`, `--jot-color-muted`, `--jot-color-hover`, `--jot-color-active`, `--jot-color-line`, `--jot-color-backdrop` |
 | **Accent & focus** | `--jot-color-accent`, `--jot-color-accent-fill`, `--jot-color-on-accent`, `--jot-color-focus`, `--jot-focus-ring` |
-| **Layout & scale** | `--jot-color-chrome`, `--jot-color-sidebar`, `--jot-sidebar-width`, `--jot-outline-width`, `--jot-font-base`, `--jot-editor-scale`, `--jot-quick-scale` |
-| **Editor & paper** | `--jot-editor-font-family`, `--jot-editor-font-size`, `--jot-quick-font-size`, `--jot-editor-pad-inline`, `--jot-color-rule-paper`, `--jot-editor-heading-ratio-1`–`6` |
+| **Layout & scale** | `--jot-color-chrome`, `--jot-color-sidebar`, `--jot-sidebar-width`, `--jot-outline-width`, `--jot-font-base`, `--jot-editor-scale` |
+| **Editor & paper** | `--jot-editor-font-family`, `--jot-editor-font-size`, `--jot-editor-pad-inline`, `--jot-color-rule-paper`, `--jot-editor-heading-ratio-1`–`6` |
 | **Code & quotes** | `--jot-color-surface` (inline code background), `--jot-color-quote`, `--jot-color-line-strong` |
 | **Mermaid diagrams** | Flowcharts and sequence diagrams map `--jot-color-surface`, `--jot-color-accent`, `--jot-color-text`, and `--jot-color-muted`; multi-series charts (pie, git, mindmap, timeline) use `--jot-color-series-1` through `12` |
 | **Windows & contexts** | `.jot-workspace`, `.jot-document-window`, `.jot-quick`, `.jot-titlebar`, `.jot-sidebar`, `.jot-settings`, `.jot-editor[data-jot-context="workspace"]`, `.jot-editor[data-jot-context="quick"]` |
 
 > [!NOTE]
 > Dragging a pane divider saves a custom pane width that overrides theme defaults; double-click the divider to reset it. Rely on the public tokens above rather than internal editor DOM class names, which may change between engine versions.
+
+### Main window logo on Windows and Linux
+
+The `.jot-titlebar-logo` uses the title bar's muted text color by default. Set the mark and background colors independently in a theme or in **Global CSS tweaks**.
+
+```css
+:root {
+  --jot-color-titlebar-logo-fg: #6760ad;
+  --jot-color-titlebar-logo-bg: #ebe7f5;
+}
+```
+
+Set `--jot-titlebar-logo-display: none;` on `:root` to hide the logo and reclaim its space. The application menu remains available.

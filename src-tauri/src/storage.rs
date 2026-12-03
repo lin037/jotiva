@@ -1,3 +1,4 @@
+use crate::platform::{Native, StorageBackend};
 use std::{
     fs::{self, File},
     io::{self, Write},
@@ -5,16 +6,11 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use crate::platform::storage::{copy_metadata, open_options, rename_exclusive, swap};
 use serde::Serialize;
 
 pub fn system_temporary_roots() -> Vec<PathBuf> {
     std::iter::once(std::env::temp_dir())
-        .chain(
-            crate::platform::storage::TEMP_ROOTS
-                .iter()
-                .map(PathBuf::from),
-        )
+        .chain(Native::TEMP_ROOTS.iter().map(PathBuf::from))
         .filter_map(|root| fs::canonicalize(root).ok())
         .collect()
 }
@@ -45,9 +41,18 @@ pub fn check_directory(directory: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub fn lock_library(data: &Path) -> io::Result<File> {
+pub struct LibraryLock(File);
+
+impl Drop for LibraryLock {
+    fn drop(&mut self) {
+        // A concurrently forked child may still own the open file description until exec.
+        let _ = self.0.unlock();
+    }
+}
+
+pub fn lock_library(data: &Path) -> io::Result<LibraryLock> {
     fs::create_dir_all(data)?;
-    let lock = open_options(0o600)
+    let lock = Native::open_options(0o600)
         .read(true)
         .write(true)
         .create(true)
@@ -58,7 +63,7 @@ pub fn lock_library(data: &Path) -> io::Result<File> {
             "无法独占文档库，请确认其他 Jotiva 已退出（{error}）"
         ))
     })?;
-    Ok(lock)
+    Ok(LibraryLock(lock))
 }
 
 pub fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
@@ -79,7 +84,7 @@ fn sibling(path: &Path, visible: bool) -> PathBuf {
 fn staged_file(path: &Path, mode: u32) -> io::Result<(PathBuf, File)> {
     loop {
         let temporary = sibling(path, false);
-        match open_options(mode)
+        match Native::open_options(mode)
             .write(true)
             .create_new(true)
             .open(&temporary)
@@ -116,7 +121,7 @@ pub(crate) fn create_file(path: &Path, contents: &[u8]) -> io::Result<()> {
     if let Err(error) = file
         .write_all(contents)
         .and_then(|()| file.sync_all())
-        .and_then(|()| rename_exclusive(&temporary, path))
+        .and_then(|()| Native::rename_exclusive(&temporary, path))
     {
         let _ = fs::remove_file(temporary);
         return Err(error);
@@ -179,7 +184,7 @@ pub fn check_markdown(path: &Path, expected: &str) -> io::Result<()> {
 fn move_aside(path: &Path, visible: bool) -> io::Result<PathBuf> {
     loop {
         let reserved = sibling(path, visible);
-        match rename_exclusive(path, &reserved) {
+        match Native::rename_exclusive(path, &reserved) {
             Ok(()) => return Ok(reserved),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -199,7 +204,7 @@ fn finish_removal(path: &Path, held: PathBuf, expected: &str) -> io::Result<()> 
     if check_markdown(&held, expected).is_ok() && fs::remove_file(&held).is_ok() {
         return Ok(());
     }
-    if rename_exclusive(&held, path).is_ok() {
+    if Native::rename_exclusive(&held, path).is_ok() {
         return Err(io::Error::other(format!(
             "原文件已保留在 {}",
             path.display()
@@ -214,7 +219,7 @@ fn finish_removal(path: &Path, held: PathBuf, expected: &str) -> io::Result<()> 
 
 fn exchange_markdown(temporary: &Path, path: &Path, previous: &str) -> io::Result<()> {
     // A failed replacement can leave the displaced revision at either staging path.
-    swap(temporary, path).map_err(|e| {
+    Native::swap(temporary, path).map_err(|e| {
         io::Error::other(format!(
             "无法替换 Markdown（{e}），暂存路径 {}",
             temporary.display()
@@ -227,7 +232,7 @@ fn exchange_markdown(temporary: &Path, path: &Path, previous: &str) -> io::Resul
     }
     // Preserve both versions even if a third editor changes the document during recovery.
     let copy = move_aside(temporary, true).unwrap_or_else(|_| temporary.to_owned());
-    if swap(&copy, path).is_ok() {
+    if Native::swap(&copy, path).is_ok() {
         return Err(io::Error::other(format!(
             "磁盘上的 Markdown 已更改，本次编辑保留在 {}",
             copy.display()
@@ -243,7 +248,7 @@ pub fn replace_markdown(path: &Path, previous: &str, contents: &str) -> io::Resu
     if let Some(parent) = path.parent() {
         check_directory(parent)?;
     }
-    let original = open_options(0).read(true).write(true).open(path)?;
+    let original = Native::open_options(0).read(true).write(true).open(path)?;
     let metadata = original.metadata()?;
     if !metadata.is_file() || metadata.permissions().readonly() {
         return Err(io::Error::new(
@@ -256,7 +261,7 @@ pub fn replace_markdown(path: &Path, previous: &str, contents: &str) -> io::Resu
     let prepare = (|| -> io::Result<()> {
         file.write_all(contents.as_bytes())?;
         file.set_permissions(metadata.permissions())?;
-        copy_metadata(&original, &file)?;
+        Native::copy_metadata(&original, &file)?;
         file.sync_all()?;
         check_markdown(path, previous)
     })();

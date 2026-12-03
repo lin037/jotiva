@@ -1,6 +1,7 @@
+import { createScope } from "../lib/scope";
+import * as api from "../api";
 import { t, bindLabel, localized } from "../i18n";
 import { desktopPlatform } from "./platform";
-import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { button, disclosureSummary, element } from "../ui/dom";
 import "../styles/dialog.css";
@@ -11,14 +12,14 @@ export function accessibilityHelp() {
   const guidance = element("p", undefined, localized("替换过应用时，先退出，再从安装位置打开。如果仍提示未授权，在辅助功能列表里移除旧应用的条目，用「＋」添加当前安装的这一份并打开开关。"));
   const path = element("p");
   const finder = button(localized("在 Finder 中显示这份 Jotiva"), () =>
-    invoke("reveal_file", { path: installedPath }));
+    installedPath && api.revealFile({ path: installedPath }));
   let installedPath: string | undefined;
   finder.hidden = true;
   help.append(summary, guidance, path, finder);
   help.addEventListener("toggle", async () => {
     if (!help.open || installedPath) return;
     try {
-      installedPath = await invoke<string>("running_app_path");
+      installedPath = await api.runningAppPath();
       bindLabel(path, "text", () => t("当前运行位置：") + installedPath);
       if (installedPath.includes("/AppTranslocation/")) {
         bindLabel(guidance, "text", localized("macOS 正在从隔离位置运行 Jotiva。先退出，将 Jotiva 拖进「应用程序」并从那里打开，再为安装好的 Jotiva 授权。"));
@@ -41,7 +42,7 @@ export function watchAccessibility(update: (trusted: boolean) => void | Promise<
     if (checking || stopped) return;
     checking = true;
     try {
-      const trusted = await invoke<boolean>("accessibility_trusted");
+      const trusted = await api.accessibilityTrusted();
       if (!stopped) await update(trusted);
     } catch (error) {
       if (!stopped) onError(error);
@@ -49,22 +50,24 @@ export function watchAccessibility(update: (trusted: boolean) => void | Promise<
       checking = false;
     }
   }
+  const scope = createScope();
   window.addEventListener("focus", check);
+  scope.add(() => window.removeEventListener("focus", check));
   document.addEventListener("visibilitychange", check);
   const timer = window.setInterval(check, 1000);
+  scope.add(() => document.removeEventListener("visibilitychange", check));
+  scope.add(() => window.clearInterval(timer));
   void check();
   return () => {
     stopped = true;
-    window.clearInterval(timer);
-    document.removeEventListener("visibilitychange", check);
-    window.removeEventListener("focus", check);
+    scope.dispose();
   };
 }
 
 /** Keep the requested window action pending while the user visits System Settings. */
 export async function allowWindowAccess(title: string, signal?: AbortSignal): Promise<boolean> {
   if (!desktopPlatform.usesAccessibilityPermission) return desktopPlatform.hostWindows && !signal?.aborted;
-  const trusted = await invoke<boolean>("accessibility_trusted");
+  const trusted = await api.accessibilityTrusted();
   if (signal?.aborted || trusted) return !signal?.aborted && trusted;
 
   const dialog = element("dialog", "sheet jot-dialog");
@@ -79,11 +82,11 @@ export async function allowWindowAccess(title: string, signal?: AbortSignal): Pr
   let requested = false;
   let granted = false;
   const allow = button(localized("打开辅助功能设置…"), async () => {
-    if (granted && await invoke<boolean>("accessibility_trusted")) { dialog.close("granted"); return; }
+    if (granted && await api.accessibilityTrusted()) { dialog.close("granted"); return; }
     requested = true;
     allow.disabled = true;
     try {
-      if (await invoke<boolean>("request_accessibility") && dialog.open) dialog.close("granted");
+      if (await api.requestAccessibility() && dialog.open) dialog.close("granted");
     } catch (error) {
       notice.textContent = String(error);
     } finally {
@@ -119,6 +122,6 @@ export async function allowWindowAccess(title: string, signal?: AbortSignal): Pr
       resolve(!signal?.aborted && dialog.returnValue === "granted");
     }, { once: true });
   }).finally(async () => {
-    if (requested) await invoke("finish_accessibility_request");
+    if (requested) await api.finishAccessibilityRequest();
   });
 }

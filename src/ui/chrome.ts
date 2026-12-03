@@ -1,6 +1,5 @@
 import { t, bindLabel, type Label } from "../i18n";
-import { invoke } from "@tauri-apps/api/core";
-import { button, report } from "./dom";
+import { button } from "./dom";
 
 const glyphs = {
   trash: "M3 4.5h10M6 4.5v-2h4v2M4.5 5l.6 8h5.8l.6-8M7 7v4m2-4v4",
@@ -20,13 +19,16 @@ const glyphs = {
   folderAdd: "M2 5V3.5h4L7.5 5h5A1.5 1.5 0 0 1 14 6.5v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5ZM8 7v4M6 9h4",
   search: "M10.8 10.8l2.7 2.7M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z",
   open: "M8.5 2.5h5v5m0-5-6 6m-1-4h-4v9h9v-4",
+  download: "M8 2.5v7m-2.5-2.5L8 9.5l2.5-2.5M3 10v3h10v-3",
+  retry: "M12.5 7A4.6 4.6 0 1 0 13 10m-.5-6v3.5H9",
+  inspector: "M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12ZM10 2.5v11",
   sidebar: "M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12ZM6 2.5v11",
   file: "M4 1.5h5l3 3v10H4zM9 1.5v3h3",
   folder: "M2 5V4h4l2 2h5.5l-1 6.5H2z",
-  grid: "M2.5 2.5h4v4h-4zm7 0h4v4h-4zm-7 7h4v4h-4zm7 0h4v4h-4z",
   list: "M4.5 4h9m-9 4h9m-9 4h9M2 4h.2M2 8h.2M2 12h.2",
   outline: "M2.5 3.5h11M4 6v6.5h3M4 8h3M9 8h4.5M9 12.5h4.5",
   settings: "M6.9 2h2.2l.4 1.5 1.1.6 1.5-.4 1.1 1.9-1.1 1.1v1.4l1.1 1.1-1.1 1.9-1.5-.4-1.1.6-.4 1.5H6.9l-.4-1.5-1.1-.6-1.5.4-1.1-1.9 1.1-1.1V6.7L2.8 5.6l1.1-1.9 1.5.4 1.1-.6ZM10 7.4a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
+  help: "M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM6.3 6.2a1.7 1.7 0 1 1 2.8 1.3C8.4 8 8 8.3 8 9M8 11h.01",
   window: "M2.5 3h11v10h-11zM2.5 6h11",
   keys: "M2 4h12v8H2zM4.5 6.5h.2m2.2 0h.2m2.2 0h.2m2.2 0h.2m-7 3h6",
   appearance: "M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM8 1.5V3m0 10v1.5M1.5 8H3m10 0h1.5M3.4 3.4l1.1 1.1m7 7 1.1 1.1M3.4 12.6l1.1-1.1m7-7 1.1-1.1",
@@ -46,7 +48,7 @@ export function icon(icon: keyof typeof glyphs) {
 }
 
 /** The accessible name describes the action. The localized hint should fit in a few words. */
-export function iconButton(name: keyof typeof glyphs, label: Label, hint: Label, action: () => unknown, key?: string) {
+export function iconButton(name: keyof typeof glyphs, label: Label, hint: Label, action: (event: MouseEvent) => unknown, key?: string) {
   const control = button("", action, "icon-button", hint);
   bindLabel(control, "aria-label", label);
   if (key) {
@@ -99,14 +101,5 @@ export function bindWindowMenu(toggle: HTMLButtonElement, menu: HTMLElement, onE
   menu.addEventListener("focusout", event => {
     if (menu.matches(":popover-open") && event.relatedTarget instanceof Node && event.relatedTarget !== toggle
       && !menu.contains(event.relatedTarget)) menu.hidePopover();
-  });
-}
-
-export function dragOnMouseDown(region: HTMLElement) {
-  region.addEventListener("mousedown", event => {
-    if (event.button !== 0 || (event.target as Element).closest("button, input, select, [data-no-drag]")) return;
-    event.preventDefault();
-    event.stopPropagation();
-    void invoke("drag_window").catch(report);
   });
 }

@@ -1,8 +1,8 @@
+use crate::library::LibraryAccess;
 use std::{
     collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, RwLock},
 };
 
 use serde::{Deserialize, Serialize};
@@ -13,11 +13,8 @@ use super::{
     notes::{NoteId, NoteLocation, Notes, file_stem},
     workspace::{Workspace, is_document},
 };
-use crate::platform::{FileManager, Native};
+use crate::platform::{FileManager, Native, StorageBackend};
 use crate::{events, storage::create_markdown};
-
-// Serialize native tree mutations, independently of the locks needed to look up roots or edit notes.
-static PATH_CHANGES: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -35,10 +32,8 @@ fn filename(name: &str) -> Result<&str, String> {
     if name.is_empty()
         || name.starts_with('.')
         || name.contains(['/', ':', '\\'])
-        || name
-            .chars()
-            .any(crate::platform::storage::invalid_name_char)
-        || crate::platform::storage::reserved_name(name)
+        || name.chars().any(Native::invalid_name_char)
+        || Native::reserved_name(name)
         || name.chars().any(char::is_control)
     {
         return Err("请输入有效名称，名称不能使用路径分隔符、系统保留名或非法字符".into());
@@ -291,7 +286,8 @@ fn update_paths(
             } else {
                 note.file = Some(path);
             }
-            edits.push(MetadataEdit::put(metadata, &note)?);
+            let has_file = note.disk_path().is_some_and(Path::is_file);
+            edits.push(MetadataEdit::put(metadata, &note.record(has_file))?);
             changed.push(note);
         } else {
             edits.push(MetadataEdit::change(metadata, None)?);
@@ -314,9 +310,9 @@ fn update_paths(
 }
 
 fn perform_workspace(
-    mut workspace: MutexGuard<'_, Workspace>,
-    folders: &Mutex<Folders>,
-    notes: &RwLock<Notes>,
+    workspace: &mut Workspace,
+    folders: &mut Folders,
+    notes: &mut Notes,
     source: &Path,
     action: FileAction,
 ) -> Result<FileResult, String> {
@@ -328,7 +324,6 @@ fn perform_workspace(
     };
     let to = match action {
         FileAction::CreateFile { name } => {
-            drop(workspace);
             let path = if let Some(name) = name {
                 let path = source.join(markdown_name(&name)?);
                 create_markdown(&path, "").map_err(|e| e.to_string())?;
@@ -339,13 +334,11 @@ fn perform_workspace(
             return result(path);
         }
         FileAction::CreateDirectory { name } => {
-            drop(workspace);
             let path = source.join(filename(&name)?);
             fs::create_dir(&path).map_err(|e| e.to_string())?;
             return result(path);
         }
         FileAction::Duplicate => {
-            drop(workspace);
             return result(copy_sibling(source)?);
         }
         FileAction::Rename { name } => {
@@ -365,23 +358,17 @@ fn perform_workspace(
         }
         FileAction::Trash => None,
     };
-    relocate(
-        &mut workspace,
-        &mut folders.lock().unwrap(),
-        &mut notes.write().unwrap(),
-        source,
-        to,
-    )
+    relocate(workspace, folders, notes, source, to)
 }
 
-fn notify(app: &AppHandle, removed: Vec<NoteId>, folders_changed: bool) {
+pub(crate) fn notify(app: &AppHandle, removed: Vec<NoteId>, folders_changed: bool) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if !removed.is_empty() {
-            let _ = handle.emit("desktop:notes-removed", &removed);
-            crate::desktop::notes_removed(&handle, &removed);
+            let _ = handle.emit(crate::events::NOTES_REMOVED, &removed);
+            crate::desktop::attachments::notes_removed(&handle, &removed);
         }
-        let _ = handle.emit("desktop:files-changed", ());
+        let _ = handle.emit(crate::events::FILES_CHANGED, ());
         if folders_changed {
             let _ = handle.emit(events::FOLDERS_CHANGED, ());
         }
@@ -398,30 +385,31 @@ pub async fn workspace_action(
     let result = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
         move || {
-            let _mutation = PATH_CHANGES.lock().unwrap();
-            let w = app.state::<Mutex<Workspace>>();
-            let f = app.state::<Mutex<Folders>>();
-            let n = app.state::<RwLock<Notes>>();
-            let workspace = w.lock().unwrap();
-            let source = workspace.resolve(&path)?;
-            let data = app
-                .path()
-                .app_data_dir()
-                .map_err(|e| e.to_string())?
-                .canonicalize()
-                .map_err(|e| e.to_string())?;
-            let moving_parent = matches!(
-                action,
-                FileAction::Trash | FileAction::Move { .. } | FileAction::Rename { .. }
-            ) && data.starts_with(&source);
-            let moving_into_data = match &action {
-                FileAction::Move { directory } => workspace.resolve(directory)?.starts_with(&data),
-                _ => false,
-            };
-            if source.starts_with(&data) || moving_parent || moving_into_data {
-                return Err("Jotiva 正在使用此应用数据目录".into());
-            }
-            perform_workspace(workspace, &f, &n, &source, action)
+            app.library(|data| {
+                let (workspace, folders, notes) =
+                    (&mut data.workspace, &mut data.folders, &mut data.notes);
+                let source = workspace.resolve(&path)?;
+                let data = app
+                    .path()
+                    .app_data_dir()
+                    .map_err(|e| e.to_string())?
+                    .canonicalize()
+                    .map_err(|e| e.to_string())?;
+                let moving_parent = matches!(
+                    action,
+                    FileAction::Trash | FileAction::Move { .. } | FileAction::Rename { .. }
+                ) && data.starts_with(&source);
+                let moving_into_data = match &action {
+                    FileAction::Move { directory } => {
+                        workspace.resolve(directory)?.starts_with(&data)
+                    }
+                    _ => false,
+                };
+                if source.starts_with(&data) || moving_parent || moving_into_data {
+                    return Err("Jotiva 正在使用此应用数据目录".into());
+                }
+                perform_workspace(workspace, folders, notes, &source, action)
+            })
         }
     })
     .await
@@ -435,12 +423,12 @@ pub async fn workspace_action(
 fn change_selection(
     workspace: &mut Workspace,
     folders: &mut Folders,
-    notes: &RwLock<Notes>,
+    notes: &mut Notes,
     paths: Vec<PathBuf>,
     directory: Option<PathBuf>,
     changed: &mut FileResult,
 ) -> Result<(), String> {
-    let inbox = notes.read().unwrap().inbox_directory();
+    let inbox = notes.inbox_directory();
     let data = inbox
         .parent()
         .and_then(Path::parent)
@@ -486,14 +474,7 @@ fn change_selection(
     }
     let total = moves.len();
     for (completed, (path, target)) in moves.into_iter().enumerate() {
-        let one = relocate(
-            workspace,
-            folders,
-            &mut notes.write().unwrap(),
-            &path,
-            target,
-        )
-        .map_err(|error| {
+        let one = relocate(workspace, folders, notes, &path, target).map_err(|error| {
             format!(
                 "已处理 {completed}/{total} 个文件，{}：{error}",
                 path.display()
@@ -524,20 +505,14 @@ pub async fn file_selection_action(
     };
     let handle = app.clone();
     let (result, changed) = tauri::async_runtime::spawn_blocking(move || {
-        let _mutation = PATH_CHANGES.lock().unwrap();
-        let w = handle.state::<Mutex<Workspace>>();
-        let f = handle.state::<Mutex<Folders>>();
-        let n = handle.state::<RwLock<Notes>>();
-        let mut changed = FileResult::default();
-        let result = change_selection(
-            &mut w.lock().unwrap(),
-            &mut f.lock().unwrap(),
-            &n,
-            paths,
-            directory,
-            &mut changed,
-        );
-        (result, changed)
+        handle.library(|data| {
+            let (workspace, folders, notes) =
+                (&mut data.workspace, &mut data.folders, &mut data.notes);
+            let mut changed = FileResult::default();
+            let result =
+                change_selection(workspace, folders, notes, paths, directory, &mut changed);
+            (result, changed)
+        })
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -563,15 +538,11 @@ pub async fn create_archive_note(
     let id = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
         move || {
-            let _mutation = PATH_CHANGES.lock().unwrap();
-            let f = app.state::<Mutex<Folders>>();
-            let folders = f.lock().unwrap();
-            let destination = folder.map(|id| folders.destination(id)).transpose()?;
-            app.state::<RwLock<Notes>>().write().unwrap().create_named(
-                title,
-                String::new(),
-                destination,
-            )
+            app.library(|data| {
+                let (folders, notes) = (&data.folders, &mut data.notes);
+                let destination = folder.map(|id| folders.destination(id)).transpose()?;
+                notes.create_named(title, String::new(), destination)
+            })
         }
     })
     .await
@@ -617,7 +588,7 @@ fn name_created_file(
             if candidate == source {
                 Ok(())
             } else {
-                crate::platform::storage::rename_exclusive(source, candidate)
+                Native::rename_exclusive(source, candidate)
             }
         },
     )
@@ -638,17 +609,11 @@ pub async fn name_created_document(
 ) -> Result<Option<String>, String> {
     let handle = app.clone();
     let adjusted = tauri::async_runtime::spawn_blocking(move || {
-        let _mutation = PATH_CHANGES.lock().unwrap();
-        let w = handle.state::<Mutex<Workspace>>();
-        let f = handle.state::<Mutex<Folders>>();
-        let n = handle.state::<RwLock<Notes>>();
-        name_created_file(
-            &mut w.lock().unwrap(),
-            &mut f.lock().unwrap(),
-            &mut n.write().unwrap(),
-            id,
-            &name,
-        )
+        handle.library(|data| {
+            let (workspace, folders, notes) =
+                (&mut data.workspace, &mut data.folders, &mut data.notes);
+            name_created_file(workspace, folders, notes, id, &name)
+        })
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -664,15 +629,12 @@ pub async fn note_action(app: AppHandle, id: NoteId, action: NoteAction) -> Resu
     let renamed = matches!(action, NoteAction::Rename { .. });
     let (id, removed) = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
-        move || -> Result<_, String> {
-            let _mutation = PATH_CHANGES.lock().unwrap();
-            let w = app.state::<Mutex<Workspace>>();
-            let f = app.state::<Mutex<Folders>>();
-            let n = app.state::<RwLock<Notes>>();
-            let mut workspace = w.lock().unwrap();
-            let mut folders = f.lock().unwrap();
-            let mut notes = n.write().unwrap();
-            manage_note(&mut workspace, &mut folders, &mut notes, id, action)
+        move || {
+            app.library(|data| {
+                let (workspace, folders, notes) =
+                    (&mut data.workspace, &mut data.folders, &mut data.notes);
+                manage_note(workspace, folders, notes, id, action)
+            })
         }
     })
     .await

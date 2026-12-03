@@ -1,13 +1,14 @@
+import type { GlobalAction, LocalBindings } from "../api/settings";
+import { onDesktopEvent, events } from "../api/events";
+import * as api from "../api";
 import { t, bindLabel } from "../i18n";
 import { desktopPlatform } from "./platform";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import commandRows from "./shortcut-commands.json";
 import editorRows from "./shortcut-editor.json";
 import referenceRows from "./shortcut-reference.json";
 import { report } from "../ui/dom";
 
-export interface ShortcutCommand { id: string; label: string; group: string; key: string | null; desktopKey?: string | null; menu?: string; editor?: string }
+export interface ShortcutCommand { id: string; label: string; group: string; key: string | null; desktopKey?: string | null; menu?: string; editor?: string; noteWindow?: boolean }
 export const commands: ShortcutCommand[] = [...commandRows, ...editorRows].map((row: ShortcutCommand) => {
   const key = desktopPlatform.shortcutSymbols ? row.key : row.desktopKey ?? row.key;
   return {...row, key: key?.replace("Primary", desktopPlatform.primary) ?? null};
@@ -16,14 +17,11 @@ export const fixedShortcuts = referenceRows.flatMap(row => {
   const key = desktopPlatform.shortcutSymbols ? row.key : "desktopKey" in row ? row.desktopKey : row.key.replace(/⌘/g, "Ctrl+").replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌃/g, "Ctrl+").replace(/↩/g,"Enter");
   return key ? [{...row, key}] : [];
 });
-export const globalActions = [["quick", "新建便签"], ["search", "查找便签和文档"], ["dock", "靠右收拢 / 还原"]] as const;
-export type GlobalAction = typeof globalActions[number][0];
-export type LocalBindings = Record<string, string | null>;
-export type GlobalBindings = Record<GlobalAction, string | null> & { quick: string; local?: LocalBindings };
+export const globalActions = [["quick", "新建全局便签"], ["standalone", "为当前应用新建贴靠便签"], ["focusNote", "切到当前应用的便签"], ["search", "查找便签和文档"], ["dock", "靠边收起 / 展开"]] as const satisfies ReadonlyArray<readonly [GlobalAction, string]>;
 const byId = new Map(commands.map(row => [row.id, row]));
 const listeners = new Set<(bindings: LocalBindings) => void>();
 let local: LocalBindings = {};
-let quickShortcut = "Control+Shift+Space";
+let dockShortcut: string | null = null;
 let actions = new Map<string, string>();
 
 const symbols: Record<string, string> = {
@@ -33,7 +31,7 @@ const symbols: Record<string, string> = {
   ArrowRight:"→", ArrowUp:"↑", ArrowDown:"↓",
 };
 const modifiers = ["Control", "Alt", "Shift", "Super"];
-function normalized(chord: string): string {
+export function normalized(chord: string): string {
   const parts = chord.split("+");
   const key = parts.pop()!;
   const mods = parts.map(part => ({ctrl:"Control", control:"Control", option:"Alt", alt:"Alt",
@@ -52,7 +50,7 @@ export function effectiveShortcut(id: string, overrides: LocalBindings = local) 
 export function applyLocalShortcuts(overrides: LocalBindings) {
   local = overrides;
   actions = new Map();
-  for (const {id} of commandRows) {
+  for (const {id} of [...commandRows, {id:"command.palette"}]) {
     const key = effectiveShortcut(id);
     if (key) actions.set(normalized(key), id);
   }
@@ -67,7 +65,7 @@ export function onLocalShortcuts(listener: (bindings: LocalBindings) => void) {
 }
 function updateHint(element: HTMLElement) {
   const id = element.dataset.shortcutAction!;
-  const key = id === "quick" ? quickShortcut : effectiveShortcut(id);
+  const key = id === "dock" ? dockShortcut : effectiveShortcut(id);
   if (element.tagName === "KBD") {
     element.textContent = key ? shortcutLabel(key) : "";
     element.hidden = !key;
@@ -87,20 +85,20 @@ export function shortcutHint<T extends HTMLElement>(element: T, action: string):
 }
 export async function loadLocalShortcuts() {
   let updated = false;
-  let quickUpdated = false;
+  let dockUpdated = false;
   await Promise.all([
-    listen<string>("desktop:quick-shortcut-changed", ({payload}) => {
-      quickUpdated = true;
-      quickShortcut = payload;
-      document.querySelectorAll<HTMLElement>('[data-shortcut-action="quick"]').forEach(updateHint);
+    onDesktopEvent(events.dockShortcutChanged, ({payload}) => {
+      dockUpdated = true;
+      dockShortcut = payload;
+      document.querySelectorAll<HTMLElement>('[data-shortcut-action="dock"]').forEach(updateHint);
     }),
-    listen<LocalBindings>("desktop:shortcuts-changed", ({payload}) => {
+    onDesktopEvent(events.shortcutsChanged, ({payload}) => {
       updated = true;
       applyLocalShortcuts(payload);
     }),
   ]);
-  const {preferences} = await invoke<{preferences: GlobalBindings}>("read_settings");
-  if (!quickUpdated) quickShortcut = preferences.quick;
+  const {preferences} = await api.readSettings();
+  if (!dockUpdated) dockShortcut = preferences.dock;
   if (!updated) applyLocalShortcuts(preferences.local ?? {});
 }
 
@@ -115,26 +113,27 @@ export function matchesShortcut(event: KeyboardEvent, id: string) {
 export function recordedShortcut(event: KeyboardEvent, global = false) {
   const func = /^F([1-9]|1[0-9]|20)$/.test(event.code);
   if (!event.ctrlKey && !event.altKey && !event.metaKey && (global || !func)) return;
-  if (!func && !/^(Key[A-Z]|Digit[0-9]|Space|Enter|Tab|Comma|Period|Slash|Backslash|Minus|Equal|BracketLeft|BracketRight|Backquote|Semicolon|Quote|Arrow(Up|Down|Left|Right)|Backspace)$/.test(event.code)) return;
+  if (!func && !/^(Key[A-Z]|Digit[0-9]|Space|Enter|Tab|PageUp|PageDown|Comma|Period|Slash|Backslash|Minus|Equal|BracketLeft|BracketRight|Backquote|Semicolon|Quote|Arrow(Up|Down|Left|Right)|Backspace)$/.test(event.code)) return;
   return chordForEvent(event);
 }
 
-type Handler = () => unknown;
+type Handler = (event: KeyboardEvent) => unknown;
 export function bindWindowShortcuts(handlers: Partial<Record<string, Handler>>, escape?: Handler) {
   const dispatch = (event: KeyboardEvent, capture: boolean) => {
     if (event.defaultPrevented || event.repeat || event.isComposing || document.querySelector("dialog[open]")) return;
     const chord = chordForEvent(event);
     const action = actions.get(chord);
+    const search = action === "search" || action === "command.palette";
+    if (!search && event.target instanceof Element && event.target.closest('[data-window-shortcuts="search"]')) return;
     // Respect local remaps before the editor handles its context-specific keys.
-    // An attached note also needs Command-Enter before the editor consumes it.
     if (action !== "terminal" && event.target instanceof Element && event.target.closest(".terminal-screen")) return;
-    const beforeEditor = action === "terminal" || action === "returnHost" || !!(action && local[action]);
+    const beforeEditor = search || action === "terminal" || action === "nextTab" || action === "previousTab" || action === "returnHost" || !!(action && local[action]);
     if (capture !== beforeEditor) return;
     const handle = action ? handlers[action] : chord === "Escape" ? escape : undefined;
     if (!handle) return;
     event.preventDefault();
     if (capture) event.stopPropagation();
-    void Promise.resolve().then(handle).catch(report);
+    void Promise.resolve().then(() => handle(event)).catch(report);
   };
   window.addEventListener("keydown", event => dispatch(event, true), true);
   window.addEventListener("keydown", event => dispatch(event, false));

@@ -35,8 +35,10 @@
   .settings-tab:hover:not([aria-current]) { background: var(--jot-color-hover); color: var(--jot-color-text); }
   .settings-content { min-width: 0; overflow: auto; }
   .settings-page { padding: var(--jot-space-6); }
-  .settings-page h1 { font-size: var(--jot-type-title); font-weight: var(--jot-weight-semibold); margin: 0 0 var(--jot-space-5); }
+  .settings-page-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--jot-space-3); margin-bottom: var(--jot-space-5); }
+  .settings-page h1 { font-size: var(--jot-type-title); font-weight: var(--jot-weight-semibold); margin: 0; }
   .settings-page h2 { font-size: var(--jot-type-body); font-weight: var(--jot-weight-semibold); margin: 0 0 var(--jot-space-2); }
+  .settings-page .jot-title-with-help > h2 { margin: 0; }
   .settings-group {
     min-width: 0;
     margin: 0 0 var(--jot-space-5);
@@ -65,22 +67,61 @@
     gap: var(--jot-space-2) var(--jot-space-4);
     padding-block: var(--jot-space-4);
   }
-  .settings-action-copy, .shortcut-actions > input { flex: 1 1 13rem; min-width: 0; }
+  .settings-action-copy { flex: 1 1 13rem; min-width: 0; }
   .settings-action-copy > :first-child, .settings-update > p { margin: 0; }
   .settings-action-copy > p { margin: var(--jot-space-1) 0 0; }
   .settings-action-copy > p:empty { margin: 0; }
   .settings-action-card > .settings-field-controls, .shortcut-actions > .settings-field-controls { margin-inline-start: auto; }
   .settings-save-actions { margin-block-end: var(--jot-space-2); }
   .settings-save-actions > [role="status"] { flex: 1; min-width: 0; margin: 0; }
-  .shortcut-actions > [role="status"] { flex-basis: 100%; margin: 0; }
+  .shortcut-actions > [role="status"], .settings-field > .shortcut-status { flex-basis: 100%; margin: 0; }
+  .settings-field > .shortcut-conflict-actions { flex-basis: 100%; }
+  :is(.shortcut-status, .shortcut-conflict-actions):empty { display: none; }
   .settings-update { display: grid; gap: var(--jot-space-2); padding-block: var(--jot-space-4); }
   .settings-update > .settings-field-controls:not(:has(> button:not([hidden]))) { display: none; }
   .settings-field input, .settings-field select { width: auto; min-inline-size: 0; max-width: 100%; }
   .settings-field select { overflow: hidden; text-overflow: ellipsis; }
-  .settings-field input[type="number"] { width: 4rem; }
+  .settings-field input[type="number"] { width: 4rem; appearance: textfield; }
+  .settings-field input[type="number"]::-webkit-inner-spin-button,
+  .settings-field input[type="number"]::-webkit-outer-spin-button { display: none; }
   .settings-field input[type="checkbox"] { accent-color: var(--jot-color-accent); }
   .settings-detail { font-size: var(--jot-type-small); margin: var(--jot-space-2) 0; overflow-wrap: anywhere; }
-  .shortcut-actions { position: sticky; top: 0; z-index: 1; }
+  .settings-filing-disclosure { margin-block: 0 var(--jot-space-2); }
+  .settings-mode-tabs {
+    display: flex;
+    gap: var(--jot-space-1);
+    padding: var(--jot-space-1);
+    border-radius: var(--jot-radius);
+    background: var(--jot-color-hover);
+  }
+  .settings-mode-tabs button { flex: 1; border: 0; background: transparent; white-space: nowrap; }
+  .settings-mode-tabs button[aria-selected="true"] { color: var(--jot-color-text); background: var(--jot-color-bg); }
+  .settings-filing-provider > .settings-field:first-child { border-top: var(--jot-line-width) solid var(--jot-color-line); }
+  .settings-filing-warning {
+    padding: var(--jot-space-2) var(--jot-space-3);
+    border-inline-start: 2px solid var(--jot-color-error);
+    border-radius: var(--jot-radius-small);
+    background: color-mix(in srgb, var(--jot-color-error) 8%, var(--jot-color-chrome));
+  }
+  .settings-filing-error { color: var(--jot-color-error); }
+  .settings-filing :is(#filing-endpoint, #filing-model) { inline-size: 18rem; }
+  .settings-filing-key { display: grid; justify-items: end; gap: var(--jot-space-1); }
+  .settings-filing-key p { margin: 0; text-align: end; }
+  .settings-filing-preferences { display: grid; justify-content: stretch; }
+  .settings-filing-preferences textarea { width: 100%; min-width: 0; resize: vertical; }
+  .settings-filing-actions { justify-content: flex-start; }
+  .shortcut-actions { position: sticky; top: 0; z-index: 1; gap: var(--jot-space-2) var(--jot-space-3); }
+  .shortcut-actions > select { width: auto; min-width: 0; max-width: 100%; }
+  .shortcut-search { position: relative; flex: 1 1 12rem; min-width: 0; }
+  .shortcut-search input { width: 100%; padding-inline-end: calc(var(--jot-control-height) + var(--jot-space-2)); }
+  .shortcut-search .icon-button {
+    position: absolute;
+    inset-inline-end: var(--jot-space-1);
+    inset-block-start: 50%;
+    translate: 0 -50%;
+  }
+  .shortcut-reset.jot-button { margin-inline-start: auto; color: var(--jot-color-muted); border-color: transparent; background: transparent; }
+  .shortcut-reset.jot-button:hover { color: var(--jot-color-text); background: var(--jot-color-hover); }
   .recording-key { min-width: 4.4rem; }
   .recording-key[aria-pressed="true"] { border-color: var(--jot-color-accent); }
   .settings-key { font: var(--jot-type-body)/1 var(--jot-font-ui); color: var(--jot-color-muted); }
@@ -154,4 +195,9 @@
   .settings-heading-samples label { font: var(--jot-weight-semibold) 1em/1.2 var(--jot-editor-font-family); font-size: calc(var(--jot-editor-font-size) * var(--sample-heading-size)); }
   .settings-heading-samples .settings-field-controls { flex-wrap: nowrap; }
   .settings-heading-samples .settings-field input { width: 4.4rem; font-variant-numeric: tabular-nums; }
+}
+
+@layer jot-ui {
+  .settings-autosave { margin:0; text-align:end; font-size:var(--jot-type-small); }
+  .permission-enabled { color:var(--jot-color-success, #29784c); }
 }

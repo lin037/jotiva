@@ -1,6 +1,10 @@
+use crate::library::LibraryAccess;
+use crate::platform::DesktopIntegration;
+use crate::platform::WindowPlatform;
 // Extra notes have stable native window identities. A hidden WebView
 // may be reclaimed without losing the note's host, geometry or presentation.
 use super::*;
+use tauri::LogicalSize;
 
 pub(super) struct NoteWindow {
     pub host: Option<HostId>,
@@ -8,10 +12,9 @@ pub(super) struct NoteWindow {
     pub pinned: bool,
     pub visible: bool,
     pub dragged: bool,
-    pub search: Option<bool>,
+    pub search: bool,
     pub position: LogicalPosition<f64>,
-    pub edit_size: Option<LogicalSize<f64>>,
-    pub summary_size: Option<LogicalSize<f64>>,
+    pub size: NoteSize,
     pub epoch: u64,
     pub(super) focus: Option<bool>,
     painted: Option<bool>,
@@ -20,17 +23,20 @@ pub(super) struct NoteWindow {
 }
 
 impl NoteWindow {
-    fn new(host: Option<HostId>, position: LogicalPosition<f64>, expanded: bool) -> Self {
+    pub(super) fn new(
+        host: Option<HostId>,
+        position: LogicalPosition<f64>,
+        expanded: bool,
+    ) -> Self {
         Self {
             host,
             expanded,
             pinned: false,
             visible: false,
             dragged: false,
-            search: None,
+            search: false,
             position,
-            edit_size: None,
-            summary_size: None,
+            size: NoteSize::default(),
             epoch: 0,
             focus: None,
             painted: None,
@@ -40,18 +46,18 @@ impl NoteWindow {
     }
 
     pub fn needs_visibility(&self, active: Option<HostId>, docked: bool) -> bool {
-        self.host.is_none() || self.pinned || (self.host == active && !docked)
+        // While docked, following the host must not reopen a pinned note the user put away.
+        self.host.is_none()
+            || (self.pinned && (!docked || self.visible))
+            || (self.host == active && !docked)
     }
 
-    pub fn view(&self, id: NoteId, notes: &Notes) -> QuickView {
+    pub fn view(&self, id: NoteId, notes: &Notes, from_dock: bool) -> QuickView {
         let view = if !self.visible {
             View::Hidden
-        } else if let Some(tiled) = self.search {
-            View::Search {
-                tiled,
-                host: self.host,
-            }
-        } else if self.expanded {
+        } else if self.search {
+            View::Search { host: self.host }
+        } else if self.expanded || from_dock {
             View::Edit {
                 id,
                 cursor: self.cursor.clone(),
@@ -62,8 +68,7 @@ impl NoteWindow {
         } else {
             notes.card(id).map_or(View::Hidden, |note| View::Summary {
                 note,
-                docked: false,
-                rail: None,
+                pinned: self.pinned,
             })
         };
         QuickView {
@@ -90,7 +95,7 @@ pub(super) fn open(
                 .map(|t| t.screen)
         };
         let position = if let Some(parent) = parent {
-            let at = host::window_origin(parent).map_err(|e| e.to_string())?;
+            let at = crate::platform::Native::window_origin(parent).map_err(|e| e.to_string())?;
             let size = parent
                 .outer_size()
                 .map_err(|e| e.to_string())?
@@ -107,16 +112,13 @@ pub(super) fn open(
                 && let Some(primary) = app.get_webview_window(windows::QUICK)
                 && primary.is_visible().map_err(|e| e.to_string())?
             {
-                occupied.push(host::window_origin(&primary).map_err(|e| e.to_string())?);
+                occupied.push(
+                    crate::platform::Native::window_origin(&primary).map_err(|e| e.to_string())?,
+                );
             }
-            let scale = app
-                .state::<Mutex<crate::settings::appearance::Appearance>>()
-                .lock()
-                .unwrap()
-                .scale()
-                .max(1.0);
+            let scale = app.library(|data| data.appearance.scale()).max(1.0);
             if let Some(target) = screen
-                && host::screen_at(at) != target
+                && crate::platform::Native::screen_at(at) != target
             {
                 windows::default_note_position(target, scale)
             } else {
@@ -124,20 +126,15 @@ pub(super) fn open(
                     at,
                     size,
                     LogicalSize::new(384. * scale, 352. * scale),
-                    host::screen_at(at),
+                    crate::platform::Native::screen_at(at),
                     &occupied,
                 )
             }
         } else if let Some(screen) = screen {
-            let scale = app
-                .state::<Mutex<crate::settings::appearance::Appearance>>()
-                .lock()
-                .unwrap()
-                .scale()
-                .max(1.0);
+            let scale = app.library(|data| data.appearance.scale()).max(1.0);
             windows::default_note_position(screen, scale)
         } else {
-            host::pointer()
+            crate::platform::Native::pointer()
         };
         state
             .lock()
@@ -147,7 +144,41 @@ pub(super) fn open(
     }
     if let Some(note) = state.lock().unwrap().note_windows.get_mut(&id) {
         note.expanded = true;
-        note.search = None;
+        note.search = false;
+    }
+    update(app, id, true, true)
+}
+
+pub(super) fn select_docked(
+    app: &AppHandle,
+    id: NoteId,
+    owner: Option<HostId>,
+) -> Result<(), String> {
+    let pointer = Native::pointer();
+    let state = app.state::<Mutex<Desktop>>();
+    let mut desktop = state.lock().unwrap();
+    let previous = desktop.dock_note.take();
+    if previous == Some(id) {
+        drop(desktop);
+        return update(app, id, false, false);
+    }
+    if !desktop.note_windows.contains_key(&id) {
+        let layout = owner.and_then(|host| desktop.attachments.get(&host));
+        let position = layout.and_then(|layout| layout.position).unwrap_or(pointer);
+        let mut note = NoteWindow::new(
+            owner,
+            position,
+            layout.is_some_and(|layout| layout.selected == Some(id) && layout.expanded),
+        );
+        if let Some(layout) = layout {
+            note.size = layout.size;
+        }
+        desktop.note_windows.insert(id, note);
+    }
+    desktop.dock_note = Some(id);
+    drop(desktop);
+    if let Some(other) = previous {
+        update(app, other, false, false)?;
     }
     update(app, id, true, true)
 }
@@ -160,31 +191,45 @@ pub(super) fn update(
 ) -> Result<(), String> {
     let label = windows::note_label(id);
     let state = app.state::<Mutex<Desktop>>();
+    let dragged = state
+        .lock()
+        .unwrap()
+        .note_windows
+        .get(&id)
+        .is_some_and(|note| note.dragged);
+    let position = if dragged {
+        app.get_webview_window(&label)
+            .map(|window| Native::window_origin(&window))
+            .transpose()
+            .map_err(|e| e.to_string())?
+    } else {
+        None
+    };
     let (view, floating, warm) = {
         let mut desktop = state.lock().unwrap();
+        let from_dock = desktop.dock_note == Some(id);
         let Some(note) = desktop.note_windows.get_mut(&id) else {
             return Ok(());
         };
-        if note.dragged {
-            if let Some(w) = app.get_webview_window(&label) {
-                note.position = host::window_origin(&w).map_err(|e| e.to_string())?;
+        if dragged && note.dragged {
+            if let Some(position) = position {
+                note.position = position;
             }
             note.dragged = false;
         }
         if let Some(idle) = note.idle.take() {
             idle.abort();
         }
-        let warm = visible && note.search.is_none() && note.painted == Some(note.expanded);
+        let warm = visible && !note.search && note.painted == Some(note.expanded || from_dock);
         if visible && !warm {
             note.painted = None;
         }
         note.epoch += 1;
         note.visible = visible;
         note.focus = visible.then_some(focus || note.focus == Some(true));
-        let notes = app.state::<RwLock<Notes>>();
         (
-            note.view(id, &notes.read().unwrap()),
-            note.host.is_some() || note.pinned || note.search.is_some(),
+            app.library(|data| note.view(id, &data.notes, from_dock)),
+            note.host.is_some() || note.pinned || note.search,
             warm,
         )
     };
@@ -208,6 +253,7 @@ pub(super) fn update(
 pub(super) fn presented(window: &WebviewWindow, id: NoteId, epoch: u64) -> Result<(), String> {
     let state = window.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
+    let from_dock = desktop.dock_note == Some(id);
     let Some(note) = desktop.note_windows.get_mut(&id) else {
         return Ok(());
     };
@@ -217,57 +263,75 @@ pub(super) fn presented(window: &WebviewWindow, id: NoteId, epoch: u64) -> Resul
     let Some(focus) = note.focus.take() else {
         return Ok(());
     };
-    let searching = note.search.is_some();
-    note.painted = (!searching).then_some(note.expanded);
-    let (size, dimensions) = match note.search {
-        Some(true) => (QuickSize::Overview, None),
-        Some(false) => (QuickSize::Search, None),
-        None if note.expanded => (QuickSize::Edit, note.edit_size),
-        None => (QuickSize::Summary, note.summary_size),
+    let searching = note.search;
+    note.painted = (!searching).then_some(note.expanded || from_dock);
+    let size = if searching {
+        QuickSize::Search
+    } else if note.expanded || from_dock {
+        QuickSize::Edit
+    } else {
+        QuickSize::Summary
     };
-    let position = (!searching).then_some(note.position);
+    let dimensions = note.size;
+    let mut position = (!searching).then_some(note.position);
     let host = note.host;
     let target = desktop.active_host.filter(|t| host == Some(t.id));
     drop(desktop);
+    if from_dock
+        && !searching
+        && let Some(rail) = window.app_handle().get_webview_window(windows::QUICK)
+    {
+        let origin = crate::platform::Native::window_origin(&rail).map_err(|e| e.to_string())?;
+        let frame = rail
+            .outer_size()
+            .map_err(|e| e.to_string())?
+            .to_logical(rail.scale_factor().map_err(|e| e.to_string())?);
+        let scale = window.library(|data| data.appearance.scale()).max(1.0);
+        position = Some(windows::beside(
+            origin,
+            frame,
+            dimensions.expanded(scale),
+            crate::platform::Native::screen_at(origin),
+            &[],
+        ));
+    }
     windows::present(window, size, target, false, position, dimensions, focus)
         .map_err(|e| e.to_string())
 }
 
 fn prepare_host_notes(app: &AppHandle, desktop: &mut Desktop, target: Target) {
-    let notes = app.state::<RwLock<Notes>>();
-    let notes = notes.read().unwrap();
-    // The shared panel owns one slot. Every other saved attachment can be
-    // presented independently, even before this run has created its WebView.
-    let primary = if desktop.keeps_visible() {
-        desktop.current_note()
-    } else {
-        let primary = desktop.shared_note(&notes, target.id);
-        desktop
-            .attachments
-            .entry(target.id)
-            .or_default()
-            .select(primary);
-        primary
-    };
-    let missing: Vec<_> = notes
-        .saved_on_host(target.id)
-        .filter(|id| Some(*id) != primary && !desktop.note_windows.contains_key(id))
-        .collect();
+    let missing = app.library(|data| {
+        let notes = &data.notes;
+        // The shared panel owns one slot. Every other saved attachment can be
+        // presented independently, even before this run has created its WebView.
+        let primary = if desktop.keeps_visible() {
+            desktop.current_note()
+        } else {
+            let primary = desktop.shared_note(notes, target.id);
+            if primary.is_some() {
+                desktop
+                    .attachments
+                    .entry(target.id)
+                    .or_default()
+                    .select(primary);
+            }
+            primary
+        };
+        notes
+            .saved_on_host(target.id)
+            .filter(|id| Some(*id) != primary && !desktop.note_windows.contains_key(id))
+            .collect::<Vec<_>>()
+    });
     if missing.is_empty() {
         return;
     }
-    let scale = app
-        .state::<Mutex<crate::settings::appearance::Appearance>>()
-        .lock()
-        .unwrap()
-        .scale()
-        .max(1.0);
+    let scale = app.library(|data| data.appearance.scale()).max(1.0);
     let size = LogicalSize::new(384. * scale, 352. * scale);
     let layout = desktop.attachments.get(&target.id);
     let anchor = layout
         .and_then(|layout| layout.position)
         .unwrap_or_else(|| windows::default_note_position(target.screen, scale));
-    let anchor_size = layout.and_then(|layout| layout.edit_size).unwrap_or(size);
+    let anchor_size = layout.map_or(size, |layout| layout.size.expanded(scale));
     let mut occupied: Vec<_> = desktop
         .note_windows
         .values()
@@ -298,6 +362,9 @@ pub(super) fn follow(
         if desktop.closing_for_quit.is_some() {
             return Ok(());
         }
+        if desktop.active_host.map(|t| t.id) != active {
+            desktop.dock_note = None;
+        }
         desktop.active_host = target;
         if !desktop.docked
             && let Some(target) = target
@@ -308,9 +375,16 @@ pub(super) fn follow(
             .note_windows
             .iter()
             .filter_map(|(&id, w)| {
-                let show = w.needs_visibility(active, desktop.docked)
+                let from_dock =
+                    desktop.dock_note == Some(id) && (w.host.is_none() || w.host == active);
+                let show = !desktop.docked && w.needs_visibility(active, false)
+                    || from_dock
                     || desktop.accessibility_panels.contains(&Some(id));
-                let refresh = show && reposition && active.is_some() && w.host == active;
+                let refresh = show
+                    && ((reposition && active.is_some() && w.host == active)
+                        || !w.search
+                            && w.painted
+                                .is_some_and(|painted| painted != (w.expanded || from_dock)));
                 (show != w.visible || refresh).then_some((show, id))
             })
             .collect()
@@ -327,10 +401,16 @@ pub(super) fn follow(
 pub(super) fn dismiss(app: &AppHandle, id: NoteId) -> Result<(), String> {
     let state = app.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
+    if desktop.dock_note == Some(id) && desktop.note_windows.get(&id).is_some_and(|w| !w.search) {
+        desktop.dock_note = None;
+        let active = desktop.active_host;
+        drop(desktop);
+        return follow(app, active, false);
+    }
     let Some(note) = desktop.note_windows.get_mut(&id) else {
         return Ok(());
     };
-    let editing = note.search.take().is_some() && note.expanded;
+    let editing = std::mem::take(&mut note.search) && note.expanded;
     if !editing {
         note.expanded = false;
     }
@@ -352,6 +432,20 @@ pub(super) fn inactive(
     let state = app.state::<Mutex<Desktop>>();
     let mut desktop = state.lock().unwrap();
     let Some(note) = desktop.note_windows.get_mut(&id) else {
+        drop(desktop);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if !handle
+                .state::<Mutex<Desktop>>()
+                .lock()
+                .unwrap()
+                .note_windows
+                .contains_key(&id)
+                && let Some(window) = handle.get_webview_window(&windows::note_label(id))
+            {
+                report(crate::platform::Native::destroy_note(&window).map_err(|e| e.to_string()));
+            }
+        });
         return;
     };
     if note.epoch != epoch || note.visible || note.idle.is_some() {
@@ -377,7 +471,7 @@ pub(super) fn inactive(
             note.painted = None;
             drop(desktop);
             if let Some(window) = main.get_webview_window(&windows::note_label(id)) {
-                report(windows::destroy_note(&window).map_err(|e| e.to_string()));
+                report(crate::platform::Native::destroy_note(&window).map_err(|e| e.to_string()));
             }
         });
     }));
@@ -390,33 +484,43 @@ pub(super) fn close(window: &WebviewWindow, id: NoteId, epoch: u64) -> Result<()
     let quitting = desktop.closing_for_quit.is_some();
     let Some(note) = desktop.note_windows.get(&id) else {
         drop(desktop);
-        return windows::destroy_note(window).map_err(|e| e.to_string());
+        return crate::platform::Native::destroy_note(window).map_err(|e| e.to_string());
     };
     if !quitting && note.epoch != epoch {
         return Ok(());
     }
-    if !quitting && note.search.is_some() {
+    if !quitting
+        && (note.search
+            || note.expanded
+                && app
+                    .state::<Mutex<super::Settings>>()
+                    .lock()
+                    .unwrap()
+                    .preferences
+                    .notes
+                    .close
+                    == crate::settings::Close::Collapse)
+    {
         drop(desktop);
         return dismiss(app, id);
     }
     let host = note.host;
     drop(desktop);
-    if !quitting
-        && host.is_some()
-        && app
-            .state::<RwLock<Notes>>()
-            .read()
-            .unwrap()
-            .host(id)
-            .is_some()
-    {
-        super::detach(app, id)?;
+    if !quitting && host.is_some() && app.library(|data| data.notes.host(id)).is_some() {
+        super::attachments::detach(app, id)?;
     }
-    let removed = state.lock().unwrap().note_windows.remove(&id);
+    let removed = {
+        let mut desktop = state.lock().unwrap();
+        if desktop.dock_note == Some(id) {
+            desktop.dock_note = None;
+        }
+        desktop.note_windows.remove(&id)
+    };
+    let _ = app.emit(events::NOTES_CHANGED, ());
     if let Some(idle) = removed.and_then(|note| note.idle) {
         idle.abort();
     }
-    windows::destroy_note(window).map_err(|e| e.to_string())?;
+    crate::platform::Native::destroy_note(window).map_err(|e| e.to_string())?;
     if !quitting && let Some(host) = host {
         Native::raise(host);
     }
@@ -433,7 +537,7 @@ pub(super) fn retire(app: &AppHandle, ids: &[NoteId]) {
             continue;
         };
         note.host = None;
-        note.search = None;
+        note.search = false;
         if let Some(idle) = note.idle.take() {
             idle.abort();
         }

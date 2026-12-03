@@ -91,14 +91,13 @@
     --jot-settings-sidebar-width: clamp(9rem, 27%, 13rem);
     --jot-editor-font-family: var(--jot-preferred-editor-font, var(--jot-font-ui));
     --jot-editor-scale: 1.13;
-    --jot-quick-scale: 1;
     --jot-editor-font-size: calc(1rem * var(--jot-editor-scale));
-    --jot-quick-font-size: calc(1rem * var(--jot-quick-scale));
     --jot-editor-table-tools-height: 2.46rem;
     --jot-editor-pad-inline: clamp(2.25rem, 6cqi, 5.5rem);
     --jot-editor-pad-top: clamp(1.4rem, 4dvh, 2.8rem);
     --jot-editor-pad-bottom: 4rem;
     --jot-quick-editor-pad: 2rem;
+    --jot-heading-fold-button-size: max(20px, 1.5rem);
     --jot-editor-heading-ratio-1: var(--jot-preferred-heading-ratio-1);
     --jot-editor-heading-ratio-2: var(--jot-preferred-heading-ratio-2);
     --jot-editor-heading-ratio-3: var(--jot-preferred-heading-ratio-3);
@@ -110,8 +109,6 @@
     --jot-list-marker-gap: .5em;
     --jot-task-box-size: 1em;
     --jot-editor-fold-mark-size: .46rem;
-    --jot-grid-card-width: 13.5rem;
-    --jot-grid-card-height: 7.1rem;
   }
 
   :root[data-jot-scheme="dark"] {

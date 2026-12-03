@@ -1,20 +1,11 @@
-use std::ffi::{CString, c_char, c_void};
+use std::ffi::CString;
 
-unsafe extern "C" {
-    fn jot_popup_menu(
-        window: *mut c_void,
-        labels: *const *const c_char,
-        count: usize,
-        x: f64,
-        y: f64,
-    ) -> isize;
-    fn jot_copy_text(text: *const c_char) -> bool;
-}
+use super::ffi::{jot_copy_text, jot_popup_menu};
 
-#[tauri::command]
 pub fn context_menu(
     window: tauri::WebviewWindow,
     labels: Vec<Option<String>>,
+    checked_index: Option<isize>,
     x: f64,
     y: f64,
 ) -> Result<Option<usize>, String> {
@@ -32,6 +23,7 @@ pub fn context_menu(
             window.ns_window().map_err(|e| e.to_string())?,
             labels.as_ptr(),
             labels.len(),
+            checked_index.unwrap_or(-1),
             x,
             y,
         )
@@ -39,7 +31,6 @@ pub fn context_menu(
     Ok(usize::try_from(index).ok())
 }
 
-#[tauri::command]
 pub fn copy_text(text: String) -> Result<(), String> {
     let text = CString::new(text).map_err(|e| e.to_string())?;
     if unsafe { jot_copy_text(text.as_ptr()) } {

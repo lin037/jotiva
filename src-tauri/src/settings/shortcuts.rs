@@ -1,5 +1,7 @@
+use crate::platform::ShortcutBackend;
 use global_hotkey::hotkey::{Code, HotKey as Shortcut, Modifiers};
 use serde::Deserialize;
+use std::collections::HashSet;
 
 use super::Preferences;
 
@@ -7,11 +9,50 @@ use super::Preferences;
 #[serde(rename_all = "camelCase")]
 pub enum Action {
     Quick,
+    Standalone,
+    FocusNote,
     Search,
     Dock,
 }
 
+#[derive(Clone)]
 pub struct Bindings(Vec<(Action, Shortcut)>);
+
+#[derive(Clone, Default)]
+pub struct Capture {
+    pub session: Option<u32>,
+    held: HashSet<u32>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum GlobalKey {
+    Ignore,
+    Capture(u32),
+    Invoke,
+}
+
+impl Capture {
+    pub fn retain_registered(&mut self, bindings: &Bindings) {
+        self.held.retain(|id| bindings.get(*id).is_some());
+    }
+
+    pub fn global_key(&mut self, id: u32, pressed: bool) -> GlobalKey {
+        if !pressed {
+            self.held.remove(&id);
+            return GlobalKey::Ignore;
+        }
+        if self.held.contains(&id) {
+            return GlobalKey::Ignore;
+        }
+        if let Some(session) = self.session {
+            // A key that started as capture input must stay suppressed until release.
+            self.held.insert(id);
+            GlobalKey::Capture(session)
+        } else {
+            GlobalKey::Invoke
+        }
+    }
+}
 
 #[derive(Deserialize)]
 pub struct Command {
@@ -66,16 +107,18 @@ pub fn validate_local(preferences: &Preferences) -> Result<(), String> {
         }
     }
     for (label, key) in [
-        ("全局速记", Some(&preferences.quick)),
-        ("全局查找", preferences.search.as_ref()),
-        ("全局靠右", preferences.dock.as_ref()),
+        ("新建全局便签", preferences.quick.as_ref()),
+        ("为当前应用新建贴靠便签", preferences.standalone.as_ref()),
+        ("切到当前应用的便签", preferences.focus_note.as_ref()),
+        ("查找便签和文档", preferences.search.as_ref()),
+        ("靠边收起 / 展开", preferences.dock.as_ref()),
     ] {
         if let Some(raw) = key {
             let parsed = raw.parse::<Shortcut>().map_err(|error| error.to_string())?;
             if reserved(parsed) {
                 return Err(format!("“{label}”的组合已用于系统或键盘导航，请换一组"));
             }
-            used.insert(parsed.id(), ("global", label));
+            used.insert(parsed.id(), label);
         }
     }
     for command in commands() {
@@ -106,18 +149,7 @@ pub fn validate_local(preferences: &Preferences) -> Result<(), String> {
                 ));
             }
         }
-        if let Some((other_id, other)) =
-            used.insert(key.id(), (command.id.as_str(), command.label.as_str()))
-        {
-            // When a note is attached, Return to Host takes priority over exiting
-            // an editor block. In other windows the original editor key still works.
-            if other_id == "returnHost"
-                && command.id == "editor.exit-block"
-                && key.mods == primary_modifier()
-                && key.key == Code::Enter
-            {
-                continue;
-            }
+        if let Some(other) = used.insert(key.id(), command.label.as_str()) {
             return Err(format!("“{}”与“{other}”使用了相同的快捷键", command.label));
         }
     }
@@ -129,13 +161,6 @@ fn primary_name() -> &'static str {
         "Super"
     } else {
         "Control"
-    }
-}
-fn primary_modifier() -> Modifiers {
-    if crate::platform::MACOS {
-        Modifiers::SUPER
-    } else {
-        Modifiers::CONTROL
     }
 }
 fn reserved(key: Shortcut) -> bool {
@@ -167,15 +192,40 @@ fn reserved(key: Shortcut) -> bool {
         || (key.key == Code::Backspace && mods == Modifiers::SUPER)
 }
 
-pub use crate::platform::shortcuts::{record, watch};
-use crate::platform::shortcuts::{register, unregister};
-
 impl Bindings {
+    pub(super) fn preserve_custom_shortcuts(&self, preferences: &mut Preferences) {
+        // Run on load so a changed default cannot claim an existing user binding.
+        let assigned: HashSet<_> = self
+            .0
+            .iter()
+            .map(|(_, key)| key.id())
+            .chain(
+                preferences
+                    .local
+                    .values()
+                    .flatten()
+                    .filter_map(|key| key.parse::<Shortcut>().ok().map(|key| key.id())),
+            )
+            .collect();
+        for command in commands() {
+            if command
+                .key
+                .as_ref()
+                .and_then(|key| key.parse::<Shortcut>().ok())
+                .is_some_and(|key| assigned.contains(&key.id()))
+            {
+                preferences.local.entry(command.id.clone()).or_insert(None);
+            }
+        }
+    }
+
     pub fn parse(preferences: &Preferences) -> Result<Self, String> {
-        let mut bindings = Vec::with_capacity(3);
+        let mut bindings = Vec::new();
         for (action, value) in [
-            (Action::Quick, Some(preferences.quick.as_str())),
+            (Action::Quick, preferences.quick.as_deref()),
             (Action::Search, preferences.search.as_deref()),
+            (Action::Standalone, preferences.standalone.as_deref()),
+            (Action::FocusNote, preferences.focus_note.as_deref()),
             (Action::Dock, preferences.dock.as_deref()),
         ] {
             let Some(value) = value else { continue };
@@ -220,7 +270,7 @@ impl Bindings {
     }
 
     pub fn remove(&self) -> Result<(), String> {
-        unregister(self.0.iter().map(|(_, key)| *key))
+        crate::platform::Native::unregister(self.0.iter().map(|(_, key)| *key))
     }
 
     fn apply(&self, previous: Option<&Self>) -> Result<(), String> {
@@ -231,8 +281,8 @@ impl Bindings {
             .filter(|key| previous.is_none_or(|old| old.get(key.id()).is_none()));
         let mut installed = Vec::new();
         for key in added {
-            if let Err(error) = register(key) {
-                unregister(installed)
+            if let Err(error) = crate::platform::Native::register(key) {
+                crate::platform::Native::unregister(installed)
                     .map_err(|restore| format!("{error}。撤回注册失败：{restore}"))?;
                 return Err(error);
             }
@@ -244,8 +294,8 @@ impl Bindings {
                 .iter()
                 .map(|(_, key)| *key)
                 .filter(|key| self.get(key.id()).is_none());
-            if let Err(error) = unregister(removed) {
-                unregister(installed)
+            if let Err(error) = crate::platform::Native::unregister(removed) {
+                crate::platform::Native::unregister(installed)
                     .map_err(|restore| format!("{error}。撤回注册失败：{restore}"))?;
                 return Err(error);
             }
@@ -259,7 +309,54 @@ mod tests {
     use super::*;
 
     #[test]
-    fn existing_preferences_and_local_defaults_are_compatible() {
+    fn global_key_captured_by_settings_cannot_invoke_until_release() {
+        let mut capture = Capture::default();
+        assert_eq!(capture.global_key(1, true), GlobalKey::Invoke);
+        capture.session = Some(10);
+        assert_eq!(capture.global_key(1, true), GlobalKey::Capture(10));
+        assert_eq!(capture.global_key(1, true), GlobalKey::Ignore);
+
+        capture.session = None;
+        assert_eq!(capture.global_key(1, true), GlobalKey::Ignore);
+        assert_eq!(capture.global_key(2, true), GlobalKey::Invoke);
+        assert_eq!(capture.global_key(1, false), GlobalKey::Ignore);
+        assert_eq!(capture.global_key(1, true), GlobalKey::Invoke);
+        capture.session = Some(11);
+        assert_eq!(capture.global_key(1, true), GlobalKey::Capture(11));
+    }
+
+    #[test]
+    fn independent_capture_can_register_a_separate_global_key() {
+        let raw = r#"{"quick":"Control+Shift+Space","standalone":"Control+Shift+F12"}"#;
+        let preferences = serde_json::from_str(raw).unwrap();
+        let key: Shortcut = "Control+Shift+F12".parse().unwrap();
+        assert!(
+            Bindings::parse(&preferences)
+                .unwrap()
+                .get(key.id())
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn custom_arrow_dock_binding_and_legacy_note_settings_are_loaded() {
+        let preferences: Preferences = serde_json::from_str(
+            r#"{"dock":"Alt+ArrowRight","notes":{"capture":"attach_current","dockHoverExpand":false,"dockEdge":"left","close":"collapse"}}"#,
+        )
+        .unwrap();
+        let key: Shortcut = "Alt+ArrowRight".parse().unwrap();
+        assert!(matches!(
+            Bindings::parse(&preferences).unwrap().get(key.id()),
+            Some((Action::Dock, _))
+        ));
+        assert_eq!(
+            serde_json::to_value(preferences.notes).unwrap(),
+            serde_json::json!({"dockEdge":"left","close":"collapse"})
+        );
+    }
+
+    #[test]
+    fn local_defaults_overrides_and_disabled_bindings_round_trip() {
         let mut preferences: Preferences =
             serde_json::from_str(r#"{"quick":"Control+Shift+Space","search":null,"dock":null}"#)
                 .unwrap();
@@ -290,19 +387,25 @@ mod tests {
     }
 
     #[test]
-    fn an_older_global_binding_does_not_block_loading_the_library() {
-        let path =
-            std::env::temp_dir().join(format!("jot-shortcuts-legacy-{}.json", std::process::id()));
-        use std::io::Write;
-        std::fs::File::create_new(&path)
-            .unwrap()
-            .write_all(br#"{"quick":"Command+O","search":null,"dock":null}"#)
+    fn changed_defaults_yield_to_existing_custom_bindings() {
+        let mut preferences = Preferences::default();
+        let heading = commands()
+            .iter()
+            .find(|command| command.id == "format.heading-4")
             .unwrap();
-        let loaded = crate::settings::Settings::load(path.clone()).unwrap();
-        std::fs::remove_file(path).unwrap();
-        assert_eq!(loaded.preferences.quick, "Command+O");
-        assert!(loaded.preferences.local.is_empty());
-        assert!(validate_local(&loaded.preferences).is_err());
+        let previous_binding = heading.key(&preferences).unwrap().to_owned();
+        preferences
+            .local
+            .insert("sidebar".into(), Some(previous_binding.clone()));
+        let bindings = Bindings::parse(&preferences).unwrap();
+        bindings.preserve_custom_shortcuts(&mut preferences);
+
+        assert_eq!(heading.key(&preferences), None);
+        assert_eq!(
+            preferences.local["sidebar"].as_deref(),
+            Some(previous_binding.as_str())
+        );
+        validate_local(&preferences).unwrap();
     }
 
     #[test]
@@ -329,12 +432,16 @@ mod tests {
     }
 
     #[test]
-    fn default_registers_only_quick_capture() {
-        let bindings = Bindings::parse(&Preferences::default()).unwrap();
-        assert_eq!(bindings.0.len(), 1);
+    fn default_global_capture_keys() {
+        let preferences = Preferences::default();
+        let bindings = Bindings::parse(&preferences).unwrap();
+        validate_local(&preferences).unwrap();
+        let quick = "Control+Shift+Space".parse::<Shortcut>().unwrap();
+        let independent = "Alt+Shift+Space".parse::<Shortcut>().unwrap();
+        assert!(matches!(bindings.get(quick.id()), Some((Action::Quick, _))));
         assert!(matches!(
-            bindings.get(bindings.0[0].1.id()),
-            Some((Action::Quick, _))
+            bindings.get(independent.id()),
+            Some((Action::Standalone, _))
         ));
     }
 
@@ -355,6 +462,6 @@ mod tests {
             assert!(Bindings::parse(&preferences).is_err(), "accepted {key}");
         }
         preferences.search = Some("Ctrl+Shift+F8".into());
-        assert_eq!(Bindings::parse(&preferences).unwrap().0.len(), 2);
+        assert_eq!(Bindings::parse(&preferences).unwrap().0.len(), 5);
     }
 }

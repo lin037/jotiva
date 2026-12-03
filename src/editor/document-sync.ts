@@ -38,9 +38,9 @@ export async function applyIncoming(editor: MarkdownEditor, base: string, incomi
     try {
       await editor.transact(({ source, revision }) => {
         if (revision !== currentRevision || view.state.doc !== before) throw inputMoved;
-        if (source !== current) throw new Error(t("编辑器尚未确认本地输入，请保留编辑并重新加载"));
+        if (source !== current) throw new Error(t("有内容尚未同步完成，请先另存副本再重新加载"));
         const patch = incomingChange(base, source, incoming);
-        if (!patch) throw new Error(t("两个窗口修改了同一处内容，可将本窗口的编辑另存为副本"));
+        if (!patch) throw new Error(t("此文档同时在别处被修改，建议将本窗口内容另存为副本"));
         expected = source.slice(0, patch.range.from) + patch.insert + source.slice(patch.range.to);
         return {
           origin: "system",
@@ -56,6 +56,6 @@ export async function applyIncoming(editor: MarkdownEditor, base: string, incomi
     if (editor.value === expected) return true;
     // The source host keeps an optimistic keystroke that arrived during the worker request.
     // Wait for that input to commit and rebase the remote change against its confirmed source.
-    if (view.state.doc === before) throw new Error(t("编辑器没有应用新版本，请保留编辑并重新加载"));
+    if (view.state.doc === before) throw new Error(t("文档在外部被修改且无法自动合并，请另存副本并重新加载"));
   }
 }

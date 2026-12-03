@@ -1,7 +1,21 @@
 @layer jot-ui {
+  .window-picker {
+    inset-block-start: var(--jot-titlebar-height);
+    max-height: calc(100% - var(--jot-titlebar-height) - var(--jot-space-3));
+    padding: var(--jot-space-4);
+    font-size: var(--jot-type-small);
+  }
   .window-picker[open] { display: flex; flex-direction: column; gap: var(--jot-space-3); }
-  .window-picker h2 { margin: 0; }
+  .window-picker h2 { margin: 0; font-size: var(--jot-type-body); font-weight: var(--jot-weight-semibold); }
   .window-picker-list { min-height: 0; max-height: calc(8 * var(--jot-note-row-height)); overflow-y: auto; }
+  .attachment-picker-view .window-picker {
+    position: static;
+    width: 100%; height: 100%; max-height: none;
+    margin: 0; border: 0; border-radius: 0; box-shadow: none;
+  }
+  .attachment-picker-view .window-picker h2 { display: none; }
+  .attachment-picker-view .window-picker-list { flex: 1; max-height: none; }
+  .attachment-picker-view .sheet-actions { margin-top: auto; }
   .window-picker-list:empty, .window-picker .form-message:empty { display: none; }
   .window-picker .form-message { margin: 0; }
   .window-picker-option {

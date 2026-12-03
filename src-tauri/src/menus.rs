@@ -1,4 +1,7 @@
 use crate::i18n::t;
+use crate::library::LibraryAccess;
+use crate::platform::DesktopIntegration;
+use crate::platform::WindowPlatform;
 use std::{collections::HashMap, sync::Mutex};
 
 use tauri::{
@@ -10,12 +13,12 @@ use tauri::{
 };
 
 use crate::{
-    desktop, events, open_settings, set_stylesheet, set_theme_mode,
-    settings::{
-        Preferences,
-        appearance::{Appearance, ThemeMode},
-        shortcuts::Action,
+    commands::{
+        settings::{set_stylesheet, set_theme_mode},
+        workspace::open_settings,
     },
+    desktop, events,
+    settings::{Preferences, appearance::ThemeMode, shortcuts::Action},
     windows::{self, SettingsSection},
 };
 
@@ -82,8 +85,10 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
                     | "jot-locate"
                     | "jot-save"
                     | "jot-remove-css"
+                    | "jot-toggle-references"
                     | "jot-outline"
-                    | "jot-previous"
+                    | "jot-next-tab"
+                    | "jot-previous-tab"
             );
         MenuItem::with_id(app, id, t(label), enabled, key(id))
     };
@@ -99,8 +104,9 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
             &item("jot-open-file", "打开文档…")?,
             &item("jot-add-workspace", "添加文件夹到工作区…")?,
             &item("jot-save", "保存")?,
+            &item("document:export", "导出…")?,
             &item("jot-move", "移动便签…")?,
-            &item("jot-file-note", "用 Jev 归档")?,
+            &item("jot-file-note", "AI 智能归档")?,
         ],
     )?;
     file.append_items(&[&Native::separator(app)?, &item("jot-close", "关闭")?])?;
@@ -184,7 +190,7 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
                 false,
                 key("document:mode.source"),
             )?,
-            &item("document:command.palette", "编辑器命令…")?,
+            &item("document:command.palette", "命令面板…")?,
         ],
     )?;
     let theme = Submenu::with_id_and_items(
@@ -218,15 +224,17 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
             &Native::maximize(app, Some(t("缩放")))?,
             &Native::separator(app)?,
             &item("jot-main", "返回主窗口")?,
-            &item("jot-return-host", "返回宿主")?,
+            &item("jot-return-host", "切回关联应用")?,
             &item("jot-pin", "切换置顶")?,
             &item("document:tile", "与主窗口并排")?,
-            &item("jot-previous", "上一份文档")?,
-            &item("jot-quick", "新建便签")?,
-            &item("jot-attach", "挂载便签到窗口…")?,
-            &item("jot-locate", "定位到宿主窗口")?,
-            &item("jot-overview", "平铺便签")?,
-            &item("jot-dock", "靠右收拢 / 还原")?,
+            &item("jot-next-tab", "下一个标签页")?,
+            &item("jot-previous-tab", "上一个标签页")?,
+            &item("jot-quick", "新建全局便签")?,
+            &item("jot-standalone", "为当前应用新建贴靠便签")?,
+            &item("jot-attach", "把便签贴靠到应用…")?,
+            &item("jot-locate", "显示关联的应用窗口")?,
+            &item("jot-toggle-references", "显示或隐藏素材便签栏")?,
+            &item("jot-dock", "靠边收起 / 展开")?,
         ],
     )?;
     let help = Submenu::with_id_and_items(
@@ -276,13 +284,10 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
 pub fn apply_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<()> {
     app.set_menu(menu_with_keys(app, preferences)?)?;
     for w in app.webview_windows().into_values() {
-        crate::platform::prepare_caption(&w)?;
+        crate::platform::Native::prepare_caption(&w)?;
     }
-    let (mode, has_stylesheet) = {
-        let state = app.state::<Mutex<Appearance>>();
-        let appearance = state.lock().unwrap();
-        (appearance.mode(), appearance.has_stylesheet())
-    };
+    let (mode, has_stylesheet) =
+        app.library(|data| (data.appearance.mode(), data.appearance.has_stylesheet()));
     sync_theme(app, mode, has_stylesheet)?;
     sync(app, focused(app).as_deref())
 }
@@ -372,7 +377,7 @@ fn close_active(app: &AppHandle) -> Result<(), String> {
     drop(context);
     let close_tab = multiple
         || document && (cfg!(windows) || app.state::<crate::terminal::Terminal>().has_sessions());
-    crate::platform::window::close_active(app, close_tab)
+    crate::platform::Native::close_active(app, close_tab)
 }
 
 pub fn sync(app: &AppHandle, label: Option<&str>) -> tauri::Result<()> {
@@ -404,9 +409,9 @@ pub fn sync(app: &AppHandle, label: Option<&str>) -> tauri::Result<()> {
             };
             let id = item.id().as_ref();
             let enabled = match id {
-                "jot-new" => {
-                    label.is_some_and(|s| s == windows::MAIN || windows::document_id(s).is_some())
-                }
+                "jot-new" => label.is_some_and(|s| {
+                    s == windows::MAIN || windows::document_id(s).is_some() || windows::is_quick(s)
+                }),
                 "jot-return-host" => label.is_some_and(windows::is_quick) && document.attached,
                 "jot-pin" => {
                     document.exists
@@ -424,18 +429,19 @@ pub fn sync(app: &AppHandle, label: Option<&str>) -> tauri::Result<()> {
                 "document:open-window" => {
                     document.exists && label.is_some_and(|l| windows::document_id(l).is_none())
                 }
-                "jot-file-note" => document.exists && document.storage == DocumentStorage::Draft,
+                "jot-file-note" => document.exists && document.storage != DocumentStorage::File,
                 "jot-move" => {
                     document.exists
                         && document.storage != DocumentStorage::File
                         && label == Some(windows::MAIN)
                 }
-                "jot-previous" => multiple_tabs,
+                "jot-next-tab" | "jot-previous-tab" => multiple_tabs,
                 "jot-attach" => {
                     crate::platform::host_windows()
                         && document.exists
                         && label == Some(windows::MAIN)
                 }
+                "jot-toggle-references" => true,
                 "jot-outline" => document.exists && label == Some(windows::MAIN),
                 "jot-locate" => document.attached && label == Some(windows::MAIN),
                 "jot-sidebar" => label == Some(windows::MAIN),
@@ -460,8 +466,7 @@ fn editor_action(app: &AppHandle, action: &str) -> Result<(), String> {
                 .map_err(|error| error.to_string())
         }
         _ => match action {
-            "find" => desktop::show_find(app, false),
-            "overview" => desktop::show_find(app, true),
+            "find" => desktop::show_find(app),
             _ => Ok(()),
         },
     }
@@ -488,7 +493,8 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "jot-dark" => set_theme_mode(app, ThemeMode::Dark),
         "jot-remove-css" => set_stylesheet(app.clone(), None),
         "jot-quit" => desktop::request_quit(app),
-        "jot-quick" => desktop::perform(app, Action::Quick),
+        "jot-standalone" => desktop::dock::perform(app, Action::Standalone),
+        "jot-quick" => desktop::dock::perform(app, Action::Quick),
         "jot-open-file" | "jot-add-workspace" => {
             let app = app.clone();
             let folder = id == "jot-add-workspace";
@@ -497,7 +503,7 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
                     desktop::report(crate::library::workspace::menu_add(&app).await)
                 } else {
                     desktop::report(
-                        crate::library::folders::choose_markdown()
+                        crate::platform::Native::choose_markdown()
                             .await
                             .map(|path| {
                                 if let Some(p) = path {
@@ -517,9 +523,10 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "jot-return-host" => editor_action(app, "return-host"),
         "jot-find" => editor_action(app, "find"),
         "jot-close" => close_active(app),
-        "jot-previous" => editor_action(app, "previous-document"),
-        "jot-overview" => editor_action(app, "overview"),
-        "jot-dock" => desktop::perform(app, Action::Dock),
+        "jot-next-tab" => editor_action(app, "next-tab"),
+        "jot-previous-tab" => editor_action(app, "previous-tab"),
+        "jot-toggle-references" => desktop::dock::request_workspace(app, "references".into(), None),
+        "jot-dock" => desktop::dock::perform(app, Action::Dock),
         "jot-sidebar" => app
             .emit_to(windows::MAIN, events::SIDEBAR_TOGGLE, ())
             .map_err(|error| error.to_string()),
@@ -527,9 +534,11 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "jot-new-window" => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(error) = crate::open_document_window(app.clone(), None).await {
+                if let Err(error) =
+                    crate::commands::workspace::open_document_window(app.clone(), None).await
+                {
                     let _ =
-                        app.run_on_main_thread(move || crate::library::folders::show_error(&error));
+                        app.run_on_main_thread(move || crate::platform::Native::show_error(&error));
                 }
             });
             Ok(())

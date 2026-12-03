@@ -7,13 +7,15 @@ export function retainScrollEnd(view: MarkdownEditor["input"]["view"], signal: A
   const viewport = view.scrollDOM;
   let end: typeof view.state.doc | undefined;
   let extent = viewport.scrollHeight;
+  const followsCaret = () => view.contentDOM.hasAttribute("data-jot-typewriter");
   const release = () => {
     if (end) viewport.removeEventListener("wheel", depart);
     end = undefined;
   };
   viewport.addEventListener("scroll", () => {
     const height = viewport.scrollHeight;
-    if (viewport.scrollTop + viewport.clientHeight >= height - 1 && viewport.scrollTop > 0) {
+    if (followsCaret()) release();
+    else if (viewport.scrollTop + viewport.clientHeight >= height - 1 && viewport.scrollTop > 0) {
       if (!end) viewport.addEventListener("wheel", depart, { passive: false });
       end = view.state.doc;
     } else if (height === extent) release();
@@ -42,7 +44,7 @@ export function retainScrollEnd(view: MarkdownEditor["input"]["view"], signal: A
   viewport.addEventListener("keydown", release, { capture: true, signal });
   const sizes = new ResizeObserver(() => {
     const height = viewport.scrollHeight;
-    if (end !== view.state.doc) release();
+    if (followsCaret() || end !== view.state.doc) release();
     else if (viewport.scrollTop + viewport.clientHeight < height - 1) viewport.scrollTop = height;
     extent = height;
   });

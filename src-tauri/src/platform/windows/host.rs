@@ -1,7 +1,7 @@
 use crate::host::{DropTarget, SourceChoice, Target};
 use crate::platform::geometry::rect_at_pixel;
 use crate::platform::geometry::window_origin;
-use crate::platform::shared::host_registry::Registry;
+use crate::platform::tauri_std::host_registry::Registry;
 use crate::platform::{HostBackend, Native};
 use std::{
     path::Path,
@@ -127,7 +127,7 @@ fn save_quick_frame(handle: usize) {
             window.scale_factor(),
         ) {
             let size = size.to_logical::<f64>(scale);
-            crate::desktop::quick_resized(
+            crate::desktop::presentation::quick_resized(
                 crate::windows::note_id(&label).unwrap_or(0),
                 origin.x,
                 origin.y,

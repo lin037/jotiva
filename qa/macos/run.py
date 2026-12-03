@@ -11,9 +11,8 @@ import subprocess
 import tempfile
 import time
 
-HERE = Path(__file__).resolve().parent
-PROJECT = HERE.parents[1]
-TARGET = PROJECT / "qa/.cache/target"
+from .harness import HERE, PROJECT, TARGET, build_test_app, record_markdown
+
 WARM_SAMPLES = 12
 
 
@@ -44,10 +43,6 @@ def exercise(work, application, data, quick_key, smoke):
     removed.write_text("document-on-removable-volume")
     data.mkdir(exist_ok=True)
     notes.mkdir()
-    previous_text = "# 旧会议笔记\n\n确认资料完整。"
-    (notes / "41.json").write_text(json.dumps({
-        "id": 41, "version": 1, "source": "Jot", "updated": 1, "markdown": previous_text,
-    }))
     (data / "workspace.json").write_text(json.dumps([str(workspace.resolve())]))
 
     def note_files():
@@ -65,7 +60,7 @@ def exercise(work, application, data, quick_key, smoke):
                 identity = int(file.stem)
                 if identity <= last_id:
                     continue
-                markdown = json.loads(file.read_text())["markdown"]
+                markdown = record_markdown(file)
                 if markdown.startswith("#probe:error\n"):
                     raise RuntimeError(markdown)
                 if markdown.startswith(f"#probe:{kind}\n"):
@@ -73,7 +68,7 @@ def exercise(work, application, data, quick_key, smoke):
                     print(f"Passed {kind}", flush=True)
                     return json.loads(markdown.split("\n", 1)[1])
             time.sleep(.035)
-        stages = [json.loads(path.read_text())["markdown"].split("\n", 1)[0] for path in note_files()]
+        stages = [record_markdown(path).split("\n", 1)[0] for path in note_files()]
         recorded = [stage for stage in stages if stage.startswith("#probe:")]
         raise RuntimeError(f"Waiting for {kind} after {time.monotonic() - started:.1f}s, app status {app.poll()}, recorded {recorded}")
 
@@ -142,9 +137,8 @@ def exercise(work, application, data, quick_key, smoke):
         assert new_file.parent.samefile(workspace) and archived.parent.samefile(imported)
         assert new_file.read_text() == "目录 A📌" and archived.read_text() == "归档 B📎"
         assert Path(created["existing"]).samefile(imported_note) and imported_note.read_text() == "已有的资料保持在原路径"
-        inbox, migrated = Path(created["inbox"]), Path(created["migrated"])
-        assert inbox.parent.samefile(notes / "其他") and migrated.parent.samefile(inbox.parent)
-        assert inbox.read_text() == "草稿 C📃" and migrated.read_text() == previous_text
+        inbox = Path(created["inbox"])
+        assert inbox.parent.samefile(notes / "inbox") and inbox.read_text() == "草稿 C📃"
         destination = wait("receive-files")
         dragged = [work / name for name in ("外部拖入 A.md", "外部拖入 B.markdown")]
         for file in dragged:
@@ -152,8 +146,18 @@ def exercise(work, application, data, quick_key, smoke):
         subprocess.run([work / "file-drag", str(destination["x"]), str(destination["y"]), *dragged], check=True, timeout=8)
         wait("close-active-tab")
         subprocess.run([work / "fixture", "close-tab", str(app.pid)], check=True, timeout=5)
+        for start, end, action in [(-1, 0, "next-tab"), (0, 1, "next-tab"),
+                                   (1, 0, "previous-tab"), (0, -1, "previous-tab")]:
+            wait(f"cycle-from-{start}-to-{end}")
+            subprocess.run([work / "fixture", action, str(app.pid)], check=True, timeout=5)
+        folder_target = wait("receive-folder-copy")
+        source = work / "外部文件副本.md"
+        source.write_text("external source")
+        subprocess.run([work / "file-drag", str(folder_target["x"]), str(folder_target["y"]), str(source)], check=True, timeout=8)
         initial = wait("ready", timeout=28)
+        assert (workspace / source.name).read_text() == source.read_text()
         opened_paths = {doc["file"] for entry in note_files() if (doc := json.loads(entry.read_bytes())).get("file")}
+        assert str((workspace / source.name).resolve()) in opened_paths and str(source.resolve()) not in opened_paths
         for file in dragged:
             assert str(file.resolve()) in opened_paths and file.read_text() == "native file drag " + file.name
         assert not removed.exists()
@@ -163,7 +167,9 @@ def exercise(work, application, data, quick_key, smoke):
         assert initial["trusted"], "Allow the test application to observe its fixture windows"
         assert initial["shortcutError"] is None, initial["shortcutError"]
         binding = "Control+Shift+KeyU" if quick_key == "u" else "Control+Shift+Space"
-        assert initial["preferences"] == {"quick": binding, "search": None, "dock": None, "local": {}}
+        expected = {**initial["defaults"], "quick": None, "standalone": binding,
+                    "search": None, "dock": None, "focusNote": None}
+        assert initial["preferences"] == expected, initial["preferences"]
         other_app = subprocess.Popen([work / "host-focus", "host"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         assert select.select([other_app.stdout], [], [], 5)[0] and other_app.stdout.readline().strip() == "ready"
         other_app.stdin.write("I\n")
@@ -198,7 +204,7 @@ def exercise(work, application, data, quick_key, smoke):
             from_tray = capture_time(host)
             assert from_tray[1] != recreated[1]
             timings.update(warm=distribution(warm), recreated_with_summary_ms=recreated[0], tray_without_window_ms=from_tray[0])
-        assert send("click-note", True).startswith("clicked ")
+        assert send(f"click-note {expand[0]} {expand[1]}", True).startswith("clicked ")
         drag = wait("drag-screen", timeout=15)
         assert send(f"expose {drag['target']}", True) == "exposed"
         time.sleep(.25)
@@ -250,7 +256,7 @@ def exercise(work, application, data, quick_key, smoke):
         assert 0 <= float(sent.split()[3]) - native["typedAt"] < 650
         wait_quick_closed(host, native["id"])
         saved_path = notes / f'{native["id"]}.json'
-        assert "save-through-close" in json.loads(saved_path.read_text())["markdown"]
+        assert "save-through-close" in record_markdown(saved_path)
         assert send("s", True).startswith("key posted ")
         keyboard = wait("key-close")
         assert keyboard["id"] != native["id"] and keyboard["page"] != native["page"]
@@ -260,13 +266,13 @@ def exercise(work, application, data, quick_key, smoke):
         assert sent.startswith("key posted "), sent
         assert 0 <= float(sent.split()[2]) - keyboard["typedAt"] < 650
         wait_quick_closed(host, keyboard["id"])
-        assert "save-through-key-close" in json.loads(saved_path.read_text())["markdown"]
+        assert "save-through-key-close" in record_markdown(saved_path)
         assert send("s", True).startswith("key posted ")
         try:
             reopened = wait("reopened-after-close")
         except RuntimeError as error:
             views = (send("status", True), send("geometry", True), send("menu-close", True))
-            recent = [(p.stem, json.loads(p.read_bytes())["markdown"][:45]) for p in note_files()[-5:]]
+            recent = [(p.stem, record_markdown(p)[:45]) for p in note_files()[-5:]]
             raise RuntimeError(f"{error}; reopened window {views}, latest notes {recent}") from error
         assert reopened["id"] not in (native["id"], keyboard["id"]) and reopened["page"] != keyboard["page"]
         assert "origin" not in json.loads(saved_path.read_text())
@@ -295,8 +301,7 @@ def exercise(work, application, data, quick_key, smoke):
         assert 0 <= float(sent.split()[2]) - quitting["typedAt"] < 650
         assert app.wait(timeout=6) == 0
         assert quitting["newShortcutWorked"]
-        saved = json.loads((notes / f'{quitting["id"]}.json').read_text())
-        assert "save-through-quit" in saved["markdown"]
+        assert "save-through-quit" in record_markdown(notes / f'{quitting["id"]}.json')
         return {
             **timings,
             "startup_webviews": initial["windows"]["webviews"],
@@ -309,7 +314,6 @@ def exercise(work, application, data, quick_key, smoke):
             "external_file_drop_opened_two_tabs": True,
             "command_w_closed_only_active_tab": True,
             "existing_markdown_opened_in_place": True,
-            "legacy_draft_restored_as_markdown": True,
             "first_title_updates_visible_inbox_path": True,
             "disk_file_reopened_by_apple_event": True,
             "multi_file_finder_open_and_document_close_saved": True,
@@ -340,66 +344,6 @@ def exercise(work, application, data, quick_key, smoke):
                 process.wait(timeout=5)
 
 
-def build_test_app(work, identifier, samples, probe="probe.js", query=None, observer=None, data=None, native_probe=None):
-    dist = work / "dist"
-    subprocess.run(["pnpm", "build", "--outDir", str(dist)], cwd=PROJECT, check=True)
-    shutil.copyfile(HERE / probe, dist / "probe.js")
-    index = dist / "index.html"
-    query = query if query is not None else f"samples={samples}"
-    index.write_text(index.read_text().replace(
-        "</body>", f'<script type="module" src="/probe.js?{query}"></script></body>',
-    ))
-
-    native = work / "src-tauri"
-    shutil.copytree(PROJECT / "src-tauri", native, ignore=shutil.ignore_patterns("target", "gen"))
-    catalog = work / "src/desktop"
-    catalog.mkdir(parents=True)
-    for source in (PROJECT / "src/desktop").glob("shortcut-*.json"):
-        shutil.copyfile(source, catalog / source.name)
-    translations = work / "src/i18n"
-    translations.mkdir()
-    shutil.copyfile(PROJECT / "src/i18n/en.json", translations / "en.json")
-    if native_probe:
-        shutil.copyfile(native_probe, native / "src/qa_probe.m")
-        build = native / "build.rs"
-        build.write_text(build.read_text().replace(
-            'cc::Build::new()', 'cc::Build::new().file("src/qa_probe.m")',
-        ))
-    if observer:
-        shutil.copyfile(observer, native / "src/qa_observer.rs")
-        main = native / "src/main.rs"
-        program = main.read_text().replace("mod desktop;", "mod qa_observer;\nmod desktop;")
-        main.write_text(program.replace("tauri::generate_handler![", "tauri::generate_handler![qa_observer::qa_frame,"))
-    # These files differ between probes. copytree preserves their source mtimes,
-    # so a shared Cargo target could otherwise reuse the previous probe's build script.
-    (native / "build.rs").touch()
-    (native / "src/main.rs").touch()
-    config_path = native / "tauri.conf.json"
-    config = json.loads(config_path.read_text())
-    config["identifier"] = identifier
-    if data is not None:
-        config["app"]["appDirectoriesOverride"] = str(data.resolve())
-    config["app"]["security"]["capabilities"] = [
-        "default", "document",
-        {
-            "identifier": "qa-window-size",
-            "windows": ["main"],
-            "permissions": ["core:window:allow-set-size", "core:window:allow-set-position"],
-        },
-        {
-            "identifier": "qa-close-settings",
-            "windows": ["settings"],
-            "permissions": ["core:window:allow-close"],
-        },
-    ]
-    config_path.write_text(json.dumps(config, indent=2))
-    subprocess.run([
-        "cargo", "build", "--locked", "--target-dir", str(TARGET),
-        "--features", "tauri/custom-protocol",
-    ], cwd=native, check=True)
-    return TARGET / "debug/Jotiva"
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--quick-key", choices=("space", "u"), default="space", help="Key sent with Control+Shift by the test fixture")
@@ -424,19 +368,24 @@ def main():
         ], check=True)
         subprocess.run(["xcrun", "clang", "-fobjc-arc", str(HERE / "file-drag.m"), "-framework", "AppKit",
                         "-framework", "ApplicationServices", "-o", str(work / "file-drag")], check=True)
-        observer_check = work / "host-focus"
-        subprocess.run([
-            "xcrun", "clang", "-fobjc-arc", "-Wno-deprecated-declarations",
-            str(HERE / "host-focus.m"), str(PROJECT / "src-tauri/src/platform/macos/objc/identity.m"),
-            "-framework", "AppKit", "-framework", "ApplicationServices", "-o", str(observer_check),
-        ], check=True)
-        subprocess.run([observer_check], check=True)
+        for name in ("drop-target", "host-focus"):
+            probe = work / name
+            subprocess.run([
+                "xcrun", "clang", "-fobjc-arc", "-Wno-deprecated-declarations",
+                str(HERE / f"{name}.m"), str(PROJECT / "src-tauri/src/platform/macos/objc/identity.m"),
+                "-framework", "AppKit", "-framework", "ApplicationServices", "-o", str(probe),
+            ], check=True)
+            subprocess.run([probe], check=True)
         data = Path.home() / "Library/Application Support" / identifier
         assert not data.exists()
         try:
-            if options.quick_key == "u":
-                data.mkdir()
-                (data / "settings.json").write_text(json.dumps({"quick": "Control+Shift+KeyU", "search": None, "dock": None}))
+            # The host-follow replay exercises attached capture. Independent capture has its own probe.
+            data.mkdir()
+            binding = "Control+Shift+KeyU" if options.quick_key == "u" else "Control+Shift+Space"
+            (data / "settings.json").write_text(json.dumps({
+                "quick": None, "search": None, "dock": None, "standalone": binding,
+                "focusNote": None,
+            }))
             result = exercise(work, application, data, options.quick_key, options.smoke)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         finally:

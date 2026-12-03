@@ -3,7 +3,7 @@ use std::ffi::{CStr, c_char};
 use serde::{Deserialize, Serialize};
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Rect {
     pub x: f64,
     pub y: f64,
@@ -65,6 +65,8 @@ pub struct WindowIdentity {
     pub session: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub document: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -72,8 +74,6 @@ pub struct DropTarget {
     pub(crate) outside: bool,
     pub(crate) choice: Option<u64>,
 }
-
-pub(crate) use crate::platform::{pointer, screen_at, visible_screen, window_origin};
 
 #[cfg(not(target_os = "macos"))]
 impl Default for Target {

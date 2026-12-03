@@ -1,0 +1,6 @@
+{
+  "identifier": "export",
+  "description": "Receive export cancellation in local background rendering windows",
+  "windows": ["export-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

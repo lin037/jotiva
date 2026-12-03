@@ -324,13 +324,13 @@ fn directory_creation_copy_deletion_and_archive_names_use_real_files() {
     fs::create_dir(&root).unwrap();
     let config = base.join("workspace.json");
     write_json(&config, &[&root]).unwrap();
-    let workspace = Mutex::new(Workspace::load(config).unwrap());
-    let folders = Mutex::new(Folders::load_fixture(base.join("folders.json")).unwrap());
-    let notes = RwLock::new(Notes::load(base.join("notes")).unwrap());
+    let mut workspace = Workspace::load(config).unwrap();
+    let mut folders = Folders::load_fixture(base.join("folders.json")).unwrap();
+    let mut notes = Notes::load(base.join("notes")).unwrap();
     let sub = perform_workspace(
-        workspace.lock().unwrap(),
-        &folders,
-        &notes,
+        &mut workspace,
+        &mut folders,
+        &mut notes,
         &root,
         FileAction::CreateDirectory {
             name: "小组".into(),
@@ -340,9 +340,9 @@ fn directory_creation_copy_deletion_and_archive_names_use_real_files() {
     .path
     .unwrap();
     let file = perform_workspace(
-        workspace.lock().unwrap(),
-        &folders,
-        &notes,
+        &mut workspace,
+        &mut folders,
+        &mut notes,
         &sub,
         FileAction::CreateFile {
             name: Some("文档".into()),
@@ -354,9 +354,9 @@ fn directory_creation_copy_deletion_and_archive_names_use_real_files() {
     assert_eq!(file, sub.join("文档.md"));
     assert!(
         perform_workspace(
-            workspace.lock().unwrap(),
-            &folders,
-            &notes,
+            &mut workspace,
+            &mut folders,
+            &mut notes,
             &sub,
             FileAction::CreateFile {
                 name: Some("文档".into())
@@ -368,9 +368,9 @@ fn directory_creation_copy_deletion_and_archive_names_use_real_files() {
     fs::write(sub.join("未命名.md"), "已有文档").unwrap();
     for expected in ["未命名 (2).md", "未命名 (3).md"] {
         let created = perform_workspace(
-            workspace.lock().unwrap(),
-            &folders,
-            &notes,
+            &mut workspace,
+            &mut folders,
+            &mut notes,
             &sub,
             FileAction::CreateFile { name: None },
         )
@@ -392,9 +392,9 @@ fn directory_creation_copy_deletion_and_archive_names_use_real_files() {
     assert!(copy_sibling(&sub).unwrap().ends_with("小组 副本 2"));
     assert!(
         perform_workspace(
-            workspace.lock().unwrap(),
-            &folders,
-            &notes,
+            &mut workspace,
+            &mut folders,
+            &mut notes,
             &sub,
             FileAction::Move {
                 directory: sub.clone()
@@ -403,8 +403,6 @@ fn directory_creation_copy_deletion_and_archive_names_use_real_files() {
         .is_err()
     );
     assert!(markdown_name("../escaped").is_err());
-    let mut workspace = workspace.into_inner().unwrap();
-    let mut folders = folders.into_inner().unwrap();
     let archive = folders
         .save(
             FolderInput {
@@ -417,7 +415,6 @@ fn directory_creation_copy_deletion_and_archive_names_use_real_files() {
             false,
         )
         .unwrap();
-    let mut notes = notes.into_inner().unwrap();
     let id = notes.new_note(None, "Jotiva".into());
     assert!(notes.disk_path(id).is_none());
     notes.save(id, 0, "#".into()).unwrap();
@@ -480,15 +477,15 @@ fn file_selection_validates_all_destinations_and_preserves_document_ids() {
     write_json(&config, &[&root]).unwrap();
     let mut workspace = Workspace::load(config).unwrap();
     let mut folders = Folders::load_fixture(data.join("folders.json")).unwrap();
-    let notes = RwLock::new(Notes::load(data.join("notes")).unwrap());
+    let mut notes = Notes::load(data.join("notes")).unwrap();
     let a = root.join("A.md");
     let b = root.join("B.md");
     fs::write(&a, "甲").unwrap();
     fs::write(&b, "乙").unwrap();
-    let id = notes.write().unwrap().open_file(&a).unwrap();
+    let id = notes.open_file(&a).unwrap();
     let external = target.join("B.md");
     fs::write(&external, "碰撞").unwrap();
-    let move_files = |ws: &mut Workspace, fs: &mut Folders, ns: &RwLock<Notes>| {
+    let move_files = |ws: &mut Workspace, fs: &mut Folders, ns: &mut Notes| {
         change_selection(
             ws,
             fs,
@@ -498,16 +495,13 @@ fn file_selection_validates_all_destinations_and_preserves_document_ids() {
             &mut FileResult::default(),
         )
     };
-    assert!(move_files(&mut workspace, &mut folders, &notes).is_err());
+    assert!(move_files(&mut workspace, &mut folders, &mut notes).is_err());
     assert!(a.exists() && b.exists());
     assert_eq!(fs::read_to_string(&external).unwrap(), "碰撞");
     fs::remove_file(external).unwrap();
-    move_files(&mut workspace, &mut folders, &notes).unwrap();
+    move_files(&mut workspace, &mut folders, &mut notes).unwrap();
     assert!(!a.exists() && !b.exists());
-    assert_eq!(
-        notes.read().unwrap().note(id).unwrap().file,
-        Some(target.join("A.md"))
-    );
+    assert_eq!(notes.note(id).unwrap().file, Some(target.join("A.md")));
     assert_eq!(fs::read_to_string(target.join("B.md")).unwrap(), "乙");
     fs::remove_dir_all(base).unwrap();
 }

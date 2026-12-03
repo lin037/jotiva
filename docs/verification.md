@@ -26,7 +26,7 @@ GitHub Actions 会在推送到 `main` 或 `verify/**` 分支、触发 Pull Reque
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install -r qa/requirements.txt
+python3 -m pip install -r qa/web/requirements.txt
 python3 -m playwright install webkit
 pnpm test:web
 ```
@@ -35,47 +35,54 @@ pnpm test:web
 
 | 命令 | 检查重点 |
 | --- | --- |
-| `pnpm test:web:editor` | 多窗口合并与冲突保留、标签撤销历史、速记恢复与 Worker 回收（支持拆跑 `python3 qa/document-windows.py --sync` / `--history` / `--resume`）。 |
+| `pnpm test:web:editor` | 多窗口合并与冲突保留、标签撤销历史、速记恢复与 Worker 回收（支持拆跑 `python3 qa/web/document-windows.py --sync` / `--history` / `--resume`）。 |
 | `pnpm test:web:ui` | 文件树、窗口选择器、焦点导航，以及辅助功能未授权/撤权/重试流程。 |
 | `pnpm test:web:visual` | 截图核对标题光标与滚动条外观（需在固定系统、缩放与负载环境下运行）。 |
 | `pnpm test:theme` | 主题安装、同名更新、改名，以及全局 CSS 格式化、保存与跨窗口同步。 |
 | `pnpm test:shortcuts` | 窗口键位分派、焦点导航、快捷键搜索/录入/保存与恢复默认。 |
 | `pnpm test:capacity` | 大目录扫描、文件树分页、多标签与长文滚动性能。 |
 | `pnpm test:filing` | 使用本地回环服务校验 Jev 分类、超时、错误、密钥管理与确认移动（无需真实密钥）。 |
-| `pnpm test:filing:live` | 可选的真实接口校验：在 `.env` 配置 `JEV_API_KEY`（自定义端点须设置 `JOT_JEV_ENDPOINT` 与 `JOT_JEV_API_KEY` 两个环境变量）。 |
-| `python3 qa/document-windows.py --history-compat` | 升级诊断：模拟缺少历史快照接口时已保存正文的切标签兼容性。 |
+| `pnpm test:filing:live` | 可选的真实接口校验：在 `.env` 配置 `JEV_API_KEY` 或 `JEV_API_TOKEN`（自定义端点须设置 `JOT_JEV_ENDPOINT` 与 `JOT_JEV_API_KEY` 两个环境变量）。 |
+| `python3 qa/web/document-windows.py --history-compat` | 升级诊断：模拟缺少历史快照接口时已保存正文的切标签兼容性。 |
 
 ---
 
 ## 3. 原生桌面回放（三端烟雾测试）
 
+### 桌面性能基线
+
+在 macOS 运行 `pnpm test:performance` 测量输入、切换文档、来源分页与保存，每项同时校验操作结果。单项复测可用 `pnpm test:performance --case switch`，将 `switch` 换成 `input`、`source` 或 `save` 即可测量其他路径。[测量口径与基线](../qa/performance/README.md)
+
+运行 `pnpm test:performance:interaction --release --case launch` 测量从进程启动到工作区、首篇正文可操作的时间。`--case burst` 测量密集切换后最终标签的等待，`--case render` 核对长文首行、编辑就绪和首尾跳转时实际进入视口的文本。
+
 ### Windows 桌面回放
-在已安装 Microsoft Edge 与 WebView2 Runtime 且**桌面未锁屏**的 Windows 环境下，先运行 `pnpm build`，再执行 `node qa/windows-smoke.mjs`。脚本使用隔离配置与 350 行中文 CRLF 测试文件，自动覆盖标签拖拽挂载、长文编辑与快捷键、多窗口同步、宿主关闭解绑以及资源管理器文件选中。
+在已安装 Microsoft Edge 与 WebView2 Runtime 且**桌面未锁屏**的 Windows 环境下，先运行 `pnpm build`，再执行 `node qa/windows/smoke.mjs`。脚本使用隔离配置与 350 行中文 CRLF 测试文件，自动覆盖标签拖拽挂载、长文编辑与快捷键、多窗口同步、宿主关闭解绑以及资源管理器文件选中。
 
 ### Linux 桌面回放
 Ubuntu 24.04 或 WSL Ubuntu 除基础构建依赖外，需额外安装 `xvfb xauth dbus-x11 openbox xdotool zenity weston thunar fonts-noto-cjk`。运行 `pnpm build` 后执行：
 
 ```sh
 GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
-  xvfb-run -a dbus-run-session -- python3 qa/linux-smoke.py
+  xvfb-run -a dbus-run-session -- python3 qa/linux/smoke.py
 WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
-  xvfb-run -a dbus-run-session -- python3 qa/linux-smoke.py --wayland
+  xvfb-run -a dbus-run-session -- python3 qa/linux/smoke.py --wayland
 ```
 
-验证 `.deb` 安装包文件关联时，运行 `xvfb-run -a dbus-run-session -- python3 qa/linux-package.py <安装包路径.deb>`。
+验证 `.deb` 安装包文件关联时，运行 `xvfb-run -a dbus-run-session -- python3 qa/linux/package.py <安装包路径.deb>`。
 
 ### macOS 桌面回放
 需在**已登录且未锁屏**的 macOS 桌面运行，执行期间请暂停键鼠操作并按系统提示授权测试二进制（共享缓存位于 `qa/.cache/target`）：
 
 | 场景 | 命令 |
 | --- | --- |
-| 日常原生验收 | `pnpm test:macos:smoke`（默认热键冲突时可用 `python3 qa/macos/run.py --smoke --quick-key u`） |
+| 日常原生验收 | `pnpm test:macos:smoke`（默认热键冲突时可用 `python3 -m qa.macos.run --smoke --quick-key u`） |
 | 磁盘写入、外部冲突与重启恢复 | `pnpm test:macos:storage` |
 | 快捷键录制、菜单与全局冲突 | `pnpm test:macos:shortcuts` |
-| 仅编译隔离测试包 | `python3 qa/macos/run.py --build-only` |
-| 多窗口便签层级与联动 | `python3 qa/macos/sibling-windows.py`（可加 `--main-open`）、`python3 qa/scenarios/window_flows.py capture documents` |
-| 双屏、全屏宿主与空间切换 | `python3 qa/scenarios/window_flows.py displays fullscreen`、`python3 qa/scenarios/window_flows.py spaces --space-display 1` |
-| 冷/热唤起与 WebView 重建 | `python3 qa/macos/run.py --quick-key u` |
+| 拖入或粘贴文件到工作区和归档目录 | `python3 -m qa.macos.folder_import` |
+| 仅编译隔离测试包 | `python3 -m qa.macos.run --build-only` |
+| 多窗口便签层级与联动 | `python3 -m qa.macos.sibling_windows`（可加 `--main-open`）、`python3 -m qa.macos.window_flows.replay capture documents` |
+| 双屏、全屏宿主与空间切换 | `python3 -m qa.macos.window_flows.replay displays fullscreen`、`python3 -m qa.macos.window_flows.replay spaces --space-display 1` |
+| 冷/热唤起与 WebView 重建 | `python3 -m qa.macos.run --quick-key u` |
 
 ---
 

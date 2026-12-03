@@ -1,45 +1,18 @@
 """Check actual WebKit edits, filesystem conflicts and recovery across two Jotiva processes."""
 
-from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
-import subprocess
 import tempfile
 from threading import Thread
 import time
 
-from run import TARGET, build_test_app
-
-
-@contextmanager
-def launch(binary):
-    app = subprocess.Popen([binary])
-    try:
-        yield app
-    finally:
-        if app.poll() is None:
-            app.terminate()
-            app.wait(timeout=10)
-
-
-def stage(data, app, name):
-    deadline = time.monotonic() + 40
-    while app.poll() is None and time.monotonic() < deadline:
-        for path in (data / "notes").glob("[0-9]*.json"):
-            markdown = json.loads(path.read_bytes())["markdown"]
-            tag, _, payload = markdown.partition("\n")
-            if tag == "#probe:error":
-                raise AssertionError(payload)
-            if tag == "#probe:" + name:
-                return json.loads(payload)
-        time.sleep(.04)
-    raise RuntimeError(f"Waiting for {name}, application exit code {app.poll()}")
+from .harness import TARGET, build_test_app, launch, stage
 
 
 class ImageUpload(BaseHTTPRequestHandler):
     def do_POST(self):
-        self.server.uploads.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+        self.server.uploads.append(("POST", self.path, self.rfile.read(int(self.headers["Content-Length"]))))
         result = json.dumps({"url": f"http://127.0.0.1:{self.server.server_port}/fixture.png"}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -47,11 +20,18 @@ class ImageUpload(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(result)
 
+    def do_PUT(self):
+        self.server.uploads.append(("PUT", self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+        self.send_response(201)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
-        if self.path != "/fixture.png":
+        body = next((body for method, path, body in reversed(self.server.uploads)
+                     if (method == "POST" and self.path == "/fixture.png") or (method == "PUT" and self.path == path)), None)
+        if body is None:
             self.send_error(404)
             return
-        body = self.server.uploads[-1][1]
         start = body.index(b"\x89PNG")
         end = body.index(b"IEND", start) + 8
         self.send_response(200)
@@ -79,18 +59,20 @@ def exercise(work, server):
     disk.write_text("original-file")
     removable = root / "removable.md"
     removable.write_text("offline snapshot")
-    legacy = data / "notes/其他/旧版测试.md"
-    legacy.parent.mkdir(parents=True)
-    legacy_markdown = "# 旧版保留笔记\n\n替换应用后继续读取。"
-    legacy.write_text(legacy_markdown)
-    legacy_record = legacy.parent.parent / "42.json"
-    legacy_record.write_text(json.dumps({
-        "id": 42, "name": legacy.name, "source": "Jot", "markdown": legacy_markdown,
-        "version": 5, "updated": 1, "location": {"folder": None, "path": str(legacy)},
+    persisted = data / "notes/inbox/已保存测试.md"
+    persisted.parent.mkdir(parents=True)
+    persisted_markdown = "# 持久化测试笔记\n\n重启应用后继续读取。"
+    persisted.write_text(persisted_markdown)
+    persisted_record = persisted.parent.parent / "42.json"
+    persisted_record.write_text(json.dumps({
+        "id": 42, "name": persisted.name, "source": "Jot", "markdown": persisted_markdown,
+        "version": 5, "updated": 1, "location": {"folder": None, "path": str(persisted)},
     }))
-    legacy_snapshot = legacy_record.read_bytes()
     (data / "workspace.json").write_text(json.dumps([str(root)]))
     (data / "settings.json").write_text(json.dumps({"quick":"Control+Shift+KeyU", "search":None, "dock":None}))
+    filing_settings = data / "filing.json"
+    existing_filing = b'{"enabled":false,"endpoint":"","addressKind":"base","model":"jev-latest"}'
+    filing_settings.write_bytes(existing_filing)
     shared = work / "shared-images"
     shared.mkdir()
     (data / "images.json").write_text(json.dumps({
@@ -110,18 +92,25 @@ def exercise(work, server):
         assert str(root.resolve() / "access") in image_settings["directories"]
         assert any(rule["path"] == str(blog.resolve()) and rule["directory"] == "${ruleDir}/../access"
                    for rule in image_settings["config"]["rules"])
+        assert sorted(profile["method"] for profile in image_settings["config"]["uploads"]) == ["multipart", "put"]
+        assert "endpoint" not in image_settings["config"]
         disk.write_text("preserve-this-disk-version")
         (root / "changed.md").touch()
-        original = Path(stage(data, app, "storage-archive")["path"])
-        assert original.parent.samefile(data / "notes/其他")
+        uploaded = stage(data, app, "storage-archive")
+        original = Path(uploaded["path"])
+        assert original.parent.samefile(data / "notes/inbox")
         assert f"http://127.0.0.1:{server.server_port}/fixture.png" in (archive / "review.md").read_text()
-        assert len(server.uploads) == 1
-        route, body = server.uploads[0]
-        assert route == "/upload" and b'name="file"' in body and b'\x89PNG\r\n\x1a\n' in body
+        assert len(server.uploads) == 2
+        method, route, body = server.uploads[0]
+        assert method == "POST" and route == "/upload" and b'name="file"' in body and b'\x89PNG\r\n\x1a\n' in body
+        method, route, body = server.uploads[1]
+        assert method == "PUT" and route.startswith("/objects/") and body.startswith(b'\x89PNG\r\n\x1a\n')
+        assert uploaded["putLink"] == f"http://127.0.0.1:{server.server_port}{route}"
         (archive / "review.md").unlink()
         archive.rmdir()
         stage(data, app, "storage-saved")
-    removable.unlink()
+        removable.unlink()
+        stage(data, app, "storage-missing")
     with launch(binary) as app:
         recovered = stage(data, app, "storage-reopened")
     assert set(recovered) == {"original", "copy", "external", "offline"}
@@ -137,8 +126,11 @@ def exercise(work, server):
     assert not removable.exists()
     assert Path(recovered["offline"]["path"]).parent.samefile(original.parent)
     assert recovered["offline"]["markdown"] == "offline snapshot"
-    assert legacy.read_text() == legacy_markdown and legacy_record.read_bytes() == legacy_snapshot
-    print("Passed settings centering, folder-specific image routing, native screenshot paste, file preview after restart, legacy storage and conflict recovery.")
+    migrated = json.loads(persisted_record.read_bytes())
+    assert persisted.read_text() == persisted_markdown
+    assert migrated["id"] == 42 and migrated["version"] == 5 and migrated["markdown"] == "" and "diskHash" in migrated
+    assert filing_settings.read_bytes() == existing_filing
+    print("Passed settings centering, folder-specific image routing, native screenshot paste, file preview after restart, persisted storage and conflict recovery.")
 
 
 if __name__ == "__main__":

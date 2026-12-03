@@ -1,3 +1,5 @@
+use crate::library::LibraryAccess;
+use crate::platform::DesktopIntegration;
 mod themes;
 
 use std::{
@@ -6,7 +8,6 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
 
 use crate::storage::write_json;
 
@@ -58,6 +59,7 @@ pub struct Editing {
     pub preview_tabs: bool,
     pub heading_scale: Option<[f64; 6]>,
     pub ruled_paper: bool,
+    pub typewriter: bool,
 }
 
 impl Default for Editing {
@@ -70,6 +72,7 @@ impl Default for Editing {
             preview_tabs: true,
             heading_scale: None,
             ruled_paper: false,
+            typewriter: false,
         }
     }
 }
@@ -78,7 +81,7 @@ impl Default for Editing {
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceLayout {
     pub sidebar: Option<u16>,
-    pub outline: Option<u16>,
+    pub inspector: Option<u16>,
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -156,7 +159,7 @@ impl Appearance {
         Ok(Self {
             file,
             saved,
-            system_size: crate::platform::system_font_size(),
+            system_size: crate::platform::Native::system_font_size(),
             theme_css,
         })
     }
@@ -234,7 +237,7 @@ impl Appearance {
     }
 
     pub fn save_workspace(&mut self, workspace: WorkspaceLayout) -> Result<(), String> {
-        if [workspace.sidebar, workspace.outline]
+        if [workspace.sidebar, workspace.inspector]
             .into_iter()
             .flatten()
             .any(|width| !(144..=440).contains(&width))
@@ -293,6 +296,34 @@ impl Appearance {
         }
     }
 
+    pub fn delete_theme(&mut self, file: &str) -> Result<Option<AppearanceView>, String> {
+        let directory = self.theme_directory();
+        if !themes::files(&directory)
+            .map_err(|e| e.to_string())?
+            .iter()
+            .any(|name| name == file)
+        {
+            return Err("找不到已安装的主题".into());
+        }
+        let active = self.saved.preferences.theme_file.as_deref() == Some(file);
+        let previous = self.saved.preferences.clone();
+        let view = if active {
+            let mut defaults = previous.clone();
+            defaults.theme_file = None;
+            defaults.theme_preset = ThemePreset::Default;
+            Some(self.save(defaults)?)
+        } else {
+            None
+        };
+        if let Err(error) = fs::remove_file(directory.join(file)) {
+            if active {
+                self.save(previous)?;
+            }
+            return Err(error.to_string());
+        }
+        Ok(view)
+    }
+
     pub fn rename_theme(
         &mut self,
         file: &str,
@@ -318,11 +349,7 @@ impl Appearance {
 
 #[tauri::command]
 pub async fn list_theme_files(app: tauri::AppHandle) -> Result<Vec<String>, String> {
-    let directory = app
-        .state::<std::sync::Mutex<Appearance>>()
-        .lock()
-        .unwrap()
-        .theme_directory();
+    let directory = app.library(|data| data.appearance.theme_directory());
     tauri::async_runtime::spawn_blocking(move || themes::files(&directory))
         .await
         .map_err(|error| error.to_string())?
@@ -478,6 +505,33 @@ mod tests {
     }
 
     #[test]
+    fn deleting_the_selected_theme_restores_the_default_after_restart() {
+        let directory = theme_test_directory();
+        let config = directory.join("appearance.json");
+        let mut appearance = Appearance::load(config.clone()).unwrap();
+        appearance
+            .install_theme(
+                Stylesheet {
+                    name: "Paper.css".into(),
+                    css: "main { color: green; }".into(),
+                },
+                None,
+                None,
+            )
+            .unwrap();
+        let mut preferences = appearance.saved.preferences.clone();
+        preferences.theme_file = Some("Paper.css".into());
+        appearance.save(preferences).unwrap();
+        assert!(appearance.delete_theme("../appearance.json").is_err());
+        assert!(appearance.delete_theme("Paper.css").unwrap().is_some());
+        assert!(!appearance.theme_directory().join("Paper.css").exists());
+        let saved = Appearance::load(config).unwrap().saved.preferences;
+        assert!(saved.theme_file.is_none());
+        assert!(matches!(saved.theme_preset, ThemePreset::Default));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn renaming_a_theme_moves_the_file_and_preserves_its_selection() {
         let data = theme_test_directory();
         let config = data.join("appearance.json");
@@ -534,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn existing_editor_preferences_can_add_heading_scales_and_paper() {
+    fn existing_editor_preferences_can_add_heading_scales_paper_and_typewriter() {
         let file = std::env::temp_dir().join(format!("jot-appearance-{}.json", std::process::id()));
         let saved =
             serde_json::from_str(r#"{"editing":{"toolbar":false},"stylesheet":null}"#).unwrap();
@@ -552,16 +606,18 @@ mod tests {
         preferences.language = crate::i18n::Language::English;
         assert!(preferences.editing.heading_scale.is_none());
         assert!(!preferences.editing.ruled_paper);
+        assert!(!preferences.editing.typewriter);
         assert!(!preferences.editing.toolbar);
         assert!(preferences.editing.preview_tabs);
         assert!(appearance.saved.workspace.sidebar.is_none());
         appearance
             .save_workspace(WorkspaceLayout {
                 sidebar: Some(253),
-                outline: Some(202),
+                inspector: Some(202),
             })
             .unwrap();
         preferences.editing.ruled_paper = true;
+        preferences.editing.typewriter = true;
         preferences.editing.heading_scale = Some([1.9, 1.5, 1.3, 1.2, 1.05, 1.0]);
         appearance.save(preferences.clone()).unwrap();
         preferences.editing.heading_scale.as_mut().unwrap()[0] = 2.41;
@@ -573,9 +629,10 @@ mod tests {
             crate::i18n::Language::English
         ));
         assert!(persisted.preferences.editing.ruled_paper);
+        assert!(persisted.preferences.editing.typewriter);
         assert!(!persisted.preferences.editing.toolbar);
         assert_eq!(persisted.workspace.sidebar, Some(253));
-        assert_eq!(persisted.workspace.outline, Some(202));
+        assert_eq!(persisted.workspace.inspector, Some(202));
         fs::remove_file(file).unwrap();
     }
 }

@@ -56,8 +56,8 @@ async function verifyNewlineOrigin() {
 }
 
 async function verifyOutline() {
-  const toggle = await waitFor(() => document.querySelector('button[aria-controls="document-outline"]'));
-  if (!toggle.disabled || document.querySelector(".jot-outline-host")) throw new Error("Outline should start closed");
+  const toggle = await waitFor(() => document.querySelector('button[aria-controls="workspace-inspector"]'));
+  if (!document.querySelector('button[aria-controls="document-outline"]').disabled || document.querySelector(".jot-outline-host")) throw new Error("Outline should start closed");
   document.querySelector('button[aria-label="新建文档"]').click();
   const name = await waitFor(() => document.querySelector('input[aria-label="新文档名称"]'));
   name.value = "测试大纲.md";
@@ -100,7 +100,7 @@ async function verifyOutline() {
     throw new Error("Long outline lost its themed scrollbar");
   }
   const sidebar = document.getElementById("workspace-library");
-  const divider = sidebar.querySelector('[role="separator"]');
+  const divider = sidebar.querySelector('[role="separator"][aria-orientation="vertical"]');
   const original = sidebar.offsetWidth;
   // Synthetic PointerEvents have no native pointer to capture in WKWebView.
   divider.setPointerCapture = () => {};
@@ -113,13 +113,14 @@ async function verifyOutline() {
   if ((await run("read_appearance")).workspace.sidebar !== null) throw new Error("Drag wrote before pointer up");
   pointer("pointerup", 134);
   await waitFor(async () => (await run("read_appearance")).workspace.sidebar === original + 34, "saved sidebar width");
-  const outlineWidth = pane.offsetWidth;
-  press(pane.querySelector('[role="separator"]'), "ArrowLeft", "ArrowLeft");
-  await waitFor(async () => (await run("read_appearance")).workspace.outline === outlineWidth + 16, "saved outline width");
+  const inspector = pane.parentElement;
+  const outlineWidth = inspector.offsetWidth;
+  press(inspector.querySelector('[role="separator"]'), "ArrowRight", "ArrowRight");
+  await waitFor(async () => (await run("read_appearance")).workspace.inspector === outlineWidth - 16, "saved outline width");
 
   await run("plugin:window|set_size", { label, value: { Logical: { width: 580, height: 410 } } });
   await waitFor(() => innerWidth === 580, "narrow window");
-  if (getComputedStyle(pane).position !== "absolute") throw new Error("The narrow outline should overlay the document");
+  if (getComputedStyle(inspector).position !== "absolute") throw new Error("The narrow outline should overlay the document");
   const documentPane = document.querySelector(".document-pane");
   const narrowWidth = documentPane.getBoundingClientRect().width;
   toggle.click();
@@ -194,7 +195,7 @@ async function verifyConflictCopy() {
   const [root] = await run("workspace_roots");
   await waitFor(async () => (await run("workspace_children", { path: root })).some(child => child.name === "changed.md"));
   document.execCommand("insertText", false, "keep-this-local-edit ");
-  const recover = await waitFor(() => [...document.querySelectorAll('button')].find(node => node.textContent === "另存编辑并重载"));
+  const recover = await waitFor(() => [...document.querySelectorAll('button')].find(node => node.textContent === "另存副本并重新加载"));
   recover.click();
   await waitFor(() => focusedEditor()?.textContent.includes("preserve-this-disk-version"), "conflict restored disk version");
   const copies = await run("list_notes", { query: "keep-this-local-edit", offset: 0, scope: {kind: "folder", id: null} });
@@ -210,10 +211,10 @@ async function verifyMissingFileRecovery() {
   const [root] = await run("workspace_roots");
   await waitFor(async () => !(await run("workspace_children", { path: root })).some(child => child.name === "removed.md"));
   document.execCommand("insertText", false, "local-before-disconnect ");
-  const recover = await waitFor(() => [...document.querySelectorAll("button")].find(node => node.textContent === "另存编辑并重载"));
+  const recover = await waitFor(() => [...document.querySelectorAll("button")].find(node => node.textContent === "另存副本并重新加载"));
   recover.click();
   recover.click();
-  await waitFor(() => focusedEditor() && document.querySelector(".workspace-footer")?.textContent.includes("原路径不可用"));
+  await waitFor(() => focusedEditor() && document.querySelector(".workspace-footer")?.textContent.includes("正在编辑「未归档」中的副本"));
   document.execCommand("insertText", false, "continuing-in-the-copy ");
   const saved = await waitFor(async () => (await run("list_notes", { query: "continuing-in-the-copy", offset: 0, scope: {kind: "folder", id: null} })).items[0]);
   const copies = (await run("list_notes", { query: "local-before-disconnect", offset: 0, scope: {kind: "folder", id: null} })).items;
@@ -256,9 +257,8 @@ async function verifyFolderCreation() {
   await waitFor(() => rowForBlank()?.dataset.file === blank.archivePath, "first save appears in inbox");
   await run("save_note", { id: blankId, version: blankVersion, markdown: "# 次日议程" });
   await waitFor(() => rowForBlank()?.dataset.file.endsWith("/次日议程.md"), "first title updates the visible path");
-  const restored = await run("read_card", { id: 41 });
   await record("folder-create", { file: workspace.file, archive: archive.location.path, existing: existing.dataset.file,
-    inbox: draft.location.path, migrated: restored.archivePath });
+    inbox: draft.location.path });
   document.querySelectorAll(".library-tabs button")[0].click();
 }
 
@@ -273,7 +273,7 @@ function drag(source, target, text) {
 }
 
 async function verifyDrops(id, targetTitle) {
-  const add = await waitFor(() => document.querySelector('button[aria-label="添加来源窗口"]'));
+  const add = await waitFor(() => document.querySelector('button[aria-label="添加要贴靠的应用"]'));
   add.click();
   const dialog = await waitFor(() => document.querySelector('#window-picker-heading')?.closest('dialog[open]'));
   const search = dialog.querySelector('[role="combobox"]');
@@ -294,7 +294,7 @@ async function verifyDrops(id, targetTitle) {
   await waitFor(() => focusedEditor()?.textContent.includes("preserve-this-disk-version"));
   document.querySelector('button[aria-controls="document-windows"]').click();
   (await waitFor(() => [...document.querySelectorAll('#document-windows:popover-open button')]
-    .find(button => button.textContent === "作为独立便签打开"))).click();
+    .find(button => button.textContent === "以全局浮窗打开"))).click();
   await waitFor(async () => (await run("list_notes", { query: "#probe:disk-recalled", offset: 0 })).items.length);
   await waitFor(async () => !(await run("read_card", { id: file.id })).attached);
   if ((await run("read_note", { id: file.id })).file !== row.dataset.file) throw Error("Recall changed the path of the original file");
@@ -357,15 +357,9 @@ async function verifyReattach(id) {
   await run("attach_note", { id: remote, choice: otherApp.choice });
   await run("clear_source_choices");
   document.querySelector('button[aria-controls="document-windows"]').click();
-  const button = await waitFor(() => document.querySelector('#document-windows:popover-open button[aria-label="更换宿主窗口"]'));
+  const button = await waitFor(() => document.querySelector('#document-windows:popover-open button[aria-label="更换贴靠的应用"]'));
   button.click();
-  const dialog = await waitFor(() => document.querySelector('dialog[aria-labelledby="window-picker-heading"][open]'));
-  const search = dialog.querySelector('[role="combobox"]');
-  search.value = "Fixture " + target;
-  search.dispatchEvent(new Event("input", { bubbles: true }));
-  await waitFor(() => dialog.querySelector('[role="option"][aria-selected="true"]')?.firstElementChild.textContent === search.value);
-  press(search, "Enter", "Enter");
-  await waitFor(() => !dialog.open, "attachment dialog submitted");
+  await waitFor(async () => (await run("read_note", { id })).source.endsWith("Fixture " + target), "attachment picker submitted");
   const attached = await run("read_note", { id });
   if (!attached.source.endsWith("Fixture " + target) || attached.markdown !== note.markdown || attached.version !== note.version) {
     throw new Error("Reattaching changed the note or left it on the old window");
@@ -374,6 +368,19 @@ async function verifyReattach(id) {
   for (const card of items) if (card.attached) await run("detach_note", { id: card.id });
   await record("reattached", { id, target, fileAndTextDropped: true, nativeDrag: true });
   await run("locate", { id });
+}
+
+if (label.startsWith("attach-")) {
+  try {
+    const id = Number(label.split("-")[1]);
+    const note = await run("read_note", {id});
+    const target = note.source.endsWith("Fixture A") ? "Fixture B" : "Fixture A";
+    const search = await waitFor(() => document.querySelector('.window-picker[open] [role=combobox]'));
+    search.value = target;
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await waitFor(() => document.querySelector('.window-picker [aria-selected=true]')?.firstElementChild.textContent === target);
+    press(search, "Enter", "Enter");
+  } catch (error) { await record("error", { label, error:String(error) }); }
 }
 
 if (label.startsWith("document-")) {
@@ -413,9 +420,9 @@ if (label.startsWith("document-")) {
 async function verifyStorage() {
   await waitFor(() => document.querySelector(".library-tabs button"));
   const [root] = await run("workspace_roots");
-  const legacy = await run("list_notes", {query:"旧版保留笔记", offset:0, scope:{kind:"folder", id:null}});
-  if (legacy.items.length !== 1 || legacy.items[0].id !== 42 || legacy.items[0].version !== 5) {
-    throw new Error("The archived note saved before renaming did not load");
+  const persisted = await run("list_notes", {query:"持久化测试笔记", offset:0, scope:{kind:"folder", id:null}});
+  if (persisted.items.length !== 1 || persisted.items[0].id !== 42 || persisted.items[0].version !== 5) {
+    throw new Error("The persisted inbox note did not load with its saved revision");
   }
   const previous = (await run("list_notes", {query:"#probe:storage-saved", offset:0})).items[0];
   if (previous) {
@@ -431,7 +438,7 @@ async function verifyStorage() {
     await run("show_main", {id:missing});
     await waitFor(() => focusedEditor()?.textContent.includes("offline snapshot"));
     const recover = await waitFor(() => [...document.querySelectorAll("button")]
-      .find(button => button.textContent === "另存编辑并重载"));
+      .find(button => button.textContent === "另存副本并重新加载"));
     recover.click();
     const restored = await waitFor(async () => (await run("list_notes", {
       query:"offline snapshot", offset:0, scope:{kind:"folder", id:null}
@@ -446,9 +453,13 @@ async function verifyStorage() {
   if (imageFolder.effectiveRule.path !== root || imageFolder.effectiveRule.mode !== "relative") {
     throw Error("The folder's current image rule did not match its parent");
   }
-  await run("save_image_folder", {
-    folder:blog, revision, rule:{path:blog, mode:"fixed", directory:"${ruleDir}/../access"},
-  });
+  const rule = {path:blog, mode:"fixed", directory:"${ruleDir}/../access"};
+  const blogPost = await run("open_library_file", {path:blog + "/posts/entry.md"});
+  const preview = await run("preview_image_route", {folder:blog, rule, id:blogPost});
+  if (preview.location !== root + "/access" || preview.link !== "../../access/diagram.png") {
+    throw Error("Incorrect preview for a nested document: " + JSON.stringify(preview));
+  }
+  await run("save_image_folder", {folder:blog, revision, rule});
   const monitor = await run("plugin:window|current_monitor", {label});
   const windowPosition = {x:monitor.workArea.position.x + 40, y:monitor.workArea.position.y + 40};
   await run("plugin:window|set_position", {label, value:{Physical:windowPosition}});
@@ -457,7 +468,7 @@ async function verifyStorage() {
     return Math.abs(origin.x - windowPosition.x) <= 2 && Math.abs(origin.y - windowPosition.y) <= 2;
   }, "workspace moved off the center of the display");
   const mainSize = await run("plugin:window|outer_size", {label});
-  await run("show_settings", {section:"images"});
+  await run("show_settings", {section:"imageUpload"});
   const settingsMarker = await waitFor(async () => (await run("list_notes", {query:"#probe:settings-opened", offset:0})).items[0],
     "settings window opened");
   const settingsNote = await run("read_note", {id:settingsMarker.id});
@@ -481,7 +492,7 @@ async function verifyStorage() {
   const fixedLink = await api.invoke("store_note_image", await png.arrayBuffer(), {headers:{
     "x-jot-note":"42", "x-jot-name":"inbox.png", "x-jot-mode":defaults.mode, "x-jot-revision":String(defaults.revision)
   }});
-  if (!fixedLink.startsWith("file:///")) throw Error("Inbox did not save to the fixed directory");
+  if (!fixedLink.startsWith("file:///")) throw Error("Unfiled did not save to the fixed directory");
   const fixedPreview = new Image();
   fixedPreview.src = api.convertFileSrc("42/" + fixedLink);
   await fixedPreview.decode();
@@ -523,10 +534,19 @@ async function verifyStorage() {
   await waitFor(async () => (await run("read_note", {id:archiveImageId})).markdown.includes("http://127.0.0.1:"), "archived note's uploaded image");
   document.execCommand("insertParagraph");
   await waitFor(() => [...document.querySelectorAll(".jot-editor img")].some(img => img.src.startsWith("http://127.0.0.1:") && img.naturalWidth === 3), "HTTP image preview");
+  const target = await run("read_image_settings", {folder:archivePath});
+  const uploadProfile = target.config.uploads.find(profile => profile.method === "put").id;
+  await run("save_image_folder", {folder:archivePath, revision:target.revision,
+    rule:{path:archivePath, mode:"http", uploadProfile}});
+  pasteImage();
+  await waitFor(async () => (await run("read_note", {id:archiveImageId})).markdown.includes("/objects/"), "uploaded to the selected PUT endpoint");
+  document.execCommand("insertParagraph");
+  const putImage = await waitFor(() => [...document.querySelectorAll(".jot-editor img")]
+    .find(img => img.src.includes("/objects/") && img.naturalWidth === 3), "selected PUT endpoint returned a usable image link");
   const original = await run("new_note");
   await run("save_note", {id:original, version:0, markdown:"归档失败后保留的正文"});
   const note = await run("read_note", {id:original});
-  await record("storage-archive", {path:note.location.path});
+  await record("storage-archive", {path:note.location.path, putLink:putImage.src});
   await waitFor(async () => !(await run("workspace_children", {path:root})).some(child => child.name === "archive"));
   let refused = false;
   try {
@@ -539,9 +559,45 @@ async function verifyStorage() {
   }
   const missing = await run("open_library_file", {path:root + "/removable.md"});
   await record("storage-saved", {external: external.id, copy, original, missing});
+  await waitFor(async () => (await run("list_recovery_notes")).some(note => note.id === missing && note.hasSnapshot),
+    "the available text was retained before restart");
+  await record("storage-missing", {});
 }
 
-if (label === "main" && new URL(import.meta.url).searchParams.has("storage")) {
+async function verifyFolderImport() {
+  const [root] = await run("workspace_roots");
+  const position = await run("plugin:window|inner_position", {label});
+  const scale = await run("plugin:window|scale_factor", {label});
+  const openFolder = async selector => {
+    const row = await waitFor(() => document.querySelector(selector), selector);
+    if (row.getAttribute("aria-expanded") === "false") row.click();
+    return document.querySelector(selector);
+  };
+  const workspace = await waitFor(() => document.querySelector(".library-tabs button"));
+  if (workspace.getAttribute("aria-pressed") !== "true") workspace.click();
+  await openFolder('[data-directory][data-root]');
+  for (const [name, selector] of [["nested", '[data-directory$="/nested"]'], ["archive", '[data-archive-folder="1"]']]) {
+    if (name === "archive") document.querySelectorAll(".library-tabs button")[1].click();
+    const folder = await openFolder(selector);
+    const empty = await waitFor(() => folder.closest("section").querySelector("p"));
+    empty.scrollIntoView({block:"nearest"});
+    const bounds = empty.getBoundingClientRect();
+    await record("drop-" + name, {x:position.x / scale + bounds.x + bounds.width / 2,
+      y:position.y / scale + bounds.y + bounds.height / 2});
+    const opened = filename => document.querySelector(".workspace-location")?.dataset.fileMenuPath === root + "/" + name + "/" + filename;
+    await waitFor(() => opened("外部文件.md"), "the dropped copy in " + name);
+    document.querySelector(selector).click();
+    await waitFor(() => document.activeElement?.matches(selector), "selected folder for paste");
+    await record("paste-" + name, {});
+    await waitFor(() => opened("外部文件 (2).md"), "the pasted copy in " + name);
+    await waitFor(() => focusedEditor()?.textContent.includes("copied contents"), "copied document body");
+  }
+  await record("imports-complete", {});
+}
+
+if (label === "main" && new URL(import.meta.url).searchParams.has("folder-import")) {
+  try { await verifyFolderImport(); } catch (error) { await record("error", {error:String(error)}); }
+} else if (label === "main" && new URL(import.meta.url).searchParams.has("storage")) {
   try { await verifyStorage(); } catch (error) { await record("error", {error:String(error)}); }
 } else if (label === "main") {
   try {
@@ -571,6 +627,20 @@ if (label === "main" && new URL(import.meta.url).searchParams.has("storage")) {
       await record("close-active-tab", {});
       await waitFor(() => !droppedTab.isConnected && previousTab.getAttribute("aria-selected") === "true" &&
         document.querySelectorAll('[role=tab]').length === beforeClose - 1, "native Cmd+W closed only the active tab and restored the previous document");
+      const tabs = [...document.querySelectorAll('.document-tab-name')];
+      if (tabs.length < 3) throw Error("Tab cycle requires at least three tabs");
+      tabs.at(-1).click();
+      for (const [index, next] of [[-1, 0], [0, 1], [1, 0], [0, -1]]) {
+        await waitFor(() => tabs.at(index).getAttribute("aria-selected") === "true", "starting tab");
+        await record("cycle-from-" + index + "-to-" + next, {});
+        await waitFor(() => tabs.at(next).getAttribute("aria-selected") === "true", "native tab cycle");
+      }
+      await workspaceFileRow();
+      const folder = document.querySelector(".workspace-files [data-directory][data-root]");
+      folder.scrollIntoView({block:"nearest"});
+      const rect = folder.getBoundingClientRect();
+      await record("receive-folder-copy", { x:position.x / scale + rect.x + rect.width / 2, y:position.y / scale + rect.y + rect.height / 2 });
+      await waitFor(() => [...document.querySelectorAll(".document-tab-name")].some(tab => tab.textContent.includes("外部文件副本")), "copied external file opened as a tab");
       const settings = await run("read_settings");
       document.querySelector('button[aria-label="设置"]').click();
       await waitFor(async () => (await run("list_notes", { query: "#probe:settings-opened", offset: 0 })).items.length);
@@ -590,6 +660,36 @@ if (label === "settings") {
     await waitFor(() => document.querySelector(".settings-nav"), "settings mount");
     const position = await run("plugin:window|outer_position", {label});
     const size = await run("plugin:window|outer_size", {label});
+    if (new URL(import.meta.url).searchParams.has("storage")) {
+      const [root] = await run("workspace_roots");
+      const before = await run("read_image_settings", {folder:root});
+      const uploadDialog = await waitFor(() => document.querySelector(".image-upload-dialog[open]"), "new profile settings deep link");
+      const address = new URL(before.config.uploads[0].endpoint).origin + "/objects/{filename}";
+      const editValue = (id, value) => {
+        const field = uploadDialog.querySelector(id);
+        field.value = value;
+        field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", {bubbles:true}));
+      };
+      editValue("#image-name", "Object gateway");
+      editValue("#image-method", "put");
+      editValue("#image-endpoint", address);
+      editValue("#image-public-url", address);
+      uploadDialog.querySelector("button[type=submit]").click();
+      const profiles = await waitFor(async () => {
+        const state = await run("read_image_settings");
+        return state.config.uploads.length === 2 && !uploadDialog.open && state;
+      }, "second upload profile saved");
+      let protectedDefault = false;
+      try {
+        await run("save_image_upload_profile", {id:profiles.config.defaultUpload, profile:null, revision:profiles.revision});
+      } catch (error) { protectedDefault = String(error).includes("正在使用"); }
+      if (!protectedDefault) throw Error("An inherited upload profile in use could be removed");
+      const edit = await waitFor(() => [...document.querySelectorAll(".image-rule-edit")].find(row => row.title === root), "workspace image rule");
+      edit.click();
+      const saveRule = await waitFor(() => document.querySelector(".image-folder-dialog button[type=submit]:enabled"), "rule preview ready");
+      saveRule.click();
+      await waitFor(async () => (await run("read_image_settings", {folder:root})).revision > profiles.revision, "settings dialog saved the rule directly");
+    }
     await record("settings-opened", {position, size});
     await run("plugin:window|close", { label });
   } catch (error) {
@@ -617,7 +717,7 @@ if (label === "quick") {
       const note = await run("read_note", { id: state.id });
       if (note.file?.endsWith("/meeting.md")) {
         document.querySelector('button[aria-label="便签操作"]').click();
-        const recall = await waitFor(() => document.querySelector('button[aria-label="解除挂载并收回"]'));
+        const recall = await waitFor(() => document.querySelector('button[aria-label="取消贴靠并收起"]'));
         recall.click();
         await record("disk-recalled", { id: note.id, source: note.source });
         return;
@@ -649,12 +749,13 @@ if (label === "quick") {
           return;
         }
         if (!(await run("list_notes", { query: "#probe:layout-ready", offset: 0 })).items.length) {
-          const pin = document.querySelector('button[aria-label="置顶便签"]');
-          pin.click();
-          await waitFor(async () => (await run("quick_view")).pinned && pin.getAttribute("aria-pressed") === "true");
-          pin.click();
-          await waitFor(async () => !(await run("quick_view")).pinned && pin.getAttribute("aria-pressed") === "false");
-          const handle = document.querySelector('button[draggable=true][aria-label="拖动挂载或点选窗口"]');
+          const handle = document.querySelector(".quick-status-pill[draggable=true]");
+          for (const pinned of [!state.pinned, state.pinned]) {
+            handle.dispatchEvent(new KeyboardEvent("keydown", {
+              code:"KeyP", key:"p", metaKey:true, altKey:true, bubbles:true, cancelable:true,
+            }));
+            await waitFor(async () => (await run("quick_view")).pinned === pinned && handle.dataset.pinned === String(pinned));
+          }
           const rect = handle.getBoundingClientRect();
           const pos = await run("plugin:window|inner_position", { label });
           const scale = await run("plugin:window|scale_factor", { label });
@@ -711,9 +812,32 @@ if (label === "quick") {
         });
         await verifyNewlineOrigin();
       }
-      await run("dismiss_quick");
-      const expand = await waitFor(() => shell.dataset.mode === "summary" &&
-        document.querySelector('button[aria-label="展开便签"]')?.getBoundingClientRect(), "folded note ready to reopen");
+      const header = document.querySelector(".quick-note .quick-titlebar");
+      const input = focusedEditor();
+      const expanded = { width:innerWidth, height:innerHeight, at:await run("plugin:window|inner_position", {label}) };
+      async function assertAnchor() {
+        const at = await run("plugin:window|inner_position", {label});
+        if (innerWidth !== expanded.width || at.x !== expanded.at.x || at.y !== expanded.at.y) {
+          throw Error("Folding or expanding moved or changed the native panel width: " +
+            JSON.stringify({expanded, actual:{width:innerWidth, at}}));
+        }
+        if (document.querySelector(".quick-note .quick-titlebar") !== header) throw Error("Fold replaced the titlebar");
+      }
+      async function fold() {
+        await run("dismiss_quick");
+        await waitFor(() => innerHeight < expanded.height / 2, "native panel folded vertically");
+        await assertAnchor();
+        return await waitFor(() => shell.dataset.mode === "summary" &&
+          document.querySelector('button[aria-label="展开便签"]'), "folded note ready to reopen");
+      }
+      let expandButton = await fold();
+      if (!samples.items.length) {
+        expandButton.click();
+        await waitFor(() => innerHeight === expanded.height && focusedEditor() === input, "expanded native panel retained its editor");
+        await assertAnchor();
+        expandButton = await fold();
+      }
+      const expand = expandButton.getBoundingClientRect();
       await record("sample", { measured, page, id: state.id, source: note.source,
         expand: [innerWidth - expand.right + expand.width / 2, expand.y + expand.height / 2] });
     } catch (error) {
@@ -753,13 +877,13 @@ if (label === "quick") {
     });
 
     press(focusedEditor(), "k", "KeyK", true);
-    const remoteQuery = await waitFor(() => document.querySelector(".quick-query input"));
+    const remoteQuery = await waitFor(() => document.querySelector(".spotlight input"));
     remoteQuery.value = "other-host-search-target";
     remoteQuery.dispatchEvent(new Event("input", { bubbles:true }));
     const remote = await waitFor(() => {
-      const row = document.querySelector('[role="group"][aria-label="其他窗口便签"] [aria-selected="true"]');
+      const row = document.querySelector('[role="group"][aria-label="其他应用的便签"] [aria-selected="true"]');
       return row?.textContent.includes(remoteQuery.value) && row;
-    }, "the other application's note is selected in 其他窗口便签");
+    }, "the other application's note is selected in 其他应用的便签");
     const remoteId = Number(remote.dataset.note);
     const remoteCard = await run("read_card", { id: remoteId });
     if (remoteId === state.id || remoteCard.source === original.source ||
@@ -773,14 +897,14 @@ if (label === "quick") {
       .catch(async error => { throw Error(error + ": wanted " + remoteId + ", view " + JSON.stringify(await run("quick_view"))); });
     await record("cross-host-opened", { id: remoteId });
     // Physical Cmd+K, sent after checking WindowServer, starts the return journey.
-    const back = await waitFor(() => document.querySelector(".quick-query input"));
+    const back = await waitFor(() => document.querySelector(".spotlight input"));
     back.value = "after-reopen-marker";
     back.dispatchEvent(new Event("input", { bubbles:true }));
     press(back, "Enter", "Enter");
     await waitFor(async () => (await run("quick_view")).id === state.id && document.hasFocus() &&
       focusedEditor()?.textContent.includes("after-reopen-marker"), "returned to original host through search");
     press(focusedEditor(), "k", "KeyK", true);
-    await waitFor(() => document.activeElement?.matches(".quick-query input"));
+    await waitFor(() => document.activeElement?.matches(".spotlight input"));
     await record("close-search", { id: state.id });
     await waitFor(async () => (await run("quick_view")).id === state.id && document.hasFocus() &&
       focusedEditor()?.textContent.includes("after-reopen-marker"), "closing search restored the original editor");
@@ -789,20 +913,29 @@ if (label === "quick") {
     document.execCommand("insertText", false, " search-close-kept-editing");
     await waitFor(async () => (await run("read_note", { id: state.id })).markdown.includes("search-close-kept-editing"));
     await record("search-close-kept-note", { id: state.id });
+    const editHeight = innerHeight;
     document.querySelector('button[aria-label="折叠便签"]').click();
-    const title = await waitFor(() => document.querySelector(".quick-summary-title"));
+    const title = await waitFor(() => innerHeight < editHeight && document.querySelector(".quick-summary-title"),
+      "native frame and folded title ready for drag");
     if ((await run("quick_view")).note.id !== state.id) throw new Error("Summary switched to a more recently written note");
     const at = await run("plugin:window|inner_position", { label });
     const scale = await run("plugin:window|scale_factor", { label });
     const rect = title.getBoundingClientRect();
+    let pressed;
+    document.addEventListener("pointerdown", event => {
+      pressed = { target: event.target.className, x: event.clientX, y: event.clientY };
+    }, { capture: true, once: true });
     await record("folded-drag", { x: at.x / scale + rect.x + rect.width / 2, y: at.y / scale + rect.y + rect.height / 2 });
     await waitFor(async () => {
       const moved = await run("plugin:window|inner_position", { label });
       return Math.abs(at.x - moved.x) > 20 * scale;
-    }, "dragging the folded filename moves the native window");
+    }, "dragging the folded filename moves the native window").catch(async error => {
+      const now = await run("plugin:window|inner_position", { label });
+      throw Error(error + " " + JSON.stringify({ at, now, rect, pressed }));
+    });
     await waitFor(() => title.matches(":not(:active)"), "release folded title after drag");
     if ((await run("quick_view")).kind !== "summary" || document.querySelector(".quick-folded input")) throw new Error("Dragging the folded title activated it");
-    title.click();
+    press(title, "F2", "F2");
     const name = await waitFor(() => document.querySelector(".quick-folded input"));
     name.value = "召回校对.md";
     press(name, "Enter", "Enter");
@@ -841,7 +974,7 @@ if (label.startsWith("quick-")) {
     }
     document.execCommand("insertText", false, "second note on the same window");
     press(input, "k", "KeyK", true);
-    const search = await waitFor(() => document.querySelector(".quick-query input"));
+    const search = await waitFor(() => document.querySelector(".spotlight input"));
     search.value = "after-reopen-marker";
     search.dispatchEvent(new Event("input", {bubbles:true}));
     press(search, "Enter", "Enter");

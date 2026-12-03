@@ -1,7 +1,7 @@
 use super::x11::desktop;
 use crate::host::{DropTarget, SourceChoice, Target};
 use crate::platform::{HostBackend, Native, geometry::visible_screen};
-const UNAVAILABLE: &str = "当前桌面未提供可关联的外部窗口，可使用独立便签";
+const UNAVAILABLE: &str = "当前桌面未提供可关联的外部窗口，可使用全局便签";
 
 impl HostBackend for Native {
     fn supported() -> bool {
