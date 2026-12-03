@@ -120,10 +120,10 @@ fn save(view: PlatformWebview, path: PathBuf, layout: Layout, reply: Reply) {
             core.PrintToPdf(PCWSTR(file.as_ptr()), &settings, &callback)
         }
     };
-    if let Err(error) = write() {
-        if let Some(reply) = reply.lock().unwrap().take() {
-            let _ = reply.send(Err(error.to_string()));
-        }
+    if let Err(error) = write()
+        && let Some(reply) = reply.lock().unwrap().take()
+    {
+        let _ = reply.send(Err(error.to_string()));
     }
 }
 
@@ -173,7 +173,7 @@ fn file_printer() -> Option<String> {
 #[cfg(target_os = "linux")]
 fn save(view: PlatformWebview, path: PathBuf, layout: Layout, reply: Reply) {
     use std::{cell::RefCell, rc::Rc};
-    use webkit2gtk::{PrintOperation, prelude::*};
+    use webkit2gtk::{PrintOperation, PrintOperationExt};
 
     let Ok(output) = tauri::Url::from_file_path(&path) else {
         let _ = reply.send(Err("Invalid PDF path".into()));

@@ -915,11 +915,8 @@ fn unavailable_records_can_preserve_text_relink_or_restore_and_are_not_searchabl
         "recoverable text"
     );
     assert_eq!(notes.recovery_notes()[0].id, id);
-    assert!(
-        notes
-            .locate_recovery(id, &restored_path.to_owned())
-            .is_err()
-    );
+    let restored_path = restored_path.to_path_buf();
+    assert!(notes.locate_recovery(id, &restored_path).is_err());
     notes.locate_recovery(id, &moved).unwrap();
     assert_eq!(notes.open_file(&moved).unwrap(), id);
     assert!(notes.recovery_notes().is_empty());
