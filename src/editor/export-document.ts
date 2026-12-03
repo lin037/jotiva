@@ -1,6 +1,7 @@
 import { EditorDocumentSession, type EditorDocumentSessionOptions } from "@jot-md/editor/adapter";
 import { createKaTeXRenderer } from "@jot-md/editor/math";
 import { createMermaidPlugin } from "@jot-md/editor/mermaid";
+import { adaptiveFlowcharts } from "@jot-md/editor/mermaid/elk";
 import { RenderRuntime, type RenderRuntimeOptions } from "@jot-md/editor/render";
 import "@jot-md/editor/math.css";
 import { t } from "../i18n";
@@ -13,7 +14,7 @@ type Projection = NonNullable<Awaited<ReturnType<EditorDocumentSession["projectR
 type PrintNode = Projection["operations"][number]["inserted"][number];
 type Attribute = PrintNode["attributes"][number]["value"];
 const renderMath = createKaTeXRenderer();
-const mermaid = createMermaidPlugin({ load: () => import("./mermaid"), flowchartLayout: "elk", theme: "neutral" })
+const mermaid = createMermaidPlugin({ ...adaptiveFlowcharts, theme: "neutral" })
   .codeBlocks?.[0];
 const PROJECTION_BATCH_SIZE = 512;
 const PROJECTION_DEPTH = 96;

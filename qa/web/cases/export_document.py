@@ -6,11 +6,12 @@ PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0l
 
 def export_sample():
     rows = "".join(f"| Entry {index:03d} | Value {index:03d} |\n" for index in range(150))
+    flowchart = "\n".join(f"N{i}[Step {i:02d}] --> N{i+1}[Step {i+1:02d}]" for i in range(16))
     return (
         f"# Printable document\n\n![First image]({PNG})\n\n![Second image]({PNG})\n\n"
         "## Details\n\nInline $x^2$ and **bold**.\n\n$$\ny^2\n$$\n\n"
         "> ```text\n> > quoted content\n> second line\n> ```\n\n"
-        "```mermaid\nflowchart LR\n A --> B\n```\n\n"
+        f"```mermaid\nflowchart LR\n{flowchart}\n```\n\n"
         "| Row label | Row value |\n| --- | ---: |\n" + rows
         + "\n" + "".join(f"Paragraph {index:03d}.\n\n" for index in range(150))
         + "# End of printable document\n"
@@ -90,6 +91,15 @@ def check_export_and_gallery(page, base):
     page.keyboard.press("Escape")
     expect(gallery).to_have_count(0)
 
+    chart = page.locator(".jot-mermaid svg").first
+    chart.scroll_into_view_if_needed(timeout=20_000)
+    expect(chart.locator("g.node")).to_have_count(17)
+    assert chart.evaluate("""svg => {
+      const rows = Array.from(svg.querySelectorAll("g.node"), node =>
+        Math.round(node.transform.baseVal.consolidate().matrix.f));
+      return new Set(rows).size > 1;
+    }"""), "A long flowchart should wrap to multiple rows in the editor"
+
     page.locator('.jot-heading-fold-button[aria-expanded="true"]').first.click()
     folded = page.locator('.jot-heading-fold-button[aria-expanded="false"]')
     expect(folded).to_have_count(1)
@@ -115,6 +125,7 @@ def check_export_and_gallery(page, base):
     preview = dialog.locator(".jot-export-preview-frame")
     fields = dialog.locator(".jot-export-fields")
     expect(preview.locator("h1").first).to_have_text("Printable document")
+    expect(preview.locator("svg g.node")).to_have_count(17)
     expect(dialog.locator(".jot-export-preview-status")).to_be_hidden()
     assert preview.bounding_box()["x"] < fields.bounding_box()["x"]
     assert preview.bounding_box()["width"] < preview.bounding_box()["height"]

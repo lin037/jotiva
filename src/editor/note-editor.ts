@@ -5,6 +5,7 @@ import { t, bindLabel, language, localized, message } from "../i18n";
 import { primaryPressed } from "../desktop/platform";
 import type { MarkdownEditor, MarkdownEditorOptions } from "@jot-md/editor";
 import { normalizeInsertedText } from "@jot-md/editor/adapter";
+import { adaptiveFlowcharts } from "@jot-md/editor/mermaid/elk";
 import { type UnlistenFn } from "@tauri-apps/api/event";
 import { Channel } from "@tauri-apps/api/core";
 import { currentAppearance, onAppearanceChange } from "../appearance/preferences";
@@ -29,8 +30,7 @@ type DocumentId = MarkdownEditorOptions["session"]["documentId"];
 export type TabSession = Cursor & { history: MarkdownEditorOptions["history"] };
 
 const mermaidOptions = {
-  load: () => import("./mermaid"),
-  flowchartLayout: "elk",
+  ...adaptiveFlowcharts,
   theme: "base",
   themeVariables: diagramTheme,
 } as const;
