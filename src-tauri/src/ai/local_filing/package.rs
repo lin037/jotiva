@@ -1,4 +1,4 @@
-use reqwest::blocking::Client;
+use reqwest::{StatusCode, blocking::Client};
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -60,18 +60,21 @@ struct Entry {
 }
 
 pub(super) fn repository() -> Option<&'static str> {
-    option_env!("JOTIVA_FILING_MODEL_REPOSITORY").filter(|repository| {
-        repository.split_once('/').is_some_and(|(owner, repo)| {
-            [owner, repo].into_iter().all(|part| {
-                !part.is_empty()
-                    && part != "."
-                    && part != ".."
-                    && part
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+    option_env!("JOTIVA_FILING_MODEL_REPOSITORY")
+        .filter(|repository| !repository.is_empty())
+        .or(Some("lin037/jotiva-cascade"))
+        .filter(|repository| {
+            repository.split_once('/').is_some_and(|(owner, repo)| {
+                [owner, repo].into_iter().all(|part| {
+                    !part.is_empty()
+                        && part != "."
+                        && part != ".."
+                        && part
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+                })
             })
         })
-    })
 }
 
 pub(super) fn client(timeout: Duration) -> io::Result<Client> {
@@ -85,14 +88,25 @@ pub(super) fn client(timeout: Duration) -> io::Result<Client> {
 }
 
 pub(super) fn latest(repository: &str) -> io::Result<Release> {
-    let response = client(Duration::from_secs(20))?
+    let client = client(Duration::from_secs(20))?;
+    let response = client
         .get(format!(
             "https://api.github.com/repos/{repository}/releases/latest"
         ))
         .header("Accept", "application/vnd.github+json")
         .send()
-        .and_then(reqwest::blocking::Response::error_for_status)
         .map_err(io::Error::other)?;
+    let response = match response.status() {
+        StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => client
+            .get(format!(
+                "https://github.com/{repository}/releases/latest/download/jotiva-cascade-release.json"
+            ))
+            .send()
+            .map_err(io::Error::other)?,
+        _ => response,
+    }
+    .error_for_status()
+    .map_err(io::Error::other)?;
     release_from_json(repository, response)
 }
 
@@ -112,7 +126,7 @@ pub(super) fn release_from_json(repository: &str, json: impl Read) -> io::Result
     if !version.pre.is_empty() || !version.build.is_empty() {
         return Err(invalid("expected a stable model release"));
     }
-    let name = format!("edge-filing-model-{version}.zip");
+    let name = format!("jotiva-cascade-model-{version}.zip");
     let asset = release
         .assets
         .into_iter()

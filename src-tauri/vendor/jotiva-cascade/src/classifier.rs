@@ -31,13 +31,28 @@ pub(crate) struct Policy {
     rank: [f64; 3],
     gate: [f64; 2],
     threshold: f64,
+    one_reference_threshold: Option<f64>,
 }
 fn dot(x: &Vec256, y: &Vec256) -> f64 {
     x.iter().zip(y).map(|(a, b)| a * b).sum::<f32>() as f64
 }
-fn decision(p: &Policy, scores: &[[f64; 3]], without_references: bool) -> Option<usize> {
-    if let (true, [[description, _, _]]) = (without_references, scores) {
-        return (*description >= SINGLE_FOLDER_MIN_SIMILARITY).then_some(0);
+fn decision(
+    p: &Policy,
+    scores: &[[f64; 3]],
+    mode: FilingMode,
+    mut references: impl Iterator<Item = usize>,
+) -> Option<usize> {
+    let mut threshold = p.threshold;
+    if mode == FilingMode::General {
+        match scores {
+            [[description, _, _]] if references.next() == Some(0) => {
+                return (*description >= SINGLE_FOLDER_MIN_SIMILARITY).then_some(0);
+            }
+            [_, _, ..] if references.all(|count| count == 1) => {
+                threshold = p.one_reference_threshold.unwrap_or(threshold);
+            }
+            _ => {}
+        }
     }
     let mut s: Vec<_> = scores
         .iter()
@@ -47,7 +62,7 @@ fn decision(p: &Policy, scores: &[[f64; 3]], without_references: bool) -> Option
     s.sort_by(|a, b| b.1.total_cmp(&a.1));
     s.first().and_then(|(i, top)| {
         let gap = s.get(1).map_or(0., |(_, next)| top - next);
-        (top * p.gate[0] + gap * p.gate[1] >= p.threshold).then_some(*i)
+        (top * p.gate[0] + gap * p.gate[1] >= threshold).then_some(*i)
     })
 }
 
@@ -164,12 +179,12 @@ impl Scorer {
         if !has_signal {
             return Ok(None);
         }
-        let without_references =
-            self.mode == FilingMode::General && r.support.first().is_none_or(Vec::is_empty);
+        let references = (0..r.folders.len()).map(|index| r.support.get(index).map_or(0, Vec::len));
         Ok(decision(
             policy,
             &self.inline_scores(r, &q, words.as_ref()),
-            without_references,
+            self.mode,
+            references,
         ))
     }
 
@@ -298,33 +313,12 @@ impl Scorer {
                 [base, dot(&q, &f.center), best]
             })
             .collect();
-        let without_references = self.mode == FilingMode::General
-            && folders
-                .first()
-                .is_none_or(|folder| folder.support.is_empty());
-        Ok(decision(policy, &scores, without_references))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn single_folder_without_references_requires_an_absolute_match() {
-        let policy = Policy {
-            rank: [4.1248, 7.9982, 2.9659],
-            gate: [0.4684, 0.7653],
-            threshold: 4.8256,
-        };
-        assert_eq!(decision(&policy, &[[0.393; 3]], true), Some(0));
-        assert_eq!(decision(&policy, &[[0.310; 3]], true), None);
-        assert_eq!(decision(&policy, &[[0.393; 3]], false), None);
-        let candidates = [[0.393; 3], [0.109; 3]];
-        assert_eq!(
-            decision(&policy, &candidates, true),
-            decision(&policy, &candidates, false)
-        );
+        Ok(decision(
+            policy,
+            &scores,
+            self.mode,
+            folders.iter().map(|folder| folder.support.len()),
+        ))
     }
 }
 
@@ -361,5 +355,31 @@ impl Classifier {
         request: &Request,
     ) -> io::Result<Option<usize>> {
         self.scorer.suggest_indexed(index, request, &self.policy)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_folder_without_references_requires_an_absolute_match() {
+        let policy = Policy {
+            rank: [4.1248, 7.9982, 2.9659],
+            gate: [0.4684, 0.7653],
+            threshold: 4.8256,
+            one_reference_threshold: None,
+        };
+        let choose = |similarity, references| {
+            decision(
+                &policy,
+                &[[similarity; 3]],
+                FilingMode::General,
+                [references].into_iter(),
+            )
+        };
+        assert_eq!(choose(0.393, 0), Some(0));
+        assert_eq!(choose(0.310, 0), None);
+        assert_eq!(choose(0.393, 1), None);
     }
 }

@@ -8,7 +8,7 @@ fn release(version: &str, archive: &[u8]) -> Release {
     let reply = json!({
         "tag_name": format!("v{version}"),
         "assets": [{
-            "name": format!("edge-filing-model-{version}.zip"),
+            "name": format!("jotiva-cascade-model-{version}.zip"),
             "size": archive.len(),
             "digest": format!("sha256:{}", hex::encode(Sha256::digest(archive))),
         }],
@@ -17,7 +17,7 @@ fn release(version: &str, archive: &[u8]) -> Release {
     assert_eq!(
         asset.url,
         format!(
-            "https://github.com/test/models/releases/download/v{version}/edge-filing-model-{version}.zip"
+            "https://github.com/test/models/releases/download/v{version}/jotiva-cascade-model-{version}.zip"
         )
     );
     asset
@@ -185,14 +185,20 @@ fn reads_at_most_three_direct_unique_references_excluding_the_current_document()
 }
 
 #[test]
-#[ignore = "requires a separately built v0.1.0 model release ZIP"]
+#[ignore = "downloads the public model or uses JOTIVA_FILING_TEST_ARCHIVE"]
 fn packaged_model_suggests_a_destination_after_installation() {
-    let archive = std::env::var_os("JOTIVA_FILING_TEST_ARCHIVE").expect("model release ZIP");
-    let archive = fs::read(archive).unwrap();
-    let asset = release("0.1.0", &archive);
     let data = tempfile::tempdir().unwrap();
     let store = Models::new(data.path().to_owned());
-    install(&store, &asset, &archive).unwrap();
+    if let Some(path) = std::env::var_os("JOTIVA_FILING_TEST_ARCHIVE") {
+        let archive = fs::read(path).unwrap();
+        install(&store, &release("0.1.1", &archive), &archive).unwrap();
+    } else {
+        let repository = store.repository.expect("model release repository");
+        let asset = package::latest(repository).unwrap();
+        store
+            .install(&asset, |path| package::download(&asset, path, |_| Ok(())))
+            .unwrap();
+    }
     let installed = Models::new(data.path().to_owned());
     let request = Request {
         note: "接口返回 500，日志报数据库连接超时。".into(),

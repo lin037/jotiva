@@ -76,14 +76,14 @@ Jotiva 编入 `jotiva-cascade` 的 Rust 推理库。通用权重独立发布，�
 
 默认的 `pnpm tauri dev` 和安装版按同一应用标识读取 `app_local_data_dir()/filing-models/`。安装状态和推理读取该目录下的 `current.json`，已安装模型可离线使用。
 
-模型仓库公开发布后，将它的 `owner/repo` 写入 Jotiva Release 工作流的仓库变量 `JOTIVA_FILING_MODEL_REPOSITORY`。本地构建可用同名环境变量。未配置时，设置会显示下载源不可用。
+开发构建和发布版默认使用 [lin037/jotiva-cascade](https://github.com/lin037/jotiva-cascade/releases)。如需测试其他模型仓库，可在构建时用环境变量 `JOTIVA_FILING_MODEL_REPOSITORY` 指定 `owner/repo`。Jotiva 的 Release 工作流也接受同名仓库变量。
 
-模型仓库的稳定 Release 使用 `vX.Y.Z` 标签，并附上打包脚本生成的 `edge-filing-model-X.Y.Z.zip`。ZIP 内部的 `manifest.json` 须使用格式版本 1 和对应模型版本。Jotiva 从 GitHub Release API 读取大小和 SHA-256，且只安装比本机版本更新的包。
+模型仓库的稳定 Release 使用 `vX.Y.Z` 标签，并附上打包脚本生成的 `jotiva-cascade-model-X.Y.Z.zip` 和 `jotiva-cascade-release.json`。ZIP 内部的 `manifest.json` 须使用格式版本 1 和对应模型版本。Jotiva 从 GitHub Release API 读取大小和 SHA-256，遇到限流时读取同一 Release 的 JSON 资产。Jotiva 只安装比本机版本更新的包。
 
-用本地 v0.1.0 ZIP 验证安装和离线推理的命令如下。
+可用下面的命令验证 v0.1.1 的安装和离线推理。省略环境变量时，测试从 GitHub 下载当前稳定版。
 
 ```sh
-JOTIVA_FILING_TEST_ARCHIVE=/path/to/edge-filing-model-0.1.0.zip \
+JOTIVA_FILING_TEST_ARCHIVE=/path/to/jotiva-cascade-model-0.1.1.zip \
   cargo test --locked --manifest-path src-tauri/Cargo.toml \
   packaged_model_suggests_a_destination_after_installation -- --ignored
 ```
