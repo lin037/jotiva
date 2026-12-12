@@ -16,18 +16,7 @@ function editorChord(chord: string) {
 
 // Scope bindings to this editor's registry. Optional plugins may add or remove
 // their commands while the document is open.
-export function bindEditorShortcuts(editor: MarkdownEditor, plainTextSource: boolean) {
-  // Published editors before setPlainText run Markdown's Enter bindings even in source mode.
-  const { view } = editor.input;
-  if (plainTextSource && !("setPlainText" in editor.input)) {
-    view.contentDOM.addEventListener("keydown", event => {
-      if (event.key !== "Enter" || event.defaultPrevented || event.isComposing || view.composing ||
-          event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
-          editor.mode !== "source" || view.state.readOnly) return;
-      event.preventDefault();
-      view.dispatch({ ...view.state.replaceSelection("\n"), scrollIntoView: true, userEvent: "input.type" });
-    }, { capture: true, signal: editor.disposeSignal });
-  }
+export function bindEditorShortcuts(editor: MarkdownEditor) {
   // The editor supplies Mod-Shift-Z. The desktop Edit menu also exposes Ctrl+Y.
   if (desktopPlatform.editor === "windows") {
     editor.commands.bind({ id: "history.redo.ctrl-y", command: "history.redo", key: "Ctrl-y" });

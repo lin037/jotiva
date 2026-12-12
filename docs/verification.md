@@ -37,6 +37,7 @@ pnpm test:web
 | --- | --- |
 | `pnpm test:web:editor` | 多窗口合并与冲突保留、标签撤销历史、速记恢复与 Worker 回收（支持拆跑 `python3 qa/web/document-windows.py --sync` / `--history` / `--resume`）。 |
 | `pnpm test:web:ui` | 文件树、窗口选择器、焦点导航，以及辅助功能未授权/撤权/重试流程。 |
+| `python3 qa/web/document-windows.py --plain-text-source` | 升级到支持 `plainTextSource` 的组件并构建后，验证 TXT 列表行末回车只插入换行，切换预览和重开后原文不变。 |
 | `python3 qa/web/ui.py --table-widths` | 使用本地新版编辑器构建桌面端后，验证 5,000 行表格的虚拟渲染、拖动联动、重开恢复、缩放、重置和重复表头。 |
 | `pnpm test:web:visual` | 截图核对标题光标与滚动条外观（需在固定系统、缩放与负载环境下运行）。 |
 | `pnpm test:theme` | 主题安装、同名更新、改名，以及全局 CSS 格式化、保存与跨窗口同步。 |

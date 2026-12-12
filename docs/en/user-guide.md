@@ -50,7 +50,7 @@ Go to **Settings → Editor → Default applications**. To use Jotiva for Markdo
 - On Windows, choose **Open Default Apps…**, then search for each extension and select Jotiva.
 - To switch back, choose another application in your operating system. On macOS, select a file in Finder, press `⌘I`, choose an application under **Open with**, then click **Change All**.
 
-UTF-8 `.txt` files open as literal text. Enter starts a new line without continuing a list or closing a code fence. You can switch to Live Preview to see Markdown formatting. Changing views preserves the text and file extension. Explicit formatting commands still insert markup.
+UTF-8 `.txt` files open in Source mode. You can switch to Live Preview to see Markdown formatting. Changing views preserves the text and file extension. Explicit formatting commands still insert markup.
 
 ### Startup and tray
 

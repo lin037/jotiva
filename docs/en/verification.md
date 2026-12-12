@@ -37,6 +37,7 @@ pnpm test:web
 | --- | --- |
 | `pnpm test:web:editor` | Cross-window merge & conflict recovery, tab undo history, quick-note resume, and worker reclamation (`python3 qa/web/document-windows.py --sync` / `--history` / `--resume`). |
 | `pnpm test:web:ui` | File tree, window picker, focus navigation, and Accessibility grant/revoke/retry flows. |
+| `python3 qa/web/document-windows.py --plain-text-source` | After building with an editor that supports `plainTextSource`, verify that Enter after a list item in TXT inserts only a newline and that preview and reload preserve the text. |
 | `python3 qa/web/ui.py --table-widths` | With a local editor build, check 5,000-row virtualization, paired dragging, reload, resize, reset and duplicate headers. |
 | `pnpm test:web:visual` | Screenshot checks for heading carets and scrollbars (best run on a fixed display scale). |
 | `pnpm test:theme` | Theme import, update, rename, and global CSS formatting/sync across windows. |

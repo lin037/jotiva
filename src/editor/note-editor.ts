@@ -234,7 +234,7 @@ export class NoteEditor {
         onError: report,
       });
       editor.commands.unregister("mode.preview");
-      const refreshShortcuts = bindEditorShortcuts(editor, plainTextSource);
+      const refreshShortcuts = bindEditorShortcuts(editor);
       session = new NoteEditor(id, note.source, note.version, initial, editor, worker, status,
         note.file ? "file" : note.location?.folder != null ? "archive" : "draft", onCard, onEdit);
       if (note.filingTicket !== undefined) session.#openedFiling = { version: note.version, ticket: note.filingTicket };
