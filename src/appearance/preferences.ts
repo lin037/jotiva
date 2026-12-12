@@ -1,7 +1,9 @@
-import type { Appearance, AppearancePreferences, HeadingScale, Stylesheet, ThemePreset, WritingFont } from "../api/settings";
+import type { Appearance, AppearancePreferences, HeadingScale, Stylesheet, ThemePreset } from "../api/settings";
 import { onDesktopEvent } from "../api/events";
 import * as api from "../api";
 import { events } from "../api";
+import { loadWritingFont } from "./fonts";
+import { createTaskQueue } from "../lib/async";
 import { setLanguage } from "../i18n";
 import { accentColors } from "./accent";
 
@@ -14,16 +16,13 @@ export const defaultHeadingScale: HeadingScale = [28 / 17, 22 / 17, 20 / 17, 18 
 
 const media = matchMedia("(prefers-color-scheme: dark)");
 const subscribers = new Set<(value: Appearance, themeChanged: boolean) => void>();
-const fontVariables: Record<WritingFont, string> = {
-  system: "--jot-font-ui",
-  serif: "--jot-font-serif",
-  mono: "--jot-font-mono",
-};
+const updates = createTaskQueue();
 let appearance: Appearance;
 let presetStyle: HTMLStyleElement | undefined;
 let customStyle: HTMLStyleElement | undefined;
 
-function apply(value: Appearance) {
+async function apply(value: Appearance) {
+  const family = await loadWritingFont(value.editing.font).catch(() => "var(--jot-font-ui)");
   const preset = value.themePreset ?? "default";
   const selectedTheme = value.themeFile ?? preset;
   const previousTheme = appearance?.themeFile ?? appearance?.themePreset ?? "default";
@@ -50,7 +49,7 @@ function apply(value: Appearance) {
   dataset.jotScheme = scheme;
   dataset.jotPaper = value.editing.ruledPaper ? "ruled" : "plain";
   style.setProperty("--jot-preferred-size", String(value.baseSize ?? value.systemSize) + "px");
-  style.setProperty("--jot-preferred-editor-font", "var(" + fontVariables[value.editing.font] + ")");
+  style.setProperty("--jot-preferred-editor-font", family);
   (value.editing.headingScale ?? defaultHeadingScale).forEach((ratio, index) => {
     style.setProperty("--jot-preferred-heading-ratio-" + (index + 1), String(ratio));
   });
@@ -76,11 +75,11 @@ export async function bindAppearance() {
   let updated = false;
   await onDesktopEvent(events.appearanceChanged, ({ payload }) => {
     updated = true;
-    apply(payload);
+    void updates.run(() => apply(payload));
   });
   const initial = await api.readAppearance();
-  if (!updated) apply(initial);
-  media.addEventListener("change", () => apply(appearance));
+  await updates.run(async () => { if (!updated) await apply(initial); });
+  media.addEventListener("change", () => { void updates.run(() => apply(appearance)); });
 }
 
 export function currentAppearance() {

@@ -8,6 +8,7 @@ use super::Preferences;
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {
+    OpenWorkspace,
     Quick,
     Standalone,
     FocusNote,
@@ -107,6 +108,7 @@ pub fn validate_local(preferences: &Preferences) -> Result<(), String> {
         }
     }
     for (label, key) in [
+        ("打开工作区", preferences.open_workspace.as_ref()),
         ("新建全局便签", preferences.quick.as_ref()),
         ("为当前应用新建贴靠便签", preferences.standalone.as_ref()),
         ("切到当前应用的便签", preferences.focus_note.as_ref()),
@@ -222,6 +224,7 @@ impl Bindings {
     pub fn parse(preferences: &Preferences) -> Result<Self, String> {
         let mut bindings = Vec::new();
         for (action, value) in [
+            (Action::OpenWorkspace, preferences.open_workspace.as_deref()),
             (Action::Quick, preferences.quick.as_deref()),
             (Action::Search, preferences.search.as_deref()),
             (Action::Standalone, preferences.standalone.as_deref()),
@@ -428,6 +431,24 @@ mod tests {
         assert!(validate_local(&preferences).is_err());
         preferences.search = None;
         preferences.local.insert("madeUpAction".into(), None);
+        assert!(validate_local(&preferences).is_err());
+    }
+
+    #[test]
+    fn workspace_binding_checks_both_global_and_local_conflicts() {
+        let mut preferences = Preferences::default();
+        preferences.open_workspace = preferences.quick.clone();
+        assert!(Bindings::parse(&preferences).is_err());
+        preferences.open_workspace = Some("Control+Shift+F8".into());
+        validate_local(&preferences).unwrap();
+        let key = "Control+Shift+F8".parse::<Shortcut>().unwrap();
+        assert!(matches!(
+            Bindings::parse(&preferences).unwrap().get(key.id()),
+            Some((Action::OpenWorkspace, _))
+        ));
+        preferences
+            .local
+            .insert("main".into(), preferences.open_workspace.clone());
         assert!(validate_local(&preferences).is_err());
     }
 

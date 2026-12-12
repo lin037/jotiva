@@ -1,9 +1,12 @@
 .jot-export-content {
-  color: #171717;
-  color-scheme: light;
-  font: var(--jot-export-size)/var(--jot-export-leading) system-ui, sans-serif;
+  color: var(--jot-color-text);
+  background: var(--jot-color-bg);
+  font: var(--jot-export-size)/var(--jot-export-leading) var(--jot-export-font, system-ui, sans-serif);
   overflow-wrap: anywhere;
+  --jot-list-indent: 2.5em;
 }
+
+.jot-export-content[data-jot-scheme="dark"] { color-scheme: dark; }
 
 @media screen {
   .jot-export-document {
@@ -18,10 +21,12 @@
 @media print {
   html:has(> body > .jot-export-document),
   body:has(> .jot-export-document) {
-    background: #fff;
-    color-scheme: light;
+    background: var(--jot-color-bg);
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
     overflow: visible;
     height: auto;
+    margin: 0;
   }
 
   body:has(> .jot-export-document) > :not(.jot-export-document) { display: none !important; }
@@ -37,12 +42,23 @@
 .jot-export-content h1 { font-size: calc(2em * var(--jot-export-heading)); }
 .jot-export-content h2 { font-size: calc(1.5em * var(--jot-export-heading)); }
 .jot-export-content h3 { font-size: calc(1.25em * var(--jot-export-heading)); }
+.jot-export-content[data-jot-export-paper] {
+  font-family: "Noto Serif CJK SC", "Songti SC", SimSun, serif;
+  hyphens: auto;
+}
+.jot-export-content[data-jot-export-paper] :is(h1, h2, h3) { line-height: 1.35; }
+.jot-export-content[data-jot-export-paper] :is(h1, h2) { letter-spacing: .015em; }
+.jot-export-content[data-jot-export-paper] th {
+  background: transparent;
+  border-block: 1pt solid var(--jot-color-line-strong);
+}
+.jot-export-content[data-jot-export-paper] td { border-inline: 0; }
 .jot-export-content p { margin: .55em 0; orphans: 2; widows: 2; }
-.jot-export-content a { color: #174781; }
+.jot-export-content a { color: var(--jot-color-accent); }
 .jot-export-content .jot-soft-break::after { content: " "; }
 .jot-export-content blockquote {
   margin-inline: 0;
-  border-inline-start: 2pt solid #bbb;
+  border-inline-start: 2pt solid var(--jot-color-line-strong);
   padding-inline-start: 1em;
 }
 .jot-export-content .jot-list-item {
@@ -57,7 +73,8 @@
 .jot-export-content .jot-list-item:has(> p > .jot-task-checkbox:first-child)::before { content: none; }
 .jot-export-content :is(code, pre) { font-family: ui-monospace, monospace; }
 .jot-export-content pre {
-  border: 1px solid #ccc;
+  border: 1px solid var(--jot-color-line);
+  background: var(--jot-color-surface);
   padding: .6em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -71,10 +88,13 @@
 .jot-export-content tr { break-inside: avoid; }
 .jot-export-content :is(th, td) {
   padding: .3em .5em;
-  border: 1px solid #bbb;
+  border: 1px solid var(--jot-color-line-strong);
   vertical-align: top;
   text-align: start;
 }
+.jot-export-content th { background-color: var(--jot-color-surface); }
+.jot-export-content pre code { color: inherit; font-size: inherit; }
+.jot-export-content .jot-math-block { max-inline-size: 100%; }
 .jot-export-content :is(img, .jot-mermaid, .jot-katex-display) { break-inside: avoid; }
 .jot-export-content :is(img, .jot-mermaid svg) {
   max-width: 100%;
@@ -84,7 +104,7 @@
 }
 .jot-export-content .jot-mermaid__toggle { display: none; }
 
-.jot-export-content[data-columns="2"] table { column-span: all; }
+.jot-export-content[data-columns]:not([data-columns="1"]) table { column-span: all; }
 
 .jot-export-preview-sheet > .jot-export-content {
   block-size: 100%;

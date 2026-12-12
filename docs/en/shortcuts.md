@@ -16,6 +16,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 
 | Action | macOS | Windows / Linux |
 | --- | --- | --- |
+| Open workspace (global) | Unassigned | Unassigned |
 | Open Quick Note (global) | `Control+Shift+Space` | `Ctrl+Shift+Space` |
 | New note attached to the current app | `Option+Shift+Space` | `Alt+Shift+Space` |
 | Find notes and documents within Jotiva | `⌘K` | `Ctrl+K` |
@@ -47,7 +48,8 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 | Save immediately | `⌘S` | `Ctrl+S` |
 | Close tab or window | `⌘W` | `Ctrl+W` |
 | Cycle right / left in tab order | `⌃Tab` / `⌃⇧Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
-| Focus directly: Editor / Workspace / Archive | `⌥1` / `⌥2` / `⌥3` | `Alt+1` / `Alt+2` / `Alt+3` |
+| Focus the editor (main window, separate document, expanded note) | `⌥1` | `Alt+1` |
+| Focus Workspace / Archive (main window) | `⌥2` / `⌥3` | `Alt+2` / `Alt+3` |
 | Cycle focus across regions (editor / tree / outline) | `F6` / `⇧F6` | `F6` / `Shift+F6` |
 | Choose focus region from list | `⌥F6` | `Alt+F6` |
 | Toggle left sidebar | `⇧⌘L` | `Ctrl+Alt+L` |

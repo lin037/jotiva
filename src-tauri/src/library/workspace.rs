@@ -4,7 +4,7 @@ use std::{
     collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 
 use serde::{Deserialize, Serialize};
@@ -13,9 +13,15 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::{folders, notes::NoteId};
 use crate::{desktop, storage::write_json, windows};
 
+mod search;
+
+pub use search::SearchFilePage;
+use search::{SearchCatalog, search_file_page};
+
 pub struct Workspace {
     pub(super) file: PathBuf,
     pub(super) roots: Vec<PathBuf>,
+    search_files: Arc<SearchCatalog>,
 }
 
 #[derive(Serialize)]
@@ -44,22 +50,26 @@ impl Workspace {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(error),
         };
-        Ok(Self { file, roots })
+        Ok(Self {
+            file,
+            roots,
+            search_files: Arc::default(),
+        })
     }
 
-    fn add(&mut self, path: &Path) -> Result<(), String> {
+    fn add(&mut self, path: &Path) -> Result<bool, String> {
         let root = fs::canonicalize(path).map_err(|error| error.to_string())?;
         if !root.is_dir() {
             return Err("请选择文件夹".into());
         }
         if self.roots.contains(&root) {
-            return Ok(());
+            return Ok(false);
         }
         let mut roots = self.roots.clone();
         roots.push(root);
         write_json(&self.file, &roots).map_err(|error| error.to_string())?;
         self.roots = roots;
-        Ok(())
+        Ok(true)
     }
 
     fn remove(&mut self, root: &Path) -> Result<(), String> {
@@ -145,36 +155,6 @@ pub async fn workspace_children(app: AppHandle, path: PathBuf) -> Result<Vec<Fil
     .map_err(|error| error.to_string())?
 }
 
-/// Search filenames without opening documents or making them recently used.
-fn document_paths(roots: Vec<PathBuf>, archives: Vec<PathBuf>, query: &str) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut visited = HashSet::new();
-    let mut dirs: Vec<_> = roots.into_iter().map(|path| (path, true)).collect();
-    dirs.extend(archives.into_iter().map(|path| (path, false)));
-    let query = query.trim().to_lowercase();
-    while let Some((directory, recursive)) = dirs.pop() {
-        if !visited.insert((directory.clone(), recursive)) {
-            continue;
-        }
-        let Ok(children) = fs::read_dir(directory) else {
-            continue;
-        };
-        for entry in children
-            .flatten()
-            .filter_map(|child| document_entry(child).ok().flatten())
-        {
-            if recursive && entry.directory {
-                dirs.push((entry.path, true));
-            } else if !entry.directory && entry.name.to_lowercase().contains(&query) {
-                files.push(entry.path);
-            }
-        }
-    }
-    files.sort_unstable();
-    files.dedup();
-    files
-}
-
 #[cfg(windows)]
 fn is_directory_link(entry: &fs::DirEntry) -> bool {
     use std::os::windows::fs::MetadataExt;
@@ -193,9 +173,11 @@ pub async fn search_document_files(
     app: AppHandle,
     query: String,
     scope: FileSearchScope,
-) -> Result<Vec<SearchFile>, String> {
+    limit: usize,
+    after: Option<PathBuf>,
+) -> Result<SearchFilePage, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let (roots, archives, inbox) = app.library(|data| {
+        let (roots, archives, inbox, search_files) = app.library(|data| {
             let inbox = data.notes.inbox_directory();
             let (roots, archives) = match scope {
                 FileSearchScope::All => (
@@ -210,21 +192,26 @@ pub async fn search_document_files(
                 FileSearchScope::Notes => (Vec::new(), vec![inbox.clone()]),
                 FileSearchScope::Workspace => (data.workspace.roots.clone(), Vec::new()),
             };
-            (roots, archives, inbox)
+            (
+                roots,
+                archives,
+                inbox,
+                Arc::clone(&data.workspace.search_files),
+            )
         });
-        let files = document_paths(roots, archives, &query);
+        let files = search_files.files(roots, archives);
         app.library(|data| {
-            files
-                .into_iter()
-                .filter_map(|path| {
-                    let unfiled = path.parent() == Some(inbox.as_path());
-                    let include = match scope {
-                        FileSearchScope::Workspace => !unfiled,
-                        _ => data.notes.card_at_path(&path).is_none(),
-                    };
-                    include.then_some(SearchFile { path, unfiled })
-                })
-                .collect()
+            search_file_page(
+                &files,
+                &query,
+                after.as_deref(),
+                limit,
+                &inbox,
+                |path, unfiled| match scope {
+                    FileSearchScope::Workspace => !unfiled,
+                    _ => data.notes.card_at_path(path).is_none(),
+                },
+            )
         })
     })
     .await
@@ -237,12 +224,6 @@ pub enum FileSearchScope {
     All,
     Notes,
     Workspace,
-}
-
-#[derive(Serialize)]
-pub struct SearchFile {
-    path: PathBuf,
-    unfiled: bool,
 }
 
 #[tauri::command]
@@ -376,7 +357,7 @@ pub fn open_drop(app: &AppHandle, paths: Vec<PathBuf>) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = drop_documents(app, paths, None).await {
+        if let Err(e) = drop_documents(app, paths, None, false).await {
             crate::platform::Native::show_error(&e);
         }
     });
@@ -427,7 +408,7 @@ fn import_document(source: &Path, directory: &Path) -> Result<PathBuf, String> {
 #[tauri::command]
 pub async fn paste_documents(app: AppHandle, destination: ImportDestination) -> Result<(), String> {
     let paths = windows::on_main_thread(crate::platform::Native::clipboard_files).await?;
-    drop_documents(app, paths, Some(destination)).await
+    drop_documents(app, paths, Some(destination), false).await
 }
 
 // Only a file list delivered by the native window may be claimed by its WebView.
@@ -449,6 +430,7 @@ pub async fn finish_document_drop(
     window: tauri::WebviewWindow,
     paths: Vec<PathBuf>,
     destination: Option<ImportDestination>,
+    add_folders: Option<bool>,
 ) -> Result<(), String> {
     if window.label() != windows::MAIN {
         return Err("只有工作区可以接收此拖放".into());
@@ -462,23 +444,59 @@ pub async fn finish_document_drop(
             .ok_or("拖放已结束")?;
         pending.remove(index).unwrap()
     };
-    drop_documents(window.app_handle().clone(), paths, destination).await
+    drop_documents(
+        window.app_handle().clone(),
+        paths,
+        destination,
+        add_folders.unwrap_or(false),
+    )
+    .await
 }
 
 pub async fn drop_documents(
     app: AppHandle,
     paths: Vec<PathBuf>,
     destination: Option<ImportDestination>,
+    add_folders: bool,
 ) -> Result<(), String> {
     let handle = app.clone();
     let copying = destination.is_some();
-    let (ids, errors) = tauri::async_runtime::spawn_blocking(move || {
-        let directory = destination.map(|d| d.directory(&handle)).transpose()?;
-        let paths = paths.into_iter().filter(|p| is_document(p)).collect();
-        Ok::<_, String>(read_paths(&handle, paths, directory.as_deref()))
+    let (added, ids, errors) = tauri::async_runtime::spawn_blocking(move || {
+        let (folders, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| path.is_dir());
+        let mut added = false;
+        let mut errors = Vec::new();
+        if add_folders {
+            for folder in folders {
+                match handle.library(|data| data.workspace.add(&folder)) {
+                    Ok(changed) => added |= changed,
+                    Err(error) => errors.push(format!("{}: {error}", folder.display())),
+                }
+            }
+        }
+        let documents: Vec<_> = files.into_iter().filter(|path| is_document(path)).collect();
+        let ids = if documents.is_empty() {
+            Vec::new()
+        } else {
+            match destination.map(|d| d.directory(&handle)).transpose() {
+                Ok(directory) => {
+                    let (ids, failed) = read_paths(&handle, documents, directory.as_deref());
+                    errors.extend(failed);
+                    ids
+                }
+                Err(error) => {
+                    errors.push(error);
+                    Vec::new()
+                }
+            }
+        };
+        (added, ids, errors)
     })
     .await
-    .map_err(|e| e.to_string())??;
+    .map_err(|e| e.to_string())?;
+    if added {
+        app.emit_to(windows::MAIN, crate::events::WORKSPACE_ADDED, ())
+            .map_err(|e| e.to_string())?;
+    }
     if copying && !ids.is_empty() {
         app.emit_to(windows::MAIN, crate::events::FILES_CHANGED, ())
             .map_err(|e| e.to_string())?;
@@ -608,27 +626,6 @@ mod tests {
             fs::read_to_string(directory.join("test.md")).unwrap(),
             "existing"
         );
-        fs::remove_dir_all(base).unwrap();
-    }
-
-    #[test]
-    fn discovers_unopened_files_across_overlapping_roots_and_shallow_archives() {
-        let base = std::env::temp_dir().join(format!("jot-search-files-{}", std::process::id()));
-        let root = base.join("project");
-        let nested = root.join("sub");
-        let archive = base.join("archive");
-        fs::create_dir_all(&nested).unwrap();
-        fs::create_dir_all(archive.join("private")).unwrap();
-        for i in 0..28 {
-            fs::write(nested.join(format!("Match-{i}.txt")), "").unwrap();
-        }
-        fs::write(archive.join("match.md"), "").unwrap();
-        fs::write(archive.join("private/match.md"), "").unwrap();
-        fs::write(root.join(".match.md"), "").unwrap();
-        fs::write(root.join("match.bin"), "").unwrap();
-        let files = document_paths(vec![root, nested], vec![archive], " mAtCh ");
-        assert_eq!(files.len(), 29);
-        assert!(files.windows(2).all(|pair| pair[0] < pair[1]));
         fs::remove_dir_all(base).unwrap();
     }
 

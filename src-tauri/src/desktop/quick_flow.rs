@@ -13,7 +13,7 @@ pub fn quick_view(app: &AppHandle, label: &str) -> QuickView {
             },
             |w| {
                 let docked = desktop.dock_note == Some(id);
-                app.library(|data| w.view(id, &data.notes, docked))
+                app.library(|data| w.view(id, &data.notes, docked, desktop.covering_app(id)))
             },
         );
     }
@@ -26,6 +26,7 @@ pub fn quick_view(app: &AppHandle, label: &str) -> QuickView {
                 pinned: desktop.pinned == Some(id),
             }),
         Mode::Edit(id) => View::Edit {
+            cover: desktop.covering_app(id),
             id,
             cursor: desktop
                 .bookmark

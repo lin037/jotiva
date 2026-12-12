@@ -16,6 +16,13 @@ function destinationOf(row: Element | null | undefined): ImportDestination | nul
   return null;
 }
 
+function dropTarget(target: Element | null) {
+  return {
+    destination: destinationOf(containingFolderRow(target)),
+    addFolders: target?.closest("[data-workspace-drop]") != null,
+  };
+}
+
 export function bindFileDrop() {
   const modal = () => !!document.querySelector("dialog[open]");
   document.addEventListener("keydown", event => {
@@ -39,8 +46,8 @@ export function bindFileDrop() {
       const { x, y } = payload.position;
       // Wry passes GTK widget coordinates on Linux and physical client pixels on Windows.
       const scale = environment.os === "linux" ? 1 : devicePixelRatio;
-      const destination = destinationOf(containingFolderRow(document.elementFromPoint(x / scale, y / scale)));
-      void api.finishDocumentDrop({ paths: payload.paths, destination }).catch(report);
+      const target = document.elementFromPoint(x / scale, y / scale);
+      void api.finishDocumentDrop({ paths: payload.paths, ...dropTarget(target) }).catch(report);
     }).catch(report);
     return;
   }
@@ -48,12 +55,14 @@ export function bindFileDrop() {
     if (event.dataTransfer?.types.includes("Files") && !modal()) event.preventDefault();
   }, true);
   document.addEventListener("drop", event => {
+    if (modal()) return;
+    const target = dropTarget(event.target instanceof Element ? event.target : null);
     const files = Array.from(event.dataTransfer?.files ?? []);
-    const names = files.map(file => file.name).filter(name => /\.(md|markdown|txt)$/iu.test(name));
-    if (!names.length || modal()) return;
+    const names = files.map(file => file.name)
+      .filter(name => target.addFolders || /\.(md|markdown|txt)$/iu.test(name));
+    if (!names.length) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    const destination = destinationOf(containingFolderRow(event.target instanceof Element ? event.target : null));
-    void api.openDroppedMarkdown({ names, destination }).catch(report);
+    void api.openDroppedMarkdown({ names, ...target }).catch(report);
   }, true);
 }

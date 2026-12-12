@@ -11,6 +11,11 @@ from playwright.sync_api import sync_playwright
 PROJECT = Path(__file__).resolve().parents[2]
 
 
+def add_dist_argument(parser):
+    parser.add_argument("--dist", type=Path, default=PROJECT / "dist",
+                        help="Built desktop frontend to test, including isolated local builds")
+
+
 class Static(SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass

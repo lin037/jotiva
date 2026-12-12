@@ -1,4 +1,5 @@
 //! Compile-time selection of the desktop adapter. All three targets implement the same contracts.
+pub(crate) mod associations;
 mod contract;
 mod credentials;
 pub(crate) use contract::{
@@ -11,18 +12,18 @@ pub(crate) use credentials::{CredentialError, CredentialKind, FILING_KEY_ACCOUNT
 #[cfg_attr(windows, path = "windows/mod.rs")]
 #[cfg_attr(target_os = "linux", path = "linux/mod.rs")]
 mod native;
-pub(crate) use native::Native;
 #[cfg(target_os = "macos")]
-pub(crate) use native::dialogs::choose_export;
+pub(crate) use native::dialogs::{choose_docx, choose_export};
 #[cfg(windows)]
 pub(crate) use native::system_window_menu;
+pub(crate) use native::{Native, associations::file_associations};
 #[cfg(target_os = "macos")]
 pub(crate) use native::{file_drop, menu};
 
 #[cfg(not(target_os = "macos"))]
 mod tauri_std;
 #[cfg(not(target_os = "macos"))]
-pub(crate) use tauri_std::dialogs::choose_export;
+pub(crate) use tauri_std::dialogs::{choose_docx, choose_export};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use tauri_std::geometry;
 

@@ -8,6 +8,16 @@
     align-items: start;
     gap: var(--jot-space-6);
   }
+  .jot-export-options-body[data-semantic] { grid-template-columns: minmax(0, 1fr); }
+  .jot-export-options-body[data-semantic] .jot-export-fields { grid-template-columns: minmax(0, 1fr); }
+  .jot-export-options [hidden] { display: none; }
+  .jot-export-reference-actions { display: flex; gap: var(--jot-space-3); }
+  .jot-export-reference-status, .jot-export-semantic-note {
+    margin: 0;
+    color: var(--jot-color-muted);
+    font-size: var(--jot-type-small);
+    overflow-wrap: anywhere;
+  }
   .jot-export-fields {
     min-width: 0;
     display: grid;
@@ -45,7 +55,7 @@
   }
   .jot-export-preview-frame {
     position: relative;
-    background: white;
+    background: var(--jot-color-bg);
     box-shadow: var(--jot-shadow-popup);
   }
   .jot-export-preview-sheet {
@@ -54,11 +64,33 @@
     box-sizing: border-box;
     transform-origin: top left;
     overflow: hidden;
-    background: white;
-    color: #171717;
-    color-scheme: light;
+    background: var(--jot-color-bg);
+    color: var(--jot-color-text);
     pointer-events: none;
   }
+  .jot-export-width { color: var(--jot-color-muted); font-size: var(--jot-type-small); }
+  .jot-export-pdf-preview:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--jot-space-2);
+    overflow: auto;
+    background: var(--jot-color-sidebar);
+  }
+  .jot-export-preview-pages {
+    position: sticky;
+    inset-block-start: 0;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--jot-space-3);
+    padding-block: var(--jot-space-2);
+    background: var(--jot-color-sidebar);
+  }
+  .jot-export-pdf-preview canvas { max-width: 100%; height: auto; }
   .jot-export-preview-status {
     position: absolute;
     max-inline-size: 88%;

@@ -15,6 +15,8 @@ unsafe extern "C" {
     pub(super) fn jot_open_accessibility_settings() -> bool;
     pub(super) fn jot_host_resigned() -> bool;
     pub(super) fn jot_host_raise(id: u64) -> Target;
+    pub(super) fn jot_covering_app(previous: u64, destination: u64) -> *mut c_char;
+    pub(super) fn jot_set_cover_hidden(previous: u64, destination: u64, hidden: bool) -> bool;
     pub(super) fn jot_host_activate(pid: i32);
     pub(super) fn jot_host_unwatch(id: u64);
     pub(super) fn jot_show_passive(window: *mut c_void);
@@ -90,6 +92,7 @@ unsafe extern "C" {
     pub(super) fn jot_reveal_path(path: *const c_char);
     pub(super) fn jot_system_font_size() -> f64;
     pub(super) fn jot_choose_markdown() -> *mut c_char;
+    pub(super) fn jot_choose_docx() -> *mut c_char;
     pub(super) fn jot_choose_css() -> *mut c_char;
     pub(super) fn jot_file_error(message: *const c_char);
     pub(super) fn jot_choose_folder() -> *mut c_char;

@@ -1,3 +1,4 @@
+pub(crate) mod document_watch;
 pub mod file_actions;
 pub mod folders;
 pub mod notes;

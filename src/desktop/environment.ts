@@ -4,6 +4,7 @@ interface DesktopEnvironment {
   os: "macos" | "windows" | "linux";
   hostWindows: boolean;
   language?: Language;
+  editOnOpen?: boolean;
   nameOnOpen?: boolean;
   updatesEnabled?: boolean;
 }

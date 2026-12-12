@@ -1,7 +1,8 @@
 import { notes, type NoteId } from "../api";
-import { startDocumentExport, type ExportSnapshot } from "../api/exports";
+import { discardDocumentExportPreview, startDocumentExport, type ExportSnapshot } from "../api/exports";
 import { clearError } from "../ui/dom";
 import { exportOptions } from "./export-options";
+import { captureExportAppearance } from "./export-appearance";
 
 let choosingDestination = false;
 
@@ -15,8 +16,14 @@ export async function requestDocumentExport(snapshot: () => Promise<ExportSnapsh
   choosingDestination = true;
   clearError();
   try {
-    const input = await exportOptions(snapshot);
-    if (input) await startDocumentExport({ input });
+    const appearance = captureExportAppearance();
+    const request = await exportOptions(async () => ({ ...await snapshot(), appearance }));
+    if (!request) return;
+    try {
+      await startDocumentExport(request);
+    } finally {
+      if (request.previewToken) await discardDocumentExportPreview({ token: request.previewToken }).catch(console.warn);
+    }
   } finally {
     choosingDestination = false;
   }

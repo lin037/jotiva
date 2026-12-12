@@ -15,6 +15,8 @@ This guide covers baseline checks, the Playwright WebKit test suite, native desk
 | Rust lints | `cargo fmt --check --manifest-path src-tauri/Cargo.toml` and `cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | Formatting and zero-warning Clippy checks. |
 | Rust test suite | `pnpm test:rust` | Atomic writes, conflicts/rollbacks, migrations, window state, and shortcuts. |
 
+The additional Word and LaTeX tests require an [official Pandoc build](https://github.com/jgm/pandoc/releases/tag/3.9.0.2). CI pins 3.9.0.2 and verifies its SHA-256. Some Linux distributions store data files separately, which makes the Word templates unavailable in the sandbox.
+
 GitHub Actions runs frontend builds, Rust checks across all three platforms, macOS WebKit integration tests, and Ubuntu X11 / Wayland smoke runs on pull requests and pushes to `main` or `verify/**`. [CI Workflow](https://github.com/lin037/jotiva/actions/workflows/ci.yml)
 
 ---
@@ -33,10 +35,16 @@ pnpm test:web
 
 `pnpm test:web` runs `pnpm build` followed by `test:web:editor` and `test:web:ui`. Build `dist/` with `pnpm build` before running individual suites below (set `WEBKIT_EXECUTABLE` if pointing to a custom WebKit binary):
 
+Both `document-windows.py` and `ui.py` use the desktop `dist/` by default. To verify a local editor package, build a disposable desktop copy with the package and pass `--dist /path/to/copy/dist` to both scripts. Run `--plain-text-source --export` and `--table-widths` there while keeping the current dependencies and build intact.
+
 | Command | Coverage |
 | --- | --- |
 | `pnpm test:web:editor` | Cross-window merge & conflict recovery, tab undo history, quick-note resume, and worker reclamation (`python3 qa/web/document-windows.py --sync` / `--history` / `--resume`). |
+| `python3 qa/web/document-windows.py --first-input` | Included in the editor suite. Verify keys before and after Worker readiness against the complete saved 20,000-line document. Its table-free source skips layout storage. |
+| `python3 qa/web/document-windows.py --tab-soak` | Run 500 keyboard switches separately. Report median and P95 by direction, visible section, Worker count and mounted lines, then check a fresh scroll and return. |
 | `pnpm test:web:ui` | File tree, window picker, focus navigation, and Accessibility grant/revoke/retry flows. |
+| `python3 qa/web/document-windows.py --plain-text-source` | Verify that Enter after a list item in TXT inserts only a newline and that preview and reload preserve the text. |
+| `python3 qa/web/ui.py --table-widths` | Check 5,000-row virtualization, paired dragging, reload, resize, A4/A3 preview proportions, reset and duplicate headers. |
 | `pnpm test:web:visual` | Screenshot checks for heading carets and scrollbars (best run on a fixed display scale). |
 | `pnpm test:theme` | Theme import, update, rename, and global CSS formatting/sync across windows. |
 | `pnpm test:shortcuts` | Window dispatch, focus navigation, shortcut search/recording/save, and reset to defaults. |
@@ -75,7 +83,9 @@ Run on an unlocked, logged-in macOS desktop and avoid touching the keyboard/mous
 
 | Scenario | Command |
 | --- | --- |
+| Cross-app search from all-Spaces windows, checking the exact document beneath the note | `python3 -m qa.macos.run --smoke --quick-key u --sticky-host` |
 | Standard native smoke run | `pnpm test:macos:smoke` (or `python3 -m qa.macos.run --smoke --quick-key u` if the default shortcut is taken) |
+| Login startup, tray recovery, on-demand windows and main process RSS | `pnpm test:performance:login` |
 | Disk persistence, conflicts & restart recovery | `pnpm test:macos:storage` |
 | Shortcut recording, menus & global conflicts | `pnpm test:macos:shortcuts` |
 | Drop or paste files into workspace and archive folders | `python3 -m qa.macos.folder_import` |
@@ -88,11 +98,9 @@ Run on an unlocked, logged-in macOS desktop and avoid touching the keyboard/mous
 
 ## 4. Signed Releases & Auto-Updater (Maintainers)
 
-Releases are driven by [Release packages](../../.github/workflows/release.yml):
-
-1. Tag a release commit on `main` as `vX.Y.Z` (matching `package.json`, `Cargo.toml`, and `tauri.conf.json`).
-2. Manually trigger `Release packages` on that tag with `publish` enabled (to test signed pre-release artifacts on a `build/vX.Y.Z` branch, set repository variable `JOTIVA_SIGNED_RELEASE=true`).
-3. After checks pass, the workflow publishes macOS Universal installers (`.dmg`, `.pkg`, `.zip`), Windows x64 NSIS, Linux x86_64 (`.deb`, `.AppImage`), source archives, `latest.json`, `SHA256SUMS`, and `HelloJotiva.zip` to GitHub Releases. Extract the sample archive to open either language version and its image offline.
+1. Match the version in `package.json`, `src-tauri/Cargo.toml`, the `jot` entry in `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`. Add the release notes at `.github/release-notes/vX.Y.Z.md`. After CI passes, tag the reviewed commit on `main` as `vX.Y.Z`.
+2. To validate signed candidates first, set `JOTIVA_SIGNED_RELEASE=true` and run [Release packages](../../.github/workflows/release.yml) on the tag with `publish` off. Verify the source revision, `SHA256SUMS`, the platform URLs and signatures in `latest.json`, and the contents of `HelloJotiva.zip`.
+3. Test a clean install and an upgrade from the previous release with isolated data. Verify the version, saved notes and preferences after restart. Publish those exact files with the release notes, then check the public update feed. Enabling `publish` on another run builds new packages.
 
 ### GitHub Actions Variables & Secrets
 

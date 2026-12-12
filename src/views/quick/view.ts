@@ -86,7 +86,7 @@ export async function mount() {
   }
 
   function showEditPane(next: NonNullable<typeof chrome>, view: Extract<QuickView, { kind: "edit" }>) {
-    next.show("edit", view.pinned, view.source ?? undefined);
+    next.show("edit", view.pinned, view.source ?? undefined, view);
     showNote(next);
     root.dataset.mode = "edit";
     editPane.removeAttribute("data-preparing");
@@ -233,6 +233,7 @@ export async function mount() {
   const pin = () => { if (!noteSlot.hidden) return chrome?.togglePin(); };
   const returnHost = () => afterSave(() => api.returnToHost({ id: currentNote() }));
   bindWindowShortcuts({
+    get editor() { return root.dataset.mode === "edit" && editor ? () => editor?.focus() : undefined; },
     get newDocument() { return noteSlot.hidden ? undefined : create; },
     get quickStatus() { return noteSlot.hidden ? undefined : chrome?.openStatus; },
     get fileNote() { return editPane.hidden ? undefined : () => editor?.file(); },

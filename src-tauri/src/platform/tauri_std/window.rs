@@ -5,8 +5,11 @@ use crate::{host::Target, library::notes::NoteId, windows::Builder};
 use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, WebviewWindow};
 
 impl crate::platform::WindowPlatform for crate::platform::Native {
-    fn configure_window<'a>(builder: Builder<'a>, _label: &str) -> Builder<'a> {
-        builder.decorations(false).shadow(true)
+    fn configure_window<'a>(builder: Builder<'a>, label: &str) -> Builder<'a> {
+        builder
+            .decorations(false)
+            .shadow(true)
+            .skip_taskbar(!crate::windows::uses_taskbar(label))
     }
     fn configure(window: &WebviewWindow, _id: NoteId) -> tauri::Result<()> {
         crate::platform::Native::prepare_caption(window)

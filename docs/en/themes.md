@@ -75,6 +75,22 @@ For themes or **Global CSS tweaks** that work reliably across presets, override 
 > [!NOTE]
 > Dragging a pane divider saves a custom pane width that overrides theme defaults; double-click the divider to reset it. Rely on the public tokens above rather than internal editor DOM class names, which may change between engine versions.
 
+### Interface motion
+
+Paste these defaults into your custom CSS or theme file. Set any duration to `0ms` to make that change immediate. The system’s reduced-motion preference turns these effects off.
+
+```css
+:root {
+  --jot-motion-control: 80ms;
+  --jot-motion-popup: 100ms;
+  --jot-motion-panel: 120ms;
+  --jot-motion-feedback: 150ms;
+  --jot-motion-easing: ease-out;
+}
+```
+
+The app and editor share `control` for button and tab backgrounds, `popup` for search, dialogs and toolbar pickers, and the easing curve. Use `.jot-markdown-editor` instead of `:root` to scope changes to the editor. The app uses `panel` for sidebars and settings pages and `feedback` for error messages. Input and dismissal work immediately. The document, caret and scrolling are unaffected.
+
 ### Main window logo on Windows and Linux
 
 The `.jot-titlebar-logo` uses the title bar's muted text color by default. Set the mark and background colors independently in a theme or in **Global CSS tweaks**.

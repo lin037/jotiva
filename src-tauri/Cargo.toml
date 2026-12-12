@@ -1,6 +1,6 @@
 [package]
 name = "jot"
-version = "0.3.0"
+version = "0.4.0"
 description = "Window-aware Markdown notes"
 license = "MIT"
 edition = "2024"
@@ -28,11 +28,14 @@ percent-encoding = "2"
 uuid = { version = "1", features = ["v4"] }
 portable-pty = "0.9"
 quick-xml = "0.42"
+tauri-plugin-autostart = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 rayon-core = "1.13"
+notify = "8.2"
 jotiva-cascade = { path = "vendor/jotiva-cascade" }
 hex = "0.4"
+base64 = "0.23"
 semver = { version = "1", features = ["serde"] }
 sha2 = "0.11"
 tempfile = "3"

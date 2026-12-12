@@ -2,7 +2,7 @@ import * as api from "../../api";
 import { t, bindLabel, localized } from "../../i18n";
 import type { OpenTerminal } from "./terminal";
 import { notes, type NoteId } from "../../api";
-import type { TabSession } from "../../editor/note-editor";
+import type { TabSession } from "../../editor/tab-session";
 import { copyText, popupMenu } from "../../desktop/context-menu";
 import { noteActions, exportFileAction, type ExportFile } from "../../features/document-bar/menu";
 import { button, element, report } from "../../ui/dom";

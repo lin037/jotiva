@@ -84,7 +84,9 @@ def check_native_folder_import(page, platform):
         scale = 2 if platform == "windows" else 1
         point = {axis: round((rect[axis] + rect[size] / 2) * scale) for axis, size in (("x", "width"), ("y", "height"))}
         page.evaluate("payload => emitFixtureEvent('tauri://drag-drop', payload)", {"position": point, "paths": paths})
-        assert page.evaluate("fileCalls.at(-1)") == ["finish_document_drop", {"paths": paths, "destination": expected}]
+        assert page.evaluate("fileCalls.at(-1)") == ["finish_document_drop", {
+            "paths": paths, "destination": expected, "addFolders": expected is not None and expected["kind"] == "workspace",
+        }]
 
     def paste(row, expected):
         row.press("Control+v")
@@ -116,10 +118,11 @@ def check_sidebar_actions(page):
     row.evaluate("""row => {
       const transfer = new DataTransfer();
       transfer.items.add(new File(['# external'], 'external.md'));
+      transfer.items.add(new File([], '设计资料'));
       row.dispatchEvent(new DragEvent('drop', {bubbles:true,cancelable:true,dataTransfer:transfer}));
     }""")
     assert page.evaluate("fileCalls.at(-1)") == ["open_dropped_markdown", {
-        "names": ["external.md"], "destination": {"kind": "workspace", "path": "/work/小组"}}]
+        "names": ["external.md", "设计资料"], "addFolders": True, "destination": {"kind": "workspace", "path": "/work/小组"}}]
     row.focus()
     row.press("Meta+v")
     assert page.evaluate("fileCalls.at(-1)") == ["paste_documents", {

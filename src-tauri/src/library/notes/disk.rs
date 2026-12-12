@@ -33,7 +33,7 @@ impl Notes {
             name: in_inbox.then(|| file_stem(&path)).flatten(),
             file: (!in_inbox).then_some(path),
         };
-        self.write_record(&note, true)
+        self.register_file(&note)
             .map_err(|error| error.to_string())?;
         self.next_id += 1;
         self.insert(note, None);
@@ -119,14 +119,28 @@ impl Notes {
             .collect();
         let mut updated = false;
         for id in changed {
-            let was_unavailable = self.unavailable.contains_key(&id);
-            match self.refresh_from_disk(id) {
-                Ok((_, changed)) => updated |= changed,
-                Err(_) => updated |= !was_unavailable && self.unavailable.contains_key(&id),
-            }
+            updated |= self.refresh_observed_revision(id);
         }
         self.last_reconcile = Some(Instant::now());
         updated
+    }
+
+    pub(crate) fn refresh_watched_file(&mut self, id: NoteId, path: &Path) -> bool {
+        if self.disk_path(id) != Some(path) {
+            return false;
+        }
+        if file_stamp(path).is_some_and(|stamp| self.observed_files.get(&id) == Some(&stamp)) {
+            return false;
+        }
+        self.refresh_observed_revision(id)
+    }
+
+    fn refresh_observed_revision(&mut self, id: NoteId) -> bool {
+        let was_unavailable = self.unavailable.contains_key(&id);
+        match self.refresh_from_disk(id) {
+            Ok((_, changed)) => changed,
+            Err(_) => !was_unavailable && self.unavailable.contains_key(&id),
+        }
     }
 
     pub fn recovery_notes(&self) -> Vec<RecoveryNote> {
@@ -221,6 +235,9 @@ impl Notes {
     pub fn forget_recovery(&mut self, id: NoteId) -> Result<(), String> {
         self.require_unavailable(id)?;
         check_directory(&self.folder).map_err(|error| error.to_string())?;
+        let note = self.note(id).ok_or("找不到待恢复的文档")?;
+        self.prepare_file_edits(&[note])
+            .map_err(|error| error.to_string())?;
         write_json(&self.folder.join(".next-id"), &self.next_id)
             .and_then(|()| fs::remove_file(self.metadata_path(id)))
             .map_err(|error| error.to_string())?;

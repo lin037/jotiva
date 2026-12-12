@@ -1,5 +1,6 @@
 use crate::platform::{Native, StorageBackend};
 mod disk;
+mod recent_files;
 mod record;
 mod restore;
 #[cfg(test)]
@@ -260,6 +261,7 @@ impl Entry {
 pub struct Notes {
     inbox: PathBuf,
     restore_cache: Option<PathBuf>,
+    recent_files: Option<Vec<recent_files::RecentFile>>,
     folder: PathBuf,
     sources_file: PathBuf,
     saved_sources: BTreeMap<NoteId, String>,

@@ -8,6 +8,12 @@ window.Worker = class extends Worker {
   }
   terminate() { --workerMetrics.live; super.terminate(); }
   postMessage(message, ...args) {
+    if (window.holdFirstOpen && message.body?.type === "open-document") {
+      window.holdFirstOpen = false;
+      window.releaseFirstOpen = () => super.postMessage(message, ...args);
+      window.failFirstOpen = () => this.dispatchEvent(new ErrorEvent("error", { message: "QA worker open failure" }));
+      return;
+    }
     if (window.holdSync && message.body?.transaction?.origin === "system") {
       window.holdSync = false;
       window.releaseSync = () => super.postMessage(message, ...args);
@@ -71,7 +77,7 @@ window.__TAURI_INTERNALS__ = {
       case "workspace_children": return previewIds.map(id => ({name:id+".md",path:"/work/"+id+".md",directory:false}));
       case "open_library_file": return Number(args.path.split("/").pop().split(".")[0]);
       case "list_notes": return {items:[],more:false};
-      case "search_document_files": return [];
+      case "search_document_files": return { items: [], more: false };
       case "active_notes": return [];
       case "search_notes": return {current:[],attached:[],documents:[],more:false};
       case "take_workspace_requests": return [];
@@ -97,6 +103,10 @@ window.__TAURI_INTERNALS__ = {
           window.holdOpening = null;
           await new Promise(resolve => { window.continueOpening = resolve; });
         }
+        if (key === "refresh_editor_note" && args.cached) {
+          const note = await fixtureNote("read", args);
+          return note.version > args.version ? note : null;
+        }
         const {note, changed} = await fixtureNote("open", args);
         if (changed) {
           ++diskAnnouncements;
@@ -106,6 +116,8 @@ window.__TAURI_INTERNALS__ = {
         return key !== "refresh_editor_note" || note.version > args.version ? note : null;
       }
       case "save_note": {
+        if (window.failDraftSave && args.id !== 1) throw Error("QA draft storage unavailable");
+        if (window.holdDraftSave && args.id !== 1) await new Promise(resolve => { window.releaseDraftSave = resolve; });
         const version = await fixtureNote("save", args);
         bus.postMessage(args.id);
         queueMicrotask(() => notify("desktop:notes-changed", args.id));

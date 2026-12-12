@@ -120,7 +120,18 @@ pub(super) fn on_host_change(
     }
 
     let state = app.state::<Mutex<Desktop>>();
-    let pending = state.lock().unwrap().pending_locate;
+    let pending = {
+        let mut desktop = state.lock().unwrap();
+        if closed != 0
+            && desktop
+                .cover
+                .as_ref()
+                .is_some_and(|c| c.previous == closed || c.destination == closed)
+        {
+            desktop.cover = None;
+        }
+        desktop.pending_locate
+    };
     if let Some(pending) = pending {
         let target = Native::focused(false);
         let resigned = Native::resigned();
@@ -139,6 +150,18 @@ pub(super) fn on_host_change(
                 desktop.origin = target.pid;
                 desktop.target = Some(target);
                 drop(desktop);
+                let cover = pending.previous.and_then(|previous| {
+                    Native::covering_app(previous, target.id).map(|name| presentation::Cover {
+                        note: pending.note,
+                        previous,
+                        destination: target.id,
+                        app: events::CoveringApp {
+                            name,
+                            hidden: false,
+                        },
+                    })
+                });
+                state.lock().unwrap().cover = cover;
                 return edit(app, pending.note);
             }
         }

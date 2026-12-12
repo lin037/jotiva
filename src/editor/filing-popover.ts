@@ -20,7 +20,7 @@ export function filingPopover(start: (focus: boolean) => Promise<void>, onDismis
   detail.hidden = actions.hidden = true;
   panel.append(title, detail, actions);
   const popup = hoverPopover(trigger, panel, localized("AI 智能归档"), {
-    above: true,
+    placement: "above",
     onClose(dismissed) {
       trigger.hidden = !available;
       if (dismissed) {

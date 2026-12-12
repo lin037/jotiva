@@ -132,6 +132,7 @@ pub fn perform(app: &AppHandle, action: Action) -> Result<(), String> {
         return Ok(());
     }
     match action {
+        Action::OpenWorkspace => open_main(app, None),
         Action::Standalone => start_quick(app),
         Action::Quick => new_global_note(app.clone()),
         Action::FocusNote => {

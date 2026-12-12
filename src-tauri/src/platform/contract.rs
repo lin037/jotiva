@@ -20,6 +20,12 @@ pub(crate) trait HostBackend {
     fn editor_target_after_denied_raise(_host: u64) -> Option<Target> {
         None
     }
+    fn covering_app(_previous: u64, _destination: u64) -> Option<String> {
+        None
+    }
+    fn set_cover_hidden(_previous: u64, _destination: u64, _hidden: bool) -> bool {
+        false
+    }
     fn activate(pid: i32);
     fn unwatch(host: u64);
     fn watch_drag(_started: bool) {}

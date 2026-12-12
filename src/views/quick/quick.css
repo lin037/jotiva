@@ -29,6 +29,16 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .quick-titlebar .quick-cover {
+    min-height: 0;
+    max-width: 32%;
+    padding: var(--jot-space-1) var(--jot-space-2);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: var(--jot-type-small);
+    color: var(--jot-color-accent);
+  }
   .quick-note .quick-title { padding: 0; border: 0; background: transparent; text-align: start; }
   .quick-editor { flex: 1; min-height: 0; display: grid; }
   .quick-edit-pane > .workspace-footer { min-width: 0; }

@@ -18,6 +18,7 @@ pub mod layouts;
 mod note_windows;
 pub(crate) mod presentation;
 pub(crate) mod quick_flow;
+pub(crate) mod tray;
 use std::{
     collections::{HashMap, HashSet},
     sync::{Mutex, OnceLock},
@@ -88,6 +89,7 @@ pub struct Desktop {
     before_dock: Mode,
     search_from: Option<Target>,
     pending_locate: Option<PendingLocate>,
+    cover: Option<presentation::Cover>,
     target: Option<Target>,
     // The shared panel can stay pinned to a different host.
     active_host: Option<Target>,
@@ -124,6 +126,7 @@ struct PendingLocate {
     host: HostId,
     pid: i32,
     from_pid: i32,
+    previous: Option<HostId>,
     requested: Instant,
 }
 
@@ -136,6 +139,7 @@ impl Default for Desktop {
             before_dock: Mode::Hidden,
             search_from: None,
             pending_locate: None,
+            cover: None,
             target: None,
             active_host: None,
             recent_choice: None,
@@ -380,6 +384,17 @@ pub fn retain_editor(app: &AppHandle, label: &str, id: NoteId) {
         .unwrap()
         .editing
         .insert(label.into(), id);
+    crate::library::document_watch::retarget(app);
+}
+
+pub(crate) fn open_editor_ids(app: &AppHandle) -> std::collections::HashSet<NoteId> {
+    app.state::<Mutex<Desktop>>()
+        .lock()
+        .unwrap()
+        .editing
+        .values()
+        .copied()
+        .collect()
 }
 
 pub fn release_editor(app: &AppHandle, label: &str, id: NoteId) {
@@ -389,6 +404,7 @@ pub fn release_editor(app: &AppHandle, label: &str, id: NoteId) {
         desktop.editing.remove(label);
     }
     drop(desktop);
+    crate::library::document_watch::retarget(app);
     release_note(app, id, label == windows::QUICK);
 }
 
@@ -593,6 +609,7 @@ pub fn window_destroyed(app: &AppHandle, label: &str) {
         Native::watch_drag(false);
     }
     if let Some(id) = opened {
+        crate::library::document_watch::retarget(app);
         release_note(app, id, label == windows::QUICK);
     }
     if !exit && label == windows::MAIN && quitting(app) {

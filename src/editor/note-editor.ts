@@ -1,3 +1,4 @@
+import { loadEditorModules } from "./modules";
 import { createTaskQueue } from "../lib/async";
 import { onDesktopEvent } from "../api/events";
 import * as api from "../api";
@@ -11,24 +12,25 @@ import { Channel } from "@tauri-apps/api/core";
 import { currentAppearance, onAppearanceChange } from "../appearance/preferences";
 import { events, notes, type Card, type EditorCursor as Cursor, type Note, type NoteId } from "../api";
 import { commands, matchesShortcut } from "../desktop/shortcuts";
-import { button, report } from "../ui/dom";
+import { button, element, report } from "../ui/dom";
 import { applyIncoming } from "./document-sync";
 import { noteImages } from "./images";
 import { diagramTheme } from "./diagram-theme";
 import { trackCharacterCount } from "./character-count";
+import { documentTableOptions } from "./table-widths";
 import { trackListMarkers } from "./list-layout";
+import { captureTabViewport, type TabSession, type TabViewport, type ViewportSnapshot } from "./tab-session";
 import { retainScrollEnd } from "./scroll-end";
 import { bindEditorShortcuts } from "./shortcuts";
 import { filingPopover } from "./filing-popover";
 import { documentSyntax } from "./document-syntax";
 import { requestDocumentExport } from "./export-job";
 import "./editor.css";
+import "../styles/dialog.css";
 
 type DocumentStorage = "draft" | "archive" | "file";
 
 type DocumentId = MarkdownEditorOptions["session"]["documentId"];
-export type TabSession = Cursor & { history: MarkdownEditorOptions["history"] };
-
 const mermaidOptions = {
   ...adaptiveFlowcharts,
   theme: "base",
@@ -99,9 +101,10 @@ export class NoteEditor {
   #stopCount?: () => void;
   #menuActive = false;
   #menuAttached = false;
+  #restoredTab?: TabViewport;
   #pausedViewport: {
     top: number;
-    snapshot: ReturnType<MarkdownEditor["input"]["view"]["scrollSnapshot"]>;
+    snapshot: ViewportSnapshot;
   } | undefined;
 
   private constructor(
@@ -118,7 +121,7 @@ export class NoteEditor {
   ) {}
 
   static async open(root: HTMLElement, id: NoteId, status: HTMLElement, {
-    compact = false, counter, mode = "live-preview", history, onCard, onEdit,
+    compact = false, counter, mode, history, onCard, onEdit, initialFocus,
   }: {
     compact?: boolean;
     counter?: HTMLElement;
@@ -126,25 +129,28 @@ export class NoteEditor {
     history?: MarkdownEditorOptions["history"];
     onCard?: (card: Card) => void;
     onEdit?: () => void;
+    initialFocus?: { cursor?: TabSession | undefined; allowed: () => boolean };
   } = {}) {
     root.classList.add("jot-editor");
     root.dataset.jotContext = compact ? "quick" : "workspace";
+    const focusOrigin = root.ownerDocument.activeElement;
     const worker = new Worker(new URL("./editor.worker.ts", import.meta.url), { type: "module" });
     let editor: MarkdownEditor | undefined;
     let session: NoteEditor | undefined;
     try {
+      const opening = api.openEditorNote({ id });
       const [
         note,
-        { MarkdownEditor, createHeadingFoldPlugin },
-        { createToolbarPlugin },
-        { createMermaidPlugin },
-        { createLazyKaTeXRenderer },
+        [
+          { MarkdownEditor, createHeadingFoldPlugin },
+          { createToolbarPlugin },
+          { createMermaidPlugin },
+          { createLazyKaTeXRenderer },
+        ],
+        table,
       ] = await Promise.all([
-        api.openEditorNote({ id }),
-        import("@jot-md/editor/component"),
-        import("@jot-md/editor/toolbar"),
-        import("@jot-md/editor/mermaid"),
-        import("@jot-md/editor/math/lazy"),
+        opening, loadEditorModules(),
+        opening.then(note => documentTableOptions(id, note.markdown, () => editor?.session.adapter)),
       ]);
       const renderMath = createLazyKaTeXRenderer(undefined, async () => {
         const [renderer] = await Promise.all([
@@ -158,7 +164,21 @@ export class NoteEditor {
       root.style.removeProperty("--jot-ordered-task-width");
       const initial = normalizeInsertedText(note.markdown);
       let layout = editorLayout(root);
+      let anchor: AbortController | undefined;
       const openLink = (destination: string) => {
+        anchor?.abort();
+        const active = editor;
+        if (destination.startsWith("#") && active) {
+          const request = anchor = new AbortController();
+          const { signal } = request;
+          active.disposeSignal.addEventListener("abort", () => request.abort(), { once: true, signal });
+          void import("./document-anchors").then(async ({ revealDocumentAnchor }) => {
+            if (!await revealDocumentAnchor(active, destination, signal) && !signal.aborted) {
+              report(t("找不到此链接指向的标题"));
+            }
+          }).catch(error => { if (!signal.aborted) report(error); });
+          return;
+        }
         void (async () => {
           if (!/^(https?|mailto|tel):/i.test(destination)) await session?.save();
           await api.openNoteLink({ id, destination });
@@ -170,9 +190,12 @@ export class NoteEditor {
           if (primaryPressed(event) && !event.altKey && !event.shiftKey) openLink(destination);
         },
       };
+      const plainTextSource = /\.txt$/i.test(note.file ?? note.location?.path ?? "");
       editor = new MarkdownEditor({
+        observability: { maxOperations: 64, detail: "summary" },
         root,
-        mode,
+        mode: mode ?? (plainTextSource ? "source" : "live-preview"),
+        ...(plainTextSource ? { plainTextSource } : {}),
         history,
         locale: language,
         ...noteImages(id),
@@ -191,7 +214,7 @@ export class NoteEditor {
           }) : createToolbarPlugin({ enabled: preferences.toolbar }),
         ],
         livePreview,
-        surface: { renderMath, table: { mode: "adaptive" }, onLink: openLink },
+        surface: { renderMath, table, onLink: openLink },
         theme: { colors, layout },
         session: {
           endpoint: worker,
@@ -222,6 +245,18 @@ export class NoteEditor {
         }
       };
       trackListMarkers(ready, root, refreshLayout);
+      const active = root.ownerDocument.activeElement;
+      if (!ready.inputPane.hidden && initialFocus?.allowed() &&
+          (active === focusOrigin || active === root.ownerDocument.body)) {
+        // A fresh live view starts with source line heights. Restore the source anchor
+        // across projection changes only when it belongs to this document version.
+        const tab = initialFocus.cursor;
+        if (tab && tab.version === note.version) {
+          session.#pausedViewport = { top: tab.top, snapshot: tab.snapshot };
+          session.#restoredTab = { mode: tab.mode, version: tab.version, snapshot: tab.snapshot };
+        }
+        session.focus(tab);
+      }
       await editor.open();
       ready.setLocale(language);
       retainScrollEnd(editor.input.view, session.#keys.signal);
@@ -276,9 +311,9 @@ export class NoteEditor {
       session.#unlisten = await onDesktopEvent(events.notesChanged, ({ payload }) => {
         if (payload === null || payload === id) void opened.synchronize().catch(report);
       });
-      // An embedded card consumer needs an initial snapshot after subscribing. Document
-      // windows read the card and reconcile its version themselves as soon as they focus.
+      // Catch a disk revision that committed while the editor and its Worker were mounting.
       if (onCard) await session.synchronize();
+      else void session.synchronize(session.version + 1).catch(report);
       window.addEventListener("keydown", event => {
         if (!opened.#menuActive || event.defaultPrevented || event.isComposing || event.repeat
           || document.querySelector("dialog[open]")) return;
@@ -296,9 +331,23 @@ export class NoteEditor {
       }, { capture: true, signal: session.#keys.signal });
       return session;
     } catch (error) {
-      session?.dispose();
-      if (!session) { editor?.dispose(); worker.terminate(); }
-      await notes.release(id);
+      // The visible draft may still be ahead of the Worker. Keep it before tearing down the editor.
+      const draft = session?.editor.value;
+      try {
+        session?.dispose();
+        if (!session) { editor?.dispose(); worker.terminate(); }
+        if (session && draft !== undefined && draft !== session.markdown) {
+          try {
+            await session.preserveCopy(draft);
+          } catch (saveError) {
+            session.showUnsavedDraft(draft, saveError);
+            throw error;
+          }
+          throw Object.assign(new Error(t("打开失败，修改已保存到「未归档」")), { cause: error });
+        }
+      } finally {
+        await notes.release(id).catch(report);
+      }
       throw error;
     }
   }
@@ -321,6 +370,10 @@ export class NoteEditor {
       this.#openedFiling = undefined;
     }
     if (this.status.textContent !== t("正在编辑")) bindLabel(this.status, "text", localized("正在编辑"));
+    this.scheduleSave();
+  }
+
+  private scheduleSave() {
     window.clearTimeout(this.#timer);
     this.#timer = window.setTimeout(() => { void this.save().catch(report); }, 650);
   }
@@ -342,6 +395,9 @@ export class NoteEditor {
     this.version = disk.version;
     if (this.editor.value === incoming) {
       bindLabel(this.status, "text", localized("已保存"));
+    } else {
+      bindLabel(this.status, "text", localized("正在编辑"));
+      this.scheduleSave();
     }
   }
 
@@ -361,7 +417,10 @@ export class NoteEditor {
         this.onCard?.(card);
         version = card.version;
       }
-      if (version > this.version) await this.applyDisk(await notes.read(this.id));
+      if (version > this.version) {
+        const disk = await api.refreshEditorNote({ id: this.id, version: this.version, cached: true });
+        if (disk) await this.applyDisk(disk);
+      }
     });
 
     return synced.catch(error => {
@@ -381,7 +440,7 @@ export class NoteEditor {
         this.version = await notes.save(this.id, this.version, markdown);
       } catch (error) {
         const base = this.version;
-        // Only merge another Jotiva revision. A file changed directly on disk needs explicit recovery.
+        // A published revision can be merged. A write not yet reconciled must pass the disk guard.
         if ((await notes.card(this.id)).version <= base) throw error;
         await this.applyDisk(await notes.read(this.id));
         if (base === this.version) throw error;
@@ -391,6 +450,7 @@ export class NoteEditor {
         this.version = await notes.save(this.id, this.version, markdown);
       }
       this.markdown = markdown;
+      if (this.editor.value === markdown) window.clearTimeout(this.#timer);
       bindLabel(this.status, "text", () => this.editor.value === markdown ? t("已保存") : t("正在编辑"));
     });
 
@@ -424,6 +484,39 @@ export class NoteEditor {
       this.#keptCopy = { id, markdown: draft };
     }
     return this.#keptCopy.id;
+  }
+
+  private showUnsavedDraft(draft: string, error: unknown) {
+    const title = localized("草稿尚未保存");
+    const dialog = element("dialog", "sheet jot-dialog");
+    bindLabel(dialog, "aria-label", title);
+    const detail = element("p", "form-message", () => message(error instanceof Error ? error.message : String(error)));
+    const field = element("label", "sheet-field", localized("打开失败。请重试保存草稿，或复制正文。"));
+    const text = element("textarea");
+    text.readOnly = true;
+    text.rows = 8;
+    text.value = draft;
+    field.append(text);
+    const discard = button(localized("放弃草稿"), () => dialog.close());
+    const retry = button(localized("重试保存草稿"), async () => {
+      retry.disabled = discard.disabled = true;
+      try {
+        await this.preserveCopy(draft);
+        dialog.close();
+        report(t("修改副本已保存到「未归档」"));
+      } catch (saveError) {
+        detail.textContent = message(saveError instanceof Error ? saveError.message : String(saveError));
+      } finally {
+        retry.disabled = discard.disabled = false;
+      }
+    }, "primary");
+    const controls = element("div", "sheet-actions");
+    controls.append(discard, button(localized("复制正文"), () => api.copyText({ text: draft })), retry);
+    dialog.append(element("h2", undefined, title), detail, field, controls);
+    dialog.addEventListener("cancel", event => event.preventDefault());
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
   }
 
   async removed() {
@@ -571,7 +664,8 @@ export class NoteEditor {
         selection: { anchor: Math.min(cursor.anchor, length), head: Math.min(cursor.head, length) },
       });
     }
-    this.editor.focus();
+    if (this.editor.inputPane.hidden) this.editor.focus();
+    else this.editor.input.focus();
     if (this.#pausedViewport) {
       view.dispatch({ effects: this.#pausedViewport.snapshot });
       this.#pausedViewport = undefined;
@@ -672,7 +766,7 @@ export class NoteEditor {
       throw error;
     }
     if (keepTab && this.version) {
-      tab = { ...this.cursor(), history: undefined };
+      tab = { ...this.cursor(), history: undefined, ...captureTabViewport(this.editor, this.version, this.#restoredTab) };
       try {
         tab.history = this.editor.captureHistory();
       } catch (error) {
@@ -686,6 +780,7 @@ export class NoteEditor {
   }
 
   private dispose() {
+    window.clearTimeout(this.#timer);
     this.#filing?.abort();
     this.#filingPopover.dispose();
     this.#keys.abort();

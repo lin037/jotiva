@@ -3,15 +3,17 @@ import argparse
 from pathlib import Path
 import shutil
 import tempfile
+import time
 
 from playwright.sync_api import expect
 
 from cases.caret import check_heading_caret
-from cases.first_input import check_first_input, check_open_metadata
+from cases.keyboard_flow import check_keyboard_flow
+from cases.first_input import check_first_input, check_open_metadata, check_open_recovery
 from cases.outline import check_outline, sample_document
 from cases.export_document import EXPORT_IPC, check_export_and_gallery, export_fixture, export_sample
 from fixtures import DOCUMENT_IPC
-from harness import PROJECT, webkit_session
+from harness import add_dist_argument, webkit_session
 
 
 # Just like the native note store, all windows read the same committed revision.
@@ -65,12 +67,14 @@ def insert(page, text, at):
 
 
 def saved(page, text):
-    try:
-        page.wait_for_function("async text => (await fixtureNote('read', {id:1})).markdown === text", arg=text)
-    except Exception:
-        print("Expected", text, "but saved / visible / status are",
-              records[1], page.evaluate("[document.querySelector('.cm-content').innerText,document.querySelector('[role=status]').innerText]"))
-        raise
+    # An async wait_for_function predicate can return a truthy Promise resolving to false.
+    # Check the shared store directly, letting Playwright dispatch saves from either window.
+    deadline = time.monotonic() + 9
+    while records[1]["markdown"] != text:
+        if time.monotonic() >= deadline:
+            raise AssertionError(("Expected saved text", text, "but got", records[1]))
+        page.wait_for_timeout(20)
+    return records[1]["markdown"]
 
 
 def visible(page, text):
@@ -577,6 +581,35 @@ def check_document_sync(context, url):
     print("Document sync passed: mode changes, concurrent edits, undo isolation and conflict recovery.")
 
 
+def check_document_refocus(context, url):
+    for role in ("main", "document-1"):
+        page = context.new_page()
+        page.set_default_timeout(9000)
+        page.goto(f"{url}?window={role}")
+        page.wait_for_function("window.menu?.editable")
+        visible(page, records[1]["markdown"])
+        page.evaluate("window.originalInput = document.querySelector('.cm-content')")
+
+        reloaded = f"external edit in {role}"
+        fixture_note("external", {"id": 1, "markdown": reloaded})
+        assert records[1]["markdown"] != reloaded
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        visible(page, reloaded)
+        assert page.evaluate("document.querySelector('.cm-content') === window.originalInput")
+
+        insert(page, "unsaved local replacement", "all")
+        fixture_note("external", {"id": 1, "markdown": "different disk replacement"})
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        recovery = page.get_by_role("button", name="另存副本并重新加载")
+        expect(recovery).to_be_visible()
+        expect(page.locator(".cm-content")).to_have_text("unsaved local replacement")
+        assert records[1]["markdown"] == "different disk replacement"
+        recovery.click()
+        visible(page, "different disk replacement")
+        assert records[max(records)]["markdown"] == "unsaved local replacement"
+        page.close()
+
+
 def check_filing_triggers(page):
     action = page.get_by_role("button", name="AI 智能归档", exact=True)
     prompt = page.get_by_role("dialog", name="AI 智能归档", exact=True)
@@ -733,12 +766,16 @@ def check_preview_tabs(page):
     row(2).click()
     active(2)
     expect(page.locator("[data-preview] [role=tab]")).to_have_attribute("data-note", "2")
+    page.evaluate("window.holdFirstOpen = true")
     row(3).click()
-    active(3)
-    expect(tab(2)).to_have_count(0)
+    page.wait_for_function("""!!window.releaseFirstOpen && !document.querySelector('[data-jot-editor-ready]')
+                             && document.activeElement.matches('.cm-content')""")
     editor = page.locator(".cm-content")
     editor.press("End")
     page.keyboard.insert_text(" edited")
+    page.evaluate("releaseFirstOpen()")
+    active(3)
+    expect(tab(2)).to_have_count(0)
     expect(page.locator("[data-preview]")).to_have_count(0)
     row(4).click()
     active(4)
@@ -763,6 +800,31 @@ def check_preview_tabs(page):
     print("Preview replacement, typing, double-click pinning and opt-out passed.")
 
 
+def check_text_file(page):
+    editor = page.locator("[data-jot-editor-mode]")
+    page.locator(".cm-content[contenteditable=true]").wait_for()
+    original = records[1]["markdown"]
+    assert editor.get_attribute("data-jot-editor-mode") == "source", editor.get_attribute("data-jot-editor-mode")
+    visible(page, original)
+    expect(page.locator(".cm-content a, .cm-content img, .cm-content .jot-table")).to_have_count(0)
+    page.locator(".cm-content").focus()
+    page.keyboard.press("Meta+ArrowDown" if page.evaluate("/Mac/.test(navigator.platform)") else "Control+End")
+    page.keyboard.press("Enter")
+    page.keyboard.type("literal")
+    expected = original + "\nliteral"
+    saved(page, expected)
+    command(page, "mode.cycle")
+    expect(editor).to_have_attribute("data-jot-editor-mode", "live-preview")
+    expect(page.locator('.cm-content a[href="./a.md"]')).to_have_count(1)
+    command(page, "mode.cycle")
+    expect(editor).to_have_attribute("data-jot-editor-mode", "source")
+    visible(page, expected)
+    page.reload()
+    page.locator(".cm-content[contenteditable=true]").wait_for()
+    expect(editor).to_have_attribute("data-jot-editor-mode", "source")
+    visible(page, expected)
+
+
 def check_links(page):
     page.bring_to_front()
     primary = page.evaluate("/Mac|iPhone|iPad/.test(navigator.platform) ? 'Meta' : 'Control'")
@@ -781,14 +843,25 @@ def check_links(page):
         page.get_by_role("tab", name="文档 1").click()
         local.wait_for()
     assert page.evaluate("openedLinks.slice(1)") == [{"id": 1, "destination": "./2.md"}] * 2
+    scroller = page.locator(".cm-scroller")
+    page.locator('a[href="#%E7%9B%AE%E6%A0%87-1"]').click(modifiers=[primary])
+    page.wait_for_function("document.querySelector('.cm-scroller').scrollTop > 1000")
+    assert scroller.evaluate("e => e.textContent.includes('第二处目标')"), "Duplicated anchor did not reveal the second heading"
+    assert page.evaluate("openedLinks.length") == 3
 
 
 def main():
     cases = {
-        "links": ("main", "Check website delegation and local document tab reuse"),
+        "links": ("main", "Check heading anchors, website delegation and local document tab reuse"),
         "open-metadata": ("main", "A pending card read must not prevent typing in a ready workspace editor"),
+        "tab-soak": ("main", "Measure 500 keyboard tab switches, Worker lifetime and virtualized DOM size"),
+        "keyboard-flow": ("main", "Keyboard focus across windows and reading position across tabs"),
+        "text-file": ("main", "Open TXT in source mode, save and opt into Markdown preview"),
+        "plain-text-source": ("main", "Verify plainTextSource prevents Markdown list continuation in TXT"),
         "first-input": ("main", "Type at the first visible heading of a 20,000-line document and verify the saved text"),
+        "open-recovery": ("main", "Recover text typed before the editor Worker fails to open"),
         "sync": ("main", "Multi-window revision sync, conflicts, document actions and tabs"),
+        "refocus": ("main", "Reload external changes on focus and preserve conflicting edits"),
         "preview": ("main", "Preview tab replacement, pinning and opt-out"),
         "history": ("main", "Tab undo/redo and history reset after an external edit"),
         "resume": ("quick", "Quick note resume, folded editor retention and stale frames"),
@@ -803,14 +876,15 @@ def main():
         parser.add_argument(f"--{name}", action="append_const", const=name, dest="cases", help=description)
     parser.add_argument("--outline", nargs="?", const="", metavar="MARKDOWN",
                         help="Check outline alignment and scrolling with a sample or a supplied Markdown file")
+    add_dist_argument(parser)
     options = parser.parse_args()
     selected = options.cases or []
     outline_document = None
     if options.outline is not None:
         selected.append("outline")
         outline_document = Path(options.outline).read_text(encoding="utf-8") if options.outline else sample_document()
-    selected = selected or ["sync", "history", "resume", "preview", "outline", "open-metadata", "export"]
-    dist = PROJECT / "dist"
+    selected = selected or ["sync", "refocus", "text-file", "first-input", "keyboard-flow", "history", "resume", "preview", "outline", "open-metadata", "open-recovery", "export"]
+    dist = options.dist
     if not (dist / "index.html").is_file():
         parser.error("Run pnpm build first")
     if "history-compat" in selected and len(selected) != 1:
@@ -845,15 +919,23 @@ def run(dist, selected, cases, outline_document=None):
                 records[1]["markdown"] = outline_document if outline_document is not None else sample_document()
                 check_outline(context.new_page(), f"{base}?window=main")
             elif case == "open-metadata":
-                check_open_metadata(context.new_page(), f"{base}?window=main")
+                check_open_metadata(context.new_page(), f"{base}?window=main", saved)
+            elif case == "open-recovery":
+                check_open_recovery(context, base, records)
+            elif case == "tab-soak":
+                check_keyboard_flow(context, base, records, rounds=250)
+            elif case == "keyboard-flow":
+                check_keyboard_flow(context, base, records)
             elif case == "first-input":
                 source = "# Launch benchmark heading\n\n" + "".join(
                     f"## Section {i}\n\n- [ ] **任务 {i}** with inline `code` and text.\n\n" for i in range(4999)
                 ) + "End of launch benchmark\n\n"
                 records[1]["markdown"] = source
-                check_first_input(context.new_page(), f"{base}?window=main", source)
+                check_first_input(context.new_page(), f"{base}?window=main", source, saved)
             elif case == "sync":
                 check_document_sync(context, base)
+            elif case == "refocus":
+                check_document_refocus(context, base)
             else:
                 url = f"{base}?window={cases[case][0]}"
                 if case == "caret":
@@ -865,8 +947,16 @@ def run(dist, selected, cases, outline_document=None):
                 if case == "filing":
                     records[1]["markdown"] = ""
                     records[1]["location"] = {"folder": None, "path": "/notes/inbox/新便签.md"}
+                if case in ("text-file", "plain-text-source"):
+                    records[1].update(file="/work/notes.TXT", markdown="# title\n\n**bold** [text](./a.md)")
+                    if case == "plain-text-source":
+                        records[1]["markdown"] += "\n\n- item"
                 if case == "links":
-                    records[1]["markdown"] = "开头\n\n[帮助](https://example.test/help) [本地文档](./2.md)\n"
+                    records[1]["markdown"] = (
+                        "开头\n\n[帮助](https://example.test/help) [本地文档](./2.md) "
+                        "[跳到第二处](#%E7%9B%AE%E6%A0%87-1)\n\n# 目标\n\n第一处目标\n\n"
+                        + "中间段落\n\n" * 120 + "# 目标\n\n第二处目标\n"
+                    )
                     records[1]["file"] = "/work/1.md"
                     records[2]["file"] = "/work/2.md"
                 page = context.new_page()
@@ -880,6 +970,8 @@ def run(dist, selected, cases, outline_document=None):
                         check_heading_caret(page)
                     elif case == "export":
                         check_export_and_gallery(page, base)
+                    elif case in ("text-file", "plain-text-source"):
+                        check_text_file(page)
                     elif case == "links":
                         check_links(page)
                     elif case == "preview":

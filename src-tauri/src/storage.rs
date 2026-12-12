@@ -96,17 +96,18 @@ fn staged_file(path: &Path, mode: u32) -> io::Result<(PathBuf, File)> {
     }
 }
 
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn stage_atomic(path: &Path, bytes: &[u8]) -> io::Result<tempfile::TempPath> {
     let (temporary, mut file) = staged_file(path, 0o600)?;
-    if let Err(e) = file
-        .write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .and_then(|()| fs::rename(&temporary, path))
-    {
-        let _ = fs::remove_file(temporary);
-        return Err(e);
-    }
-    Ok(())
+    let temporary = tempfile::TempPath::try_from_path(temporary)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(temporary)
+}
+
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    stage_atomic(path, bytes)?
+        .persist(path)
+        .map_err(|err| err.error)
 }
 
 pub fn create_markdown(path: &Path, contents: &str) -> io::Result<()> {

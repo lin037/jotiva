@@ -17,6 +17,16 @@ pub(crate) fn quick_presented(window: WebviewWindow, epoch: u64) -> Result<(), S
 }
 
 #[tauri::command]
+pub(crate) async fn set_cover_hidden(
+    window: WebviewWindow,
+    epoch: u64,
+    hidden: bool,
+) -> Result<(), String> {
+    windows::on_main_thread(move || desktop::presentation::set_cover_hidden(&window, epoch, hidden))
+        .await
+}
+
+#[tauri::command]
 pub(crate) async fn shortcut(app: AppHandle, action: Action) -> Result<(), String> {
     windows::on_main_thread(move || desktop::dock::perform(&app, action)).await
 }

@@ -371,6 +371,29 @@ def check_installed_themes(browser, url):
     print("Theme installation, conflict actions, live replacement, rename, and global overrides passed.")
 
 
+def check_writing_fonts(settings, workspace, document):
+    settings.get_by_role("button", name="编辑选项", exact=True).click()
+    family = settings.locator("#writing-font")
+    family.select_option("maple")
+    expect(workspace.locator(".cm-content")).to_have_css("font-family", re.compile("Maple Mono"))
+    # Reuse a bundled font so the test does not depend on the host's font library.
+    file = next((PROJECT / "dist/assets").glob("*.ttf"))
+    picker = settings.locator('input[type=file][accept=".ttf,.otf"]')
+    picker.set_input_files(file)
+    for page in (workspace, document):
+        expect(page.locator(".cm-content")).to_have_css("font-family", re.compile("JotLocal-"))
+        assert page.evaluate("Array.from(document.fonts).some(f => f.family.startsWith('JotLocal-') && f.status === 'loaded')")
+    document.reload()
+    expect(document.locator(".cm-content")).to_have_css("font-family", re.compile("JotLocal-"))
+    picker.set_input_files(file)
+    expect(settings.get_by_role("button", name="导入字体…")).to_be_enabled()
+    expect(family.locator('option[value^="local-"]')).to_have_count(1)
+    settings.get_by_role("button", name="移除字体").click()
+    expect(family.locator('option[value^="local-"]')).to_have_count(0)
+    expect(workspace.locator(".cm-content")).not_to_have_css("font-family", re.compile("JotLocal-"))
+    settings.get_by_role("button", name="界面外观", exact=True).click()
+
+
 def check_typewriter(settings, workspace, quick, document):
     settings.get_by_role("button", name="编辑选项", exact=True).click()
     toggle = settings.get_by_role("checkbox", name="打字机模式", exact=True)
@@ -420,6 +443,7 @@ def verify(browser, url):
         expect(page.locator(".secondary-titlebar")).to_be_visible()
         expect(page.locator(".caption-controls")).to_have_count(0)
 
+    check_writing_fonts(settings, workspace, document)
     check_typewriter(settings, workspace, quick, document)
     root = workspace.locator("html")
     baseline = root.evaluate("el => getComputedStyle(el).backgroundColor")

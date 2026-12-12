@@ -30,18 +30,48 @@ def seed(data, workspace, first, last):
         (notes / f"{i}.json").write_text(json.dumps(record, ensure_ascii=False))
 
 
-def measure(binary, work):
+def window_sample(work):
+    paths = [work / "main.json", work / "settings.json", *work.glob("quick-*.json")]
+    result = {}
+    for path in paths:
+        if path.exists():
+            result.update(json.loads(path.read_text()))
+            if "error" in result:
+                raise RuntimeError(result["error"])
+    if not {"workspace", "settingsReady", "noteReady"} <= result.keys():
+        return None
+    for name in ("settings", "note"):
+        request = result.pop(name + "Request")
+        navigation = result.pop(name + "Navigation")
+        ready = result.pop(name + "Ready")
+        result[name + "ToNavigation"] = navigation - request
+        result[name + "ToInteractive"] = ready - request
+        if not request <= navigation <= ready:
+            raise RuntimeError(f"Invalid {name} clock order: {request}, {navigation}, {ready}")
+    return result
+
+
+def measure(binary, work, windows=False):
     frame = work / "main.json"
     frame.unlink(missing_ok=True)
+    if windows:
+        for path in [work / "settings.json", *work.glob("quick-*.json")]:
+            path.unlink(missing_ok=True)
     start = time.time_ns() / 1e6
     with subprocess.Popen([binary], env={**os.environ, "JOT_QA_STATE": str(work)}) as app:
         try:
             deadline = time.monotonic() + 60
-            while app.poll() is None and time.monotonic() < deadline and not frame.exists():
+            result = None
+            while app.poll() is None and time.monotonic() < deadline:
+                if windows:
+                    result = window_sample(work)
+                elif frame.exists():
+                    result = json.loads(frame.read_text())
+                if result is not None:
+                    break
                 time.sleep(.025)
-            if not frame.exists():
-                raise RuntimeError(f"No result from desktop, exit code {app.poll()}")
-            result = json.loads(frame.read_text())
+            if result is None:
+                raise RuntimeError(f"No result from desktop, exit code {app.poll()}, frames {list(work.glob('*.json'))}")
             if "error" in result:
                 raise RuntimeError(result["error"])
         finally:
@@ -66,7 +96,7 @@ def check_limits(rows, limits):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", choices=["launch", "burst", "render"], action="append")
+    parser.add_argument("--case", choices=["launch", "burst", "render", "windows"], action="append")
     parser.add_argument("--runs", type=int, default=6)
     parser.add_argument("--release", action="store_true", help="Use the desktop release compiler profile")
     parser.add_argument("--output", type=Path)
@@ -78,6 +108,9 @@ if __name__ == "__main__":
     if any(not math.isfinite(limit) or limit <= 0 for limit in (options.max_workspace_ms, options.max_last_tab_ms) if limit is not None):
         parser.error("median time limits must be finite and positive")
     cases = list(dict.fromkeys(options.case or ["launch", "burst", "render"]))
+    windows = "windows" in cases
+    if windows and len(cases) > 1:
+        parser.error("Run the windows case separately because it moves focus between WebViews")
     if options.max_last_tab_ms is not None and "burst" not in cases:
         parser.error("--max-last-tab-ms requires the burst workload")
     TARGET.parent.mkdir(parents=True, exist_ok=True)
@@ -85,7 +118,7 @@ if __name__ == "__main__":
         work = Path(directory).resolve()
         data, workspace = work / "data", work / "workspace"
         binary = build_test_app(work, f"io.github.lin037.jot.qa.interaction{time.time_ns():x}", 1,
-                                probe=Path(__file__).with_suffix(".js"), query="cases=" + ",".join(cases),
+                                probe=Path(__file__).with_name("windows.js" if windows else "interaction.js"), query="cases=" + ",".join(cases),
                                 observer=FRAME_OBSERVER, data=data, release=options.release)
         samples = {}
         workspace.mkdir()
@@ -104,7 +137,7 @@ if __name__ == "__main__":
             seed(data, workspace, previous + 1, size)
             samples[str(size)] = []
             for _ in range(options.runs):
-                sample = measure(binary, work)
+                sample = measure(binary, work, windows)
                 samples[str(size)].append(sample)
                 print(size, sample, flush=True)
             previous = size

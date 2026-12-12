@@ -40,16 +40,21 @@ pub enum ThemePreset {
     Blueprint,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WritingFont {
     #[default]
     System,
     Serif,
     Mono,
+    Maple,
+    Kai,
+    Georgia,
+    Jetbrains,
+    Imported(String),
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Editing {
     pub font: WritingFont,

@@ -38,9 +38,10 @@
   .document-tools { display: flex; align-items: center; gap: var(--jot-space-1); min-height: var(--jot-control-height);
     flex: none; padding-inline-end: var(--jot-space-2); border-bottom: 1px solid var(--jot-color-line); background: var(--jot-color-chrome); }
   .document-tools .document-tabs { flex: 0 1 auto; min-width: 0; border: 0; }
+  :root:not([data-custom-caption]) .document-tools { justify-content: end; }
   :root:not([data-custom-caption]) .document-tools .document-tabs { flex: 1; }
-  :root:not([data-custom-caption]) .document-tools:has(.document-tabs[hidden]) { display: none; }
-  .document-tools [aria-controls="workspace-inspector"], :root:not([data-custom-caption]) .document-tools [aria-controls="document-windows"] { margin-inline-start: auto; }
+  :root:not([data-custom-caption]) .document-tools:not(:has(:is(.document-tabs, .jot-export-tasks-trigger):not([hidden]))) { display: none; }
+  .document-tools [aria-controls="workspace-inspector"] { margin-inline-start: auto; }
   @media (max-width: 680px) {
     :root[data-custom-caption] .workspace-search:not(:focus-within) { width: 32px; }
     :root[data-custom-caption] .workspace-search:not(:focus-within) .workspace-search-field { justify-content: center; padding: 0; }

@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from .harness import HERE, PROJECT, TARGET, build_test_app, record_markdown
+from .harness import HERE, PROJECT, TARGET, build_test_app, external_paths, record_markdown
 
 WARM_SAMPLES = 12
 
@@ -26,7 +26,7 @@ def distribution(samples):
     }
 
 
-def exercise(work, application, data, quick_key, smoke):
+def exercise(work, application, data, quick_key, smoke, sticky_host):
     fixture = None
     other_app = None
     last_id = 0
@@ -128,8 +128,8 @@ def exercise(work, application, data, quick_key, smoke):
             wait("document-mode-" + mode)
         wait("disk-reloaded")
         assert "close-saved" in companion.read_text()
+        wait("conflict-edit")
         document.write_text("preserve-this-disk-version")
-        (workspace / "changed.md").touch()
         wait("unlink-document", timeout=25)
         removed.unlink()
         created = wait("folder-create", timeout=28)
@@ -156,10 +156,10 @@ def exercise(work, application, data, quick_key, smoke):
         subprocess.run([work / "file-drag", str(folder_target["x"]), str(folder_target["y"]), str(source)], check=True, timeout=8)
         initial = wait("ready", timeout=28)
         assert (workspace / source.name).read_text() == source.read_text()
-        opened_paths = {doc["file"] for entry in note_files() if (doc := json.loads(entry.read_bytes())).get("file")}
-        assert str((workspace / source.name).resolve()) in opened_paths and str(source.resolve()) not in opened_paths
+        opened_paths = external_paths(notes)
+        assert (workspace / source.name).resolve() in opened_paths and source.resolve() not in opened_paths, opened_paths
         for file in dragged:
-            assert str(file.resolve()) in opened_paths and file.read_text() == "native file drag " + file.name
+            assert file.resolve() in opened_paths and file.read_text() == "native file drag " + file.name
         assert not removed.exists()
         assert document.read_text() == "preserve-this-disk-version"
         assert initial["outlinePassed"]
@@ -224,14 +224,21 @@ def exercise(work, application, data, quick_key, smoke):
         def geometry():
             value = send("geometry", True).split()
             return tuple(map(float, value[1:])) if len(value) == 5 else None
+        # The WebView reports layout-ready before WindowServer necessarily exposes the frame.
+        deadline = time.monotonic() + 3
         before = geometry()
+        while before is None and time.monotonic() < deadline:
+            time.sleep(.03)
+            before = geometry()
         assert before and send("resize", True) == "resize sent", before
         time.sleep(.3)
         resized = geometry()
         assert resized and abs(before[2] - resized[2]) > 20 and abs(before[3] - resized[3]) > 20, (before, resized)
         assert send(f"shift-host {host}", True) == "host moved"
         time.sleep(.25)
-        assert geometry() == resized, "Moving the host repositioned the floating note"
+        shifted = geometry()
+        assert shifted == resized, ("Moving the host repositioned the floating note", before, resized, shifted,
+                                    send("status", True), geometry())
         sibling = "A" if host == "B" else "B"
         send(sibling)
         wait_host(sibling)
@@ -246,6 +253,11 @@ def exercise(work, application, data, quick_key, smoke):
         assert returned and all(abs(a-b) < 2 for a,b in zip(resized, returned)), (resized, returned)
         wait_host(host)  # Passive note presentation leaves typing in the clicked document.
         print("Passed passive mouse return with original note size and keyboard focus", flush=True)
+        if sticky_host:
+            assert send("sticky-host", True) == "both sticky"
+        else:
+            assert send("end-drag", True) == "documents restored"
+        (workspace / "layout-verified.md").touch()
         assert send("click-note", True).startswith("clicked ")
         native = wait("native-close")
         assert native["id"] == layout["id"]
@@ -279,6 +291,8 @@ def exercise(work, application, data, quick_key, smoke):
         assert reopened["source"].endswith(f"Fixture {host}")
         cross = wait("cross-host-query", timeout=25)
         assert cross["from"].endswith("Fixture " + host) and cross["to"].endswith("Focus-B"), cross
+        if sticky_host:
+            assert send(f"overlap {remote_window} {host}", True) == "overlapping"
         assert send("front-host", True) == host, cross
         assert send("return", True).startswith("key posted ")
         try:
@@ -287,8 +301,26 @@ def exercise(work, application, data, quick_key, smoke):
             raise RuntimeError(f"{error}; keyboard {send('status', True)}, layer {send('front-host', True)}, "
                                f"note {send('geometry', True)}, expected {other_app.pid} {remote_window}") from error
         assert opened_remote["id"] == cross["id"]
-        assert send("front-host", True) == f"{other_app.pid} {remote_window}", cross
+        expected_host = f"{other_app.pid} {remote_window}"
+        assert opened_remote["covered"] == sticky_host, opened_remote
+        front = send("front-host", True)
+        if sticky_host:
+            assert front in ("A", "B"), "Expected obstruction before the explicit hide action"
+            (workspace / "obstruction-verified.md").touch()
+            assert wait("cover-hidden", timeout=16)["id"] == cross["id"]
+            deadline = time.monotonic() + 3
+            while front != expected_host and time.monotonic() < deadline:
+                time.sleep(.03)
+                front = send("front-host", True)
+        assert front == expected_host, (cross, expected_host, front, send("status", True), send("note-stack", True))
         assert send("geometry", True).startswith("frame "), "Recalled note is obscured"
+        if sticky_host:
+            (workspace / "document-order-verified.md").touch()
+            assert wait("cover-restored")["id"] == cross["id"]
+            deadline = time.monotonic() + 3
+            while send("front-host", True) not in ("A", "B") and time.monotonic() < deadline:
+                time.sleep(.03)
+            assert send("front-host", True) in ("A", "B"), "Original application was not restored"
         assert send("k", True).startswith("key posted ")
         assert wait("close-search")["id"] == reopened["id"]
         assert send("w", True).startswith("key posted ")
@@ -346,6 +378,7 @@ def exercise(work, application, data, quick_key, smoke):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--sticky-host", action="store_true", help="Keep both source windows on all Spaces during cross-app search")
     parser.add_argument("--quick-key", choices=("space", "u"), default="space", help="Key sent with Control+Shift by the test fixture")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--smoke", action="store_true", help="Check native interactions with a single capture, without the idle-reclaim timings")
@@ -386,7 +419,7 @@ def main():
                 "quick": None, "search": None, "dock": None, "standalone": binding,
                 "focusNote": None,
             }))
-            result = exercise(work, application, data, options.quick_key, options.smoke)
+            result = exercise(work, application, data, options.quick_key, options.smoke, options.sticky_host)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         finally:
             if data.exists():

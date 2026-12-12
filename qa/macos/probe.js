@@ -192,9 +192,13 @@ async function verifyDiskEditing() {
 }
 
 async function verifyConflictCopy() {
-  const [root] = await run("workspace_roots");
-  await waitFor(async () => (await run("workspace_children", { path: root })).some(child => child.name === "changed.md"));
-  document.execCommand("insertText", false, "keep-this-local-edit ");
+  // Both writers must edit the same text. A clean file is now reloaded by
+  // the watcher, and an insertion at its boundary can be merged safely.
+  const editor = await waitFor(focusedEditor, "active file before conflict");
+  const draft = "keep-this-local-edit " + editor.textContent + " local-tail";
+  document.execCommand("selectAll");
+  document.execCommand("insertText", false, draft);
+  await record("conflict-edit", {});
   const recover = await waitFor(() => [...document.querySelectorAll('button')].find(node => node.textContent === "另存副本并重新加载"));
   recover.click();
   await waitFor(() => focusedEditor()?.textContent.includes("preserve-this-disk-version"), "conflict restored disk version");
@@ -365,7 +369,7 @@ async function verifyReattach(id) {
     throw new Error("Reattaching changed the note or left it on the old window");
   }
   const { items } = await run("list_notes", { query: "plain text dropped onto the meeting", offset: 0 });
-  for (const card of items) if (card.attached) await run("detach_note", { id: card.id });
+  for (const card of items) if (card.attached) await run("remove_reference", { id: card.id });
   await record("reattached", { id, target, fileAndTextDropped: true, nativeDrag: true });
   await run("locate", { id });
 }
@@ -592,7 +596,19 @@ async function verifyFolderImport() {
     await waitFor(() => opened("外部文件 (2).md"), "the pasted copy in " + name);
     await waitFor(() => focusedEditor()?.textContent.includes("copied contents"), "copied document body");
   }
+  workspace.click();
+  const tree = document.querySelector(".library-tree").getBoundingClientRect();
+  await record("drop-workspace-root", {x:position.x / scale + tree.x + tree.width / 2,
+    y:position.y / scale + tree.y + tree.height / 2});
+  await waitFor(() => document.querySelector('[data-root][data-directory$="/外部文件夹"]'), "the dropped directory at its original path");
   await record("imports-complete", {});
+  const contents = () => document.querySelector(".cm-content")?.textContent;
+  await waitFor(() => contents()?.includes("updated in place"), "external edit without refocusing");
+  await record("disk-write-visible", {});
+  for (const revision of [1, 2]) {
+    await waitFor(() => contents()?.includes(`atomic version ${revision}`), "external replacement without refocusing");
+    await record(`disk-replace-${revision}-visible`, {});
+  }
 }
 
 if (label === "main" && new URL(import.meta.url).searchParams.has("folder-import")) {
@@ -613,20 +629,22 @@ if (label === "main" && new URL(import.meta.url).searchParams.has("folder-import
       await verifyFolderCreation();
       const position = await run("plugin:window|inner_position", { label });
       const scale = await run("plugin:window|scale_factor", { label });
-      const previousTab = document.querySelector('[role=tab][aria-selected=true]');
+      // The sidebar and terminal have independent tablists.
+      const selectedDocument = () => document.querySelector('.document-tab-name[role=tab][aria-selected=true]');
+      const previousTab = selectedDocument();
       if (!previousTab) throw Error("No active document before external drop");
       await record("receive-files", { x: position.x / scale + innerWidth * .76, y: position.y / scale + innerHeight * .5 });
       await waitFor(() => [...document.querySelectorAll('.document-tab-name')].filter(
         tab => tab.textContent.includes("外部拖入")).length === 2, "two real external files dropped into tabs");
       await waitFor(() => document.querySelector(".editor-root")?.textContent.includes("native file drag"), "dropped Markdown opened in editor");
       const droppedTab = await waitFor(() => {
-        const active = document.querySelector('[role=tab][aria-selected=true]');
+        const active = selectedDocument();
         return active?.textContent.includes("外部拖入") && active;
       }, "dropped file selected once its editor finishes opening");
-      const beforeClose = document.querySelectorAll('[role=tab]').length;
+      const beforeClose = document.querySelectorAll('.document-tab-name[role=tab]').length;
       await record("close-active-tab", {});
       await waitFor(() => !droppedTab.isConnected && previousTab.getAttribute("aria-selected") === "true" &&
-        document.querySelectorAll('[role=tab]').length === beforeClose - 1, "native Cmd+W closed only the active tab and restored the previous document");
+        document.querySelectorAll('.document-tab-name[role=tab]').length === beforeClose - 1, "native Cmd+W closed only the active tab and restored the previous document");
       const tabs = [...document.querySelectorAll('.document-tab-name')];
       if (tabs.length < 3) throw Error("Tab cycle requires at least three tabs");
       tabs.at(-1).click();
@@ -729,7 +747,7 @@ if (label === "quick") {
           // Timing samples can leave an earlier note on the host used later by the drag fixture.
           const warmed = await run("list_notes", {query:"latency-probe first key", offset:0});
           for (const card of warmed.items) {
-            if (card.attached && card.id !== state.id) await run("detach_note", {id:card.id});
+            if (card.attached && card.id !== state.id) await run("remove_reference", {id:card.id});
           }
           await run("show_main", { id: state.id });
           return;
@@ -767,6 +785,14 @@ if (label === "quick") {
             return view.kind === "edit" && view.id === state.id && !view.standalone;
           }, "drag preserved floating editor");
           await record("layout-ready", { id: state.id });
+          return;
+        }
+        // A native resize can give the editor focus before the geometry test
+        // finishes. Opening search here would replace the frame being measured.
+        const [workspace] = await run("workspace_roots");
+        const entries = await run("workspace_children", {path:workspace});
+        if (!entries.some(item => item.name === "layout-verified.md")) {
+          previous = undefined;
           return;
         }
         const active = document.activeElement;
@@ -895,7 +921,27 @@ if (label === "quick") {
     await waitFor(async () => (await run("quick_view")).id === remoteId && document.hasFocus() &&
       focusedEditor()?.textContent.includes("other-host-search-target"), "keyboard selected the other host's editor")
       .catch(async error => { throw Error(error + ": wanted " + remoteId + ", view " + JSON.stringify(await run("quick_view"))); });
-    await record("cross-host-opened", { id: remoteId });
+    const cover = () => document.querySelector(".quick-cover");
+    await record("cross-host-opened", { id: remoteId, covered: !!cover() });
+    if (cover()) {
+      if (!cover().textContent.includes("fixture")) throw Error("Wrong source application");
+      const [path] = await run("workspace_roots");
+      const verified = name => waitFor(async () => (await run("workspace_children", { path }))
+        .some(item => item.name === name), name);
+      async function changeVisibility(hidden) {
+        cover().click();
+        await waitFor(async () => (await run("quick_view")).cover?.hidden === hidden &&
+          cover()?.textContent.includes(hidden ? "恢复" : "隐藏") && focusedEditor(), "original app visibility")
+          .catch(async error => { throw Error(error + " " + JSON.stringify(await run("quick_view"))
+            + " " + document.activeElement?.className + " " + cover()?.outerHTML + " " + document.querySelector(".error")?.textContent); });
+      }
+      await verified("obstruction-verified.md");
+      await changeVisibility(true);
+      await record("cover-hidden", { id: remoteId });
+      await verified("document-order-verified.md");
+      await changeVisibility(false);
+      await record("cover-restored", { id: remoteId });
+    }
     // Physical Cmd+K, sent after checking WindowServer, starts the return journey.
     const back = await waitFor(() => document.querySelector(".spotlight input"));
     back.value = "after-reopen-marker";

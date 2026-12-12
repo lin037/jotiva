@@ -151,7 +151,9 @@ def generate():
         std_note = f'Rust standard library notices are in {native_output.name} (native) and COPYRIGHT-library.html (editor).'
     else:
         native_output.unlink(missing_ok=True)
-    output = ['Jotiva | Open source licenses', std_note]
+    pdf_version = json.loads((ROOT / 'node_modules/pdfjs-dist/package.json').read_text())['version']
+    pdf_note = f'Mozilla PDF.js {pdf_version} is used to rasterize document exports. See PDFjs-APACHE.txt.'
+    output = ['Jotiva | Open source licenses', std_note + '\n' + pdf_note]
     for text, labels in sorted(groups.items(), key=lambda pair: sorted(pair[1])):
         output.extend(['\n'.join(sorted(labels)), text, '-' * 72])
     (OUTPUT / 'THIRD-PARTY-NOTICES.txt').write_text('\n\n'.join(output) + '\n')

@@ -61,6 +61,7 @@ bool jot_export_pdf(void *pointer, const char *path, double width, double height
     info.paperSize = NSMakeSize(MIN(width, height) * points, MAX(width, height) * points);
     info.orientation = width > height ? NSPaperOrientationLandscape : NSPaperOrientationPortrait;
     info.topMargin = info.rightMargin = info.bottomMargin = info.leftMargin = 0;
+    info.verticallyCentered = NO;
     info.jobDisposition = NSPrintSaveJob;
     info.dictionary[NSPrintJobSavingURL] = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
     NSPrintOperation *operation = [view printOperationWithPrintInfo:info];
@@ -279,6 +280,10 @@ char *jot_choose_markdown(void) {
     return choose_file(@[[UTType typeWithFilenameExtension:@"md"], [UTType typeWithFilenameExtension:@"markdown"], [UTType typeWithFilenameExtension:@"txt"]]);
 }
 
+char *jot_choose_docx(void) {
+    return choose_file(@[[UTType typeWithFilenameExtension:@"docx"]]);
+}
+
 char *jot_choose_css(void) {
     return choose_file(@[[UTType typeWithFilenameExtension:@"css"]]);
 }
@@ -313,4 +318,33 @@ char *jot_manage_path(int action, const char *source, const char *target, char *
 void jot_reveal_path(const char *path) {
     NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
     [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[url]];
+}
+
+static NSURL *installedApplication(void) {
+    NSURL *bundle = NSBundle.mainBundle.bundleURL;
+    return [bundle.pathExtension.lowercaseString isEqualToString:@"app"] ? bundle : nil;
+}
+
+char *jot_default_app(const char *uti, bool *own, bool *available) {
+    UTType *type = [UTType typeWithIdentifier:@(uti)];
+    NSURL *app = installedApplication();
+    *available = app && type;
+    NSURL *handler = type ? [NSWorkspace.sharedWorkspace URLForApplicationToOpenContentType:type] : nil;
+    if (!handler) return NULL;
+    *own = [handler.URLByResolvingSymlinksInPath isEqual:app.URLByResolvingSymlinksInPath];
+    NSString *name = [NSFileManager.defaultManager displayNameAtPath:handler.path];
+    return name ? strdup(name.stringByDeletingPathExtension.UTF8String) : NULL;
+}
+
+void jot_set_default_app(const char *uti, void *context, void (*done)(void *, const char *)) {
+    UTType *type = [UTType typeWithIdentifier:@(uti)];
+    NSURL *app = installedApplication();
+    if (!app || !type) {
+        done(context, "Open the installed app to change file associations.");
+        return;
+    }
+    [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:app toOpenContentType:type
+        completionHandler:^(NSError *error) {
+            done(context, error.localizedDescription.UTF8String);
+        }];
 }

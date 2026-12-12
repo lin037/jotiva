@@ -231,8 +231,17 @@ pub(crate) async fn refresh_editor_note(
     app: AppHandle,
     id: NoteId,
     version: u64,
+    cached: Option<bool>,
 ) -> Result<Option<Note>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        if cached.unwrap_or(false) {
+            return app.library(|data| {
+                let card = data.notes.card(id).ok_or("找不到便签")?;
+                Ok((card.version > version)
+                    .then(|| data.notes.note(id))
+                    .flatten())
+            });
+        }
         read_editor_revision(&app, id, |note| {
             (note.version > version).then(|| note.clone())
         })

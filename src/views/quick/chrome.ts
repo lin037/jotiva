@@ -195,7 +195,32 @@ export function createNoteChrome({ editor, attached, editPane, afterSave, create
       const text = note.excerpt.trim() || t("暂无正文");
       if (excerpt.textContent !== text) excerpt.textContent = text;
     }
-    function show(next: NonNullable<typeof mode>, pinned: boolean, source?: string) {
+    function show(next: NonNullable<typeof mode>, pinned: boolean, source?: string,
+      view?: Extract<api.QuickView, { kind: "edit" }>) {
+      header.querySelector(".quick-cover")?.remove();
+      if (view?.cover) {
+        const { name: app } = view.cover;
+        let hidden = view.cover.hidden;
+        const hint = () => t(hidden ? "重新显示「{app}」的窗口" : "文档被「{app}」遮挡。隐藏该应用的全部窗口", { app });
+        const action = button("", async () => {
+          action.disabled = true;
+          try {
+            await api.setCoverHidden({ epoch: view.epoch, hidden: !hidden });
+            hidden = !hidden;
+            updateAction();
+          } finally {
+            action.disabled = false;
+            if (action.isConnected) editor()?.focus();
+          }
+        }, "quick-cover");
+        function updateAction() {
+          bindLabel(action, "text", () => t(hidden ? "恢复 {app}" : "隐藏 {app}", { app }));
+          bindLabel(action, "data-tip", hint);
+          bindLabel(action, "aria-label", hint);
+        }
+        updateAction();
+        pill.handle.before(action);
+      }
       pill.show(pinned, source);
       if (mode !== next) {
         mode = next;

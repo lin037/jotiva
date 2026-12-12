@@ -76,7 +76,7 @@ export type QuickView = { epoch: number } & (
   | { kind: "hidden" }
   | { kind: "dock" }
   | { kind: "summary"; note: Card; pinned: boolean }
-  | { kind: "edit"; id: NoteId; pinned: boolean; standalone: boolean; source: string | null; cursor: EditorCursor | null }
+  | { kind: "edit"; id: NoteId; cover?: { name: string; hidden: boolean }; pinned: boolean; standalone: boolean; source: string | null; cursor: EditorCursor | null }
   | { kind: "search"; host: number | null }
 );
 
@@ -121,7 +121,8 @@ export const sources = {
 
 export const notes = {
   search: (query: string, host: number | null, page: number) => invoke<SearchPage>("search_notes", { query, host, page }),
-  searchFiles: (query: string, scope: FileSearchScope) => invoke<SearchFile[]>("search_document_files", { query, scope }),
+  searchFiles: (query: string, scope: FileSearchScope, limit: number, after?: string) =>
+    invoke<{ items: SearchFile[]; more: boolean }>("search_document_files", { query, scope, limit, after }),
   list: (query: string, offset: number, scope: Scope | null = null) => invoke<NotePage>("list_notes", { query, offset, scope }),
   read: (id: NoteId) => invoke<Note>("read_note", { id }),
   card: (id: NoteId) => invoke<Card>("read_card", { id }),
@@ -188,7 +189,7 @@ export const fileNote = (args: { id: number; version: number; started: Channel<n
 export const fileSelectionAction = (args: { paths: string[]; action: SelectionAction }) =>
   invoke<void>("file_selection_action", args);
 
-export const finishDocumentDrop = (args: { paths: string[]; destination?: ImportDestination | null }) =>
+export const finishDocumentDrop = (args: { paths: string[]; destination?: ImportDestination | null; addFolders?: boolean }) =>
   invoke<void>("finish_document_drop", args);
 
 export const floatNote = (args: { id: number; standalone: boolean }) =>
@@ -215,7 +216,7 @@ export const noteAction = (args: { id: number; action: NoteAction }) =>
 export const observeDocumentDrag = (args: { started: boolean }) =>
   invoke<void>("observe_document_drag", args);
 
-export const openDroppedMarkdown = (args: { names: string[]; destination?: ImportDestination | null }) =>
+export const openDroppedMarkdown = (args: { names: string[]; destination?: ImportDestination | null; addFolders?: boolean }) =>
   invoke<void>("open_dropped_markdown", args);
 
 export const openEditorNote = (args: { id: number }) =>
@@ -239,7 +240,7 @@ export const recallNote = (args: { id: number }) =>
 export const recentAttachment = (args: { id: number }) =>
   invoke<SourceChoice | null>("recent_attachment", args);
 
-export const refreshEditorNote = (args: { id: number; version: number }) =>
+export const refreshEditorNote = (args: { id: number; version: number; cached?: boolean }) =>
   invoke<Note | null>("refresh_editor_note", args);
 
 export const removeReference = (args: { id: number }) =>

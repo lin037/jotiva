@@ -264,6 +264,7 @@ int main(int argc, char **argv) {
         b.releasedWhenClosed = NO;
         a.title = @"Fixture A";
         b.title = @"Fixture B";
+        NSWindowCollectionBehavior documentBehavior = a.collectionBehavior;
         __block BOOL fullscreenReady = NO;
         [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidEnterFullScreenNotification object:a queue:nil usingBlock:^(NSNotification *event) {
             fullscreenReady = YES;
@@ -339,6 +340,26 @@ int main(int argc, char **argv) {
                     } else if ([command hasPrefix:@"click-host "]) {
                         puts(click_host([command hasSuffix:@"A"] ? a : b));
                         fflush(stdout);
+                    } else if ([command hasPrefix:@"overlap "]) {
+                        // Guarantee a real intersection, even with multiple screens.
+                        NSInteger remote = [command componentsSeparatedByString:@" "][1].integerValue;
+                        NSArray *rows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, (CGWindowID)remote));
+                        CGRect frame;
+                        if (rows.count && CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)rows[0][(__bridge NSString *)kCGWindowBounds], &frame)) {
+                            NSWindow *source = [command hasSuffix:@"A"] ? a : b;
+                            [source setFrameTopLeftPoint:NSMakePoint(frame.origin.x, NSMaxY(NSScreen.screens.firstObject.frame) - frame.origin.y)];
+                            puts("overlapping");
+                        } else puts("missing");
+                        fflush(stdout);
+                    } else if ([command isEqual:@"sticky-host"]) {
+                        NSWindowCollectionBehavior sticky = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+                        puts(a.collectionBehavior == sticky && b.collectionBehavior == sticky ? "both sticky" : "unexpected collection behavior");
+                        fflush(stdout);
+                    } else if ([command isEqual:@"end-drag"]) {
+                        // Only drag targets need to follow the pointer across Spaces.
+                        a.collectionBehavior = documentBehavior;
+                        b.collectionBehavior = documentBehavior;
+                        puts("documents restored"); fflush(stdout);
                     } else if ([command hasPrefix:@"shift-host "]) {
                         NSWindow *target = [command hasSuffix:@"A"] ? a : b;
                         NSPoint original = target.frame.origin;

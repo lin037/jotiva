@@ -1,10 +1,11 @@
+import { mountAssociations } from "./associations";
 import { mountFilingSettings } from "./filing";
 import { mountAppearance } from "./appearance";
 import { mountShortcuts } from "./shortcuts";
+import { mountStartup } from "./startup";
 import { mountWindows } from "./windows";
 import { onWindowEvent } from "../../api/events";
-import * as api from "../../api";
-import type { Section, SettingsTarget } from "../../api/settings";
+import type { Section, SettingsTarget, SettingsView } from "../../api/settings";
 import { confirmDialog, toast } from "../../ui/feedback";
 import { mountImageSettings } from "./images";
 import { t, bindLabel, localized } from "../../i18n";
@@ -22,13 +23,13 @@ const sections = [
   ["images", localized("图片管理"), "image"],
   ["filing", localized("AI 智能归档"), "folder"],
   ["shortcuts", localized("快捷键"), "keys"],
-  ["updates", localized("软件更新"), "settings"],
+  ["startup", localized("启动与托盘"), "settings"],
+  ["updates", localized("软件更新"), "download"],
 ] as const;
 
-export async function mount() {
+export async function mount(current: SettingsView) {
   secondaryTitlebar(localized("Jotiva 设置"));
   root.className = "settings-view jot-settings";
-  const current = await api.readSettings();
   const content = element("main", "settings-content");
   bindLabel(content, "aria-label", localized("设置内容"));
   const navigation = element("nav", "settings-nav");
@@ -51,15 +52,20 @@ export async function mount() {
   root.append(navigation, content);
   mountUpdateSettings(panels.get("updates")!);
 
+  let activeSection: Section | undefined;
+  const autoSaveSections = new Set<Section>(["appearance", "editor", "windows", "shortcuts", "startup"]);
   const feedback = element("p", "settings-autosave muted");
   feedback.setAttribute("role", "status");
-  const autoSaved = () => toast(feedback, localized("已自动保存"));
+  const autoSaved = () => {
+    if (activeSection && autoSaveSections.has(activeSection)) toast(feedback, localized("已自动保存"));
+  };
   const themes = mountAppearance(panels, autoSaved);
   const bindings = await mountShortcuts(panels.get("shortcuts")!, current, navigation, content, autoSaved);
-  const watchWindows = mountWindows(panels.get("windows")!, current.trusted, bindings);
+  let watchAssociations: ReturnType<typeof mountAssociations> | undefined;
+  let watchStartup: ReturnType<typeof mountStartup> | undefined;
+  let watchWindows: ReturnType<typeof mountWindows> | undefined;
   const loadFiling = mountFilingSettings(panels.get("filing")!);
   const loadImages = mountImageSettings(panels.get("images")!);
-  let activeSection: Section | undefined;
   let confirming = false;
   async function show(id: Section) {
     if (confirming || activeSection === id) return;
@@ -74,7 +80,9 @@ export async function mount() {
       } finally { confirming = false; }
     }
     activeSection = id;
-    feedback.textContent = "";
+    bindLabel(feedback, "text", autoSaveSections.has(id) ? localized("更改自动保存")
+      : id === "images" ? localized("全局设置需手动保存")
+      : id === "filing" ? localized("更改后请保存设置") : "");
     if (!panels.has(id)) return;
     panels.get(id)!.querySelector(".settings-page-heading")!.append(feedback);
     bindings.stopRecording();
@@ -86,8 +94,13 @@ export async function mount() {
     }
     content.scrollTop = 0;
     if (id === "appearance") void themes.load().catch(report);
-    watchWindows(id);
-    if (id === "shortcuts") bindings.showShortcutFeedback();
+    if (id === "startup") watchStartup ??= mountStartup(panels.get(id)!, bindings);
+    watchStartup?.(id === "startup");
+    if (id === "windows") watchWindows ??= mountWindows(panels.get(id)!, current.trusted, bindings);
+    watchWindows?.(id);
+    if (id === "editor") watchAssociations ??= mountAssociations(panels.get(id)!);
+    watchAssociations?.(id === "editor");
+    if (id === "shortcuts") bindings.showShortcuts();
     if (id === "filing") void loadFiling.load();
     if (id === "images") await loadImages.load().catch(report);
   }

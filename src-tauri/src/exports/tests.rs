@@ -6,6 +6,7 @@ fn work(format: Format, destination: PathBuf) -> Work {
             note_id: 7,
             source: "# A document".into(),
             title: "A document".into(),
+            appearance: None,
             layout: Layout {
                 width: 210.0,
                 height: 297.0,
@@ -14,8 +15,11 @@ fn work(format: Format, destination: PathBuf) -> Work {
                 heading: 1.0,
                 font_size: 11.0,
                 columns: 1,
+                long_scale: None,
+                paper_style: false,
             },
             format,
+            reference_doc: None,
         }),
         destination,
         replace: false,
@@ -23,6 +27,8 @@ fn work(format: Format, destination: PathBuf) -> Work {
         cancelled: false.into(),
         claimed: false.into(),
         committing: false.into(),
+        printing: tokio::sync::Mutex::new(()),
+        prepared_pdf: false,
     }
 }
 
@@ -127,4 +133,93 @@ fn cancelled_or_incomplete_exports_do_not_publish_or_replace_files() {
     let output = commit(&images, Some((2, 2))).unwrap();
     assert_eq!(fs::read(output.join("01.png")).unwrap(), b"page 1");
     assert_eq!(fs::read(output.join("02.png")).unwrap(), b"page 2");
+}
+
+#[test]
+#[ignore = "requires a local Pandoc installation"]
+fn pandoc_preserves_editable_equations_and_embeds_assets() {
+    use std::io::Read;
+    let pandoc = semantic::pandoc().expect("Pandoc");
+    let files = tempfile::tempdir().unwrap();
+    let destination = files.path().canonicalize().unwrap();
+    let html = r#"<h1>中文论文</h1><p>Equation \(x^2\).</p>
+        <table><thead><tr><th>Title</th></tr></thead><tbody><tr><td>Cell</td></tr></tbody></table>"#;
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a61sAAAAASUVORK5CYII=";
+    let word = work(Format::Docx, destination.join("output.docx"));
+    semantic::render(
+        &pandoc,
+        &word,
+        semantic::SemanticPayload {
+            html: format!(r#"{html}<p><img src="data:image/png;base64,{png}" alt="Image" /></p>"#),
+            media: vec![],
+        },
+    )
+    .unwrap();
+    let mut archive =
+        zip::ZipArchive::new(fs::File::open(commit(&word, None).unwrap()).unwrap()).unwrap();
+    let mut document = String::new();
+    archive
+        .by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut document)
+        .unwrap();
+    assert!(
+        document.contains("<m:oMath>")
+            && document.contains("<w:tbl>")
+            && document.contains("中文论文")
+    );
+    assert!(
+        archive
+            .file_names()
+            .any(|name| name.is_ok_and(|name| name.starts_with("word/media/")))
+    );
+
+    let latex = work(Format::Latex, destination.join("output.zip"));
+    semantic::render(
+        &pandoc,
+        &latex,
+        semantic::SemanticPayload {
+            html: format!(r#"{html}<p><img src="media/1.png" alt="Image" /></p>"#),
+            media: vec![png.into()],
+        },
+    )
+    .unwrap();
+    let mut archive =
+        zip::ZipArchive::new(fs::File::open(commit(&latex, None).unwrap()).unwrap()).unwrap();
+    let mut document = String::new();
+    archive
+        .by_name("main.tex")
+        .unwrap()
+        .read_to_string(&mut document)
+        .unwrap();
+    assert!(document.contains("{ctexart}") && document.contains("中文论文"));
+    let mut body = String::new();
+    archive
+        .by_name("body.tex")
+        .unwrap()
+        .read_to_string(&mut body)
+        .unwrap();
+    assert!(body.contains("x^2") && body.contains("media/1.png") && body.contains("Cell"));
+    let mut signature = [0; 8];
+    archive
+        .by_name("media/1.png")
+        .unwrap()
+        .read_exact(&mut signature)
+        .unwrap();
+    assert_eq!(&signature, b"\x89PNG\r\n\x1a\n");
+}
+
+#[test]
+fn a3_and_four_columns_are_valid_in_both_orientations() {
+    let mut layout = work(Format::Pdf, PathBuf::new()).input.layout;
+    layout.height = 420.0;
+    layout.width = 297.0;
+    layout.columns = 4;
+    assert!(layout.valid());
+    std::mem::swap(&mut layout.width, &mut layout.height);
+    assert!(layout.valid());
+    layout.columns = 5;
+    assert!(!layout.valid());
+    layout.columns = 0;
+    assert!(!layout.valid());
 }

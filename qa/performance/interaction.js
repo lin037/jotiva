@@ -1,7 +1,10 @@
 const api = window.__TAURI_INTERNALS__;
 const nextFrame = () => new Promise(requestAnimationFrame);
 const clock = () => performance.timeOrigin + performance.now();
-const tab = id => document.querySelector(`[role=tab][data-note="${id}"]`);
+// A file evicted from recent history can get a new note ID when reopened.
+// Keep the fixture's file numbers separate from the live IDs used by IPC.
+const noteIds = new Map();
+const tab = number => document.querySelector(`[role=tab][data-note="${noteIds.get(number)}"]`);
 const cases = new URL(import.meta.url).searchParams.get("cases").split(",");
 async function visible(check, label) {
   const start = performance.now();
@@ -71,9 +74,17 @@ async function measure() {
     await largeDocument(result);
     return result;
   }
-  const focused = id => tab(id)?.getAttribute("aria-selected") === "true" &&
-    document.activeElement?.matches(".cm-content") && document.querySelector(".workspace-location")?.dataset.fileMenuPath === file(id).dataset.file &&
-    document.activeElement.textContent.includes("Document " + id);
+  const focused = number => {
+    const selected = document.querySelector('.document-tabs [role=tab][aria-selected=true]');
+    const id = Number(selected?.dataset.note);
+    if (!Number.isSafeInteger(id) || !document.activeElement?.matches(".cm-content") ||
+        document.querySelector(".workspace-location")?.dataset.fileMenuPath !== file(number).dataset.file ||
+        !document.activeElement.textContent.includes("Document " + number)) return false;
+    if (noteIds.has(number)) return noteIds.get(number) === id;
+    if ([...noteIds.values()].includes(id)) return false;
+    noteIds.set(number, id);
+    return true;
+  };
   const start = performance.now();
   file(1).click();
   await visible(() => focused(1), "first editable document");
@@ -100,7 +111,8 @@ async function burst(result, file, focused) {
   };
   const observer = new MutationObserver(observe);
   observer.observe(document.querySelector(".document-tabs"), {subtree:true, attributes:true, attributeFilter:["aria-selected"]});
-  const edited = await api.invoke("read_note", {id:1});
+  const id = noteIds.get(1);
+  const edited = await api.invoke("read_note", {id});
   if (!document.execCommand("insertText", false, "Ω")) throw Error("Could not edit first document");
   const began = performance.now();
   for (let i = 0; i < 32; ++i) {
@@ -115,7 +127,7 @@ async function burst(result, file, focused) {
   result.afterLast = performance.now() - last;
   observer.disconnect();
   result.presentedTabs = snapshots.size;
-  const saved = await api.invoke("read_note", {id:1});
+  const saved = await api.invoke("read_note", {id});
   if (saved.version !== edited.version + 1 || saved.markdown.replaceAll("Ω", "") !== edited.markdown.replaceAll("Ω", "") ||
       saved.markdown.length !== edited.markdown.length + 1 || document.querySelectorAll(".cm-content").length !== 1)
     throw Error("Burst lost an edit or left multiple editors");

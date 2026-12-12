@@ -29,6 +29,9 @@ pub async fn choose_markdown() -> Result<Option<String>, String> {
     )))
     .await
 }
+pub async fn choose_docx() -> Result<Option<String>, String> {
+    pick(Some(("Word", &["docx"]))).await
+}
 pub async fn choose_css() -> Result<Option<String>, String> {
     pick(Some(("CSS", &["css"]))).await
 }

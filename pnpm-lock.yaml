@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@jot-md/editor':
-        specifier: 0.5.1
-        version: 0.5.1(@mermaid-js/layout-elk@0.2.3(mermaid@11.17.2))(elkjs@0.9.3)(mermaid@11.17.2)
+        specifier: 0.6.0
+        version: 0.6.0(@mermaid-js/layout-elk@0.2.3(mermaid@11.17.2))(elkjs@0.9.3)(mermaid@11.17.2)
       '@mermaid-js/layout-elk':
         specifier: 0.2.3
         version: 0.2.3(mermaid@11.17.2)
@@ -162,8 +162,8 @@ packages:
   '@iconify/utils@3.1.7':
     resolution: {integrity: sha512-JZHlwdID+dy+lTgbYC8NEC4zeugqeYsc6jewvzb4c58kHauJn+X7rNwQjxz5p2qSjqaEeQoLkCIQ9v/H4PK0/w==}
 
-  '@jot-md/editor@0.5.1':
-    resolution: {integrity: sha512-HG/rt79SbxenyX3qSOkNfeDiys/pZ+tbFGJsDudUEIv4LVAycd1zKnQJC7ZeMbLlV3xSwve0Q4r8CoF7KhZTCA==}
+  '@jot-md/editor@0.6.0':
+    resolution: {integrity: sha512-ctVnLC0DwprZmpmeMgcE31xK6ZohNPoW6D4fh2DHrCH9HN14h3AsjqOtrM6vhE0kNXsbI2YC25/vNVmWQuw51w==}
     engines: {node: '>=20'}
     peerDependencies:
       '@mermaid-js/layout-elk': 0.2.3
@@ -1373,7 +1373,7 @@ snapshots:
       '@iconify/types': 2.0.0
       import-meta-resolve: 4.2.0
 
-  '@jot-md/editor@0.5.1(@mermaid-js/layout-elk@0.2.3(mermaid@11.17.2))(elkjs@0.9.3)(mermaid@11.17.2)':
+  '@jot-md/editor@0.6.0(@mermaid-js/layout-elk@0.2.3(mermaid@11.17.2))(elkjs@0.9.3)(mermaid@11.17.2)':
     dependencies:
       '@codemirror/commands': 6.11.1
       '@codemirror/lang-markdown': 6.5.2

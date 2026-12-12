@@ -132,7 +132,24 @@ static bool key_and_main(pid_t pid, NSString *key, NSString *main) {
     return true;
 }
 
+static void check_window_order(void) {
+    CGRect bounds = CGRectMake(-400, 30, 200, 180);
+    NSDictionary *(^row)(pid_t, CGRect) = ^NSDictionary *(pid_t pid, CGRect frame) {
+        return @{(__bridge NSString *)kCGWindowOwnerPID: @(pid),
+                 (__bridge NSString *)kCGWindowLayer: @0, (__bridge NSString *)kCGWindowAlpha: @1,
+                 (__bridge NSString *)kCGWindowBounds: CFBridgingRelease(CGRectCreateDictionaryRepresentation(frame))};
+    };
+    NSDictionary *document = row(1, bounds), *old = row(2, CGRectOffset(bounds, 100, 50));
+    assert(JotWindowCoveredByApp(bounds, 1, 2, @[old, document]));
+    assert(!JotWindowCoveredByApp(bounds, 1, 2, @[document, old]));
+    assert(!JotWindowCoveredByApp(bounds, 1, 2, @[old, document, document]));
+    assert(!JotWindowCoveredByApp(bounds, 1, 2, @[old]));
+    assert(!JotWindowCoveredByApp(bounds, 1, 2, @[row(2, CGRectOffset(bounds, 200, 0)), document]));
+    assert(!JotWindowCoveredByApp(bounds, 1, 2, @[row(3, bounds), document]));
+}
+
 static int exercise(pid_t pid, NSFileHandle *commands) {
+    check_window_order();
     void (^send)(NSString *) = ^(NSString *command) {
         [commands writeData:[[command stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]];
     };

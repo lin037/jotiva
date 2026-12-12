@@ -8,16 +8,16 @@ pub mod window;
 pub fn builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            let args = args.iter().skip(1);
             let paths: Vec<_> = args
-                .into_iter()
-                .skip(1)
+                .clone()
                 .map(|arg| std::path::Path::new(&cwd).join(arg))
                 .filter(|p| crate::library::workspace::is_document(p))
                 .collect();
-            if paths.is_empty() {
-                crate::desktop::report(crate::desktop::open_main(app, None));
-            } else {
+            if !paths.is_empty() {
                 crate::library::workspace::open_paths(app, paths);
+            } else if !crate::startup::background_login(args, false) {
+                crate::desktop::report(crate::desktop::open_main(app, None));
             }
         }))
         .plugin(tauri_plugin_dialog::init())

@@ -1,7 +1,7 @@
 {
   "name": "jotiva",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "packageManager": "pnpm@11.11.0",
   "type": "module",
@@ -19,6 +19,7 @@
     "test:shortcuts": "cargo test --locked --manifest-path src-tauri/Cargo.toml settings::shortcuts::tests && python3 qa/web/shortcuts.py && python3 qa/web/ui.py --shortcut-settings && python3 qa/web/editor-shortcuts.py && python3 qa/web/ui.py --tree-focus",
     "test:capacity": "cargo test --locked --manifest-path src-tauri/Cargo.toml lists_a_large_workspace_directory -- --ignored && python3 qa/web/source-tree.py --capacity && python3 qa/web/document-windows.py --capacity",
     "test:performance": "python3 -m qa.performance.desktop",
+    "test:performance:login": "python3 -m qa.performance.login",
     "test:performance:launch": "python3 -m qa.performance.file_launch",
     "test:performance:search": "cargo test --release --locked --manifest-path src-tauri/Cargo.toml library::notes::search_bench::search_index_workload -- --exact --ignored --nocapture",
     "test:performance:interaction": "python3 -m qa.performance.interaction",
@@ -30,7 +31,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@jot-md/editor": "0.5.1",
+    "@jot-md/editor": "0.6.0",
     "@mermaid-js/layout-elk": "0.2.3",
     "@tauri-apps/api": "^2",
     "@xterm/addon-fit": "^0.11.0",

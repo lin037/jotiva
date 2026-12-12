@@ -19,9 +19,13 @@ pub async fn open_dropped_markdown(
     app: AppHandle,
     names: Vec<String>,
     destination: Option<ImportDestination>,
+    add_folders: bool,
 ) -> Result<(), String> {
     let paths = crate::windows::on_main_thread(|| pasteboard_paths(true)).await?;
-    let paths: Vec<_> = paths.into_iter().filter(|p| is_document(p)).collect();
+    let paths: Vec<_> = paths
+        .into_iter()
+        .filter(|path| add_folders || is_document(path))
+        .collect();
     let mut received: Vec<_> = paths
         .iter()
         .filter_map(|p| p.file_name()?.to_str())
@@ -32,5 +36,5 @@ pub async fn open_dropped_markdown(
     if paths.is_empty() || received != names {
         return Err("无法确认这次拖入的文件，请重新拖放".into());
     }
-    drop_documents(app, paths, destination).await
+    drop_documents(app, paths, destination, add_folders).await
 }

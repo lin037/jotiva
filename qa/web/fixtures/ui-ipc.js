@@ -18,11 +18,36 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
     }
     if (cmd==='read_image_settings') return {revision:0,folder:null,config:{defaultMode:'relative',rules:[],subfolder:'_assets',
       directory:'',groupByDocument:false,compress:false,uploads:[],defaultUpload:null}};
+    if (cmd==='file_associations') {
+      (window.associationRequests ??= []).push(args.change);
+      if (args.change === 'system') return [];
+      if (args.change === 'md' && !window.denyAssociation) window.defaultMarkdown = true;
+      return [
+        {extensions:['md', 'markdown'], current:window.defaultMarkdown ? 'Jotiva' : 'Editor A', isDefault:!!window.defaultMarkdown, available:true},
+        {extensions:['txt'], current:'Editor B', isDefault:false, available:!window.missingHandler},
+      ];
+    }
+    if (cmd==='login_start') {
+      window.loginChecks = (window.loginChecks ?? 0) + 1;
+      if (args.enabled !== null) {
+        if (window.denyLogin) throw Error('Login denied');
+        if (!window.ignoreLogin) window.loginEnabled = args.enabled;
+      }
+      return window.loginEnabled ?? false;
+    }
+    if (cmd==='system_tray') {
+      if (args.restore) {
+        window.trayRestores = (window.trayRestores ?? 0) + 1;
+        window.trayStatus = 'available';
+      }
+      return window.trayStatus ?? 'missing';
+    }
     if (cmd==='read_appearance') return appearance;
     if (cmd==='list_document_exports') return [];
     if (cmd==='list_theme_files') return [];
     if (cmd==='accessibility_trusted') return !window.permissionMissing;
     if (cmd==='quick_view') return {epoch:1, kind:'edit', id:1, standalone:false, pinned:false, source:'会议'};
+    if (cmd==='save_settings') { window.savedSettings = args.preferences; return; }
     if (cmd==='read_settings') {
       const preferences = {quick:'Control+Alt+KeyJ', dock:null, search:null};
       return {preferences, defaults:preferences, trusted:false, shortcutError:null};
@@ -80,11 +105,12 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
       return {items:saved.filter(note => (note.title+'\n'+note.markdown).toLowerCase().includes(query)), more:false};
     }
     if (cmd==='search_document_files') {
-      if (args.query === '混合' && args.scope !== 'notes')
-        return Array.from({length:28}, (_,i)=>({path:'/work/混合-'+i+'.md', unfiled:false}));
-      if (args.query === '脚本便签' && args.scope !== 'workspace')
-        return [{path:'/tmp/Jotiva/inbox/脚本便签.md', unfiled:true}];
-      return [];
+      const files = args.query === '混合' && args.scope !== 'notes'
+        ? Array.from({length:28}, (_,i)=>({path:`/work/混合-${i}.md`, unfiled:false}))
+        : args.query === '脚本便签' && args.scope !== 'workspace'
+        ? [{path:'/tmp/Jotiva/inbox/脚本便签.md', unfiled:true}] : [];
+      const start = args.after ? files.findIndex(file => file.path === args.after) + 1 : 0;
+      return {items:files.slice(start, start + args.limit), more:files.length > start + args.limit};
     }
     if (cmd==='search_notes') {
       if (args.query === '混合') return {current:[], attached:[], documents:[1,2,3].map(id=>({...card,id,title:'混合记录'+id})), more:false};

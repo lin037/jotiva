@@ -252,6 +252,7 @@ fn menu_with_keys(app: &AppHandle, preferences: &Preferences) -> tauri::Result<M
             &[
                 &Native::about(app, Some(t("关于 Jotiva")), None)?,
                 &item("jot-settings", "设置…")?,
+                &item("tray-startup", "启动与托盘…")?,
                 &Native::separator(app)?,
                 &Native::hide(app, Some(t("隐藏 Jotiva")))?,
                 &Native::hide_others(app, Some(t("隐藏其他应用")))?,
@@ -485,6 +486,10 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         return;
     }
     desktop::report(match id {
+        "tray-main" => desktop::open_main(app, None),
+        "tray-search" => desktop::dock::perform(app, Action::Search),
+        "tray-startup" => open_settings(app, Some(SettingsSection::Startup)),
+        "tray-updates" => open_settings(app, Some(SettingsSection::Updates)),
         "jot-settings" => open_settings(app, None),
         "jot-appearance" => open_settings(app, Some(SettingsSection::Appearance)),
         "jot-shortcuts" => open_settings(app, Some(SettingsSection::Shortcuts)),

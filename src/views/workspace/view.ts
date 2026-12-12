@@ -67,7 +67,7 @@ export async function mount() {
     if (id !== null) await open(id);
   }), button(localized("新建文档"), create));
   empty.append(startActions);
-  const { footer, metadata, counter, status } = documentStatus(exportTasksButton());
+  const { footer, metadata, counter, status } = documentStatus();
   const windowMenu = element("div", "jot-window-menu");
   windowMenu.id = "document-windows";
   windowMenu.popover = "auto";
@@ -226,8 +226,14 @@ export async function mount() {
       return;
     }
     const session = tabs.takeSession(id);
+    let editedBeforeSelection = false;
     try {
-      editor = await NoteEditor.open(editorRoot, id, status, { counter, mode: session?.mode, history: session?.history, onEdit: () => tabs.pin(id) });
+      editor = await NoteEditor.open(editorRoot, id, status, {
+        counter, mode: session?.mode, history: session?.history,
+        initialFocus: { cursor: session, allowed: () =>
+          !inspector.contains(document.activeElement) && !document.querySelector("dialog[open]") },
+        onEdit: () => { editedBeforeSelection = true; tabs.pin(id); },
+      });
     } catch (error) {
       tabs.remove(id);
       editorRoot.hidden = true;
@@ -237,13 +243,10 @@ export async function mount() {
       throw error;
     }
     tabs.select(id, currentAppearance().editing.previewTabs === false ? "keep" : mode);
+    if (editedBeforeSelection) tabs.pin(id);
     windowButton.disabled = outlineTab.disabled = false;
     references.updateActions();
     if (!outline.hidden) void editor.showOutline(outline).catch(report);
-    // A user can enter the inspector while the editor worker is still opening.
-    const active = document.activeElement;
-    editor.focus(session);
-    if (active instanceof HTMLElement && inspector.contains(active)) active.focus({preventScroll:true});
     await refreshCard();
   }
 
@@ -352,7 +355,7 @@ export async function mount() {
     leading.append(add);
     trailing.append(inspectorButton, shortcutHint(iconButton("settings", localized("设置"), localized("设置"), showSettings), "settings"));
   }
-  documentTools.append(windowButton);
+  documentTools.append(exportTasksButton("below"), windowButton);
   windowMenu.addEventListener("beforetoggle", () => {
     const rect = windowButton.getBoundingClientRect();
     windowMenu.style.top = (rect.bottom + 4) + "px";
@@ -449,6 +452,7 @@ export async function mount() {
     void library.loadFolders().then(refreshCard).catch(report);
   });
   window.addEventListener("focus", () => {
+    void editor?.synchronize("disk").catch(report);
     if (dirty) refresh();
     library.refreshFiles();
   });

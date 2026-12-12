@@ -13,6 +13,14 @@ pub(super) struct StoredNote {
     pub(super) disk_hash: Option<u64>,
 }
 
+impl StoredNote {
+    pub(super) fn encoded_metadata(&self) -> serde_json::Result<String> {
+        let mut record = self.note.record(true);
+        record.disk_hash = self.disk_hash;
+        serde_json::to_string(&record)
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct NoteRecord<'a> {

@@ -548,6 +548,53 @@ static NSDictionary *observed_entry(uint64_t host) {
     return nil;
 }
 
+static CGRect window_frame(NSArray *attributes) {
+    CGPoint origin;
+    CGSize size;
+    if (attributes.count >= 2 &&
+        read_value((__bridge CFTypeRef)attributes[0], kAXValueCGPointType, &origin) &&
+        read_value((__bridge CFTypeRef)attributes[1], kAXValueCGSizeType, &size)) {
+        return (CGRect){origin, size};
+    }
+    return CGRectNull;
+}
+
+// AX focus and WindowServer ordering can disagree for all-Spaces windows.
+// Inspect only the two observed applications on an explicit search handoff.
+static NSRunningApplication *covering_app(uint64_t previous, uint64_t destination) {
+    NSRunningApplication *source = observed_entry(previous)[@"application"];
+    NSDictionary *entry = observed_entry(destination);
+    NSRunningApplication *target = entry[@"application"];
+    if (!source || !target || source.hidden || source.terminated ||
+        source.activationPolicy != NSApplicationActivationPolicyRegular ||
+        source.processIdentifier == target.processIdentifier || source.processIdentifier == getpid()) return nil;
+
+    AXUIElementRef window = (__bridge AXUIElementRef)entry[@"window"];
+    NSArray *attributes = @[(__bridge NSString *)kAXPositionAttribute, (__bridge NSString *)kAXSizeAttribute];
+    CFArrayRef values = NULL;
+    AXUIElementCopyMultipleAttributeValues(window, (__bridge CFArrayRef)attributes, 0, &values);
+    CGRect document = window_frame(CFBridgingRelease(values));
+    if (CGRectIsEmpty(document)) return nil;
+
+    NSArray *windows = JotSystemWindows(kCGWindowListOptionOnScreenOnly);
+    return JotWindowCoveredByApp(document, target.processIdentifier, source.processIdentifier, windows) ? source : nil;
+}
+
+char *jot_covering_app(uint64_t previous, uint64_t destination) {
+    NSString *name = covering_app(previous, destination).localizedName;
+    return name.length ? strdup(name.UTF8String) : NULL;
+}
+
+bool jot_set_cover_hidden(uint64_t previous, uint64_t destination, bool hidden) {
+    NSRunningApplication *source = hidden ? covering_app(previous, destination) : observed_entry(previous)[@"application"];
+    if (!source || source.terminated) return false;
+    JotObservedApp *observation = observed[@(source.processIdentifier)];
+    // Use the observed application's AX acknowledgement. AppKit's hide/unhide
+    // can return NO even when WindowServer proceeds with the request.
+    return observation && AXUIElementSetAttributeValue(observation->app, kAXHiddenAttribute,
+        hidden ? kCFBooleanTrue : kCFBooleanFalse) == kAXErrorSuccess;
+}
+
 static char *entry_identity(NSDictionary *entry) {
     if (!entry) return NULL;
     for (NSDictionary *row in JotWindowIdentities(entry[@"application"], JotSystemWindows(kCGWindowListOptionAll))) {
@@ -691,14 +738,8 @@ CGPoint jot_pointer_position(void) {
 }
 
 static JotRect window_screen(NSArray *attributes) {
-    CGPoint origin;
-    CGSize size;
-    if (attributes.count >= 2 &&
-        read_value((__bridge CFTypeRef)attributes[0], kAXValueCGPointType, &origin) &&
-        read_value((__bridge CFTypeRef)attributes[1], kAXValueCGSizeType, &size)) {
-        return available_screen(origin, size);
-    }
-    return jot_visible_screen();
+    CGRect frame = window_frame(attributes);
+    return CGRectIsNull(frame) ? jot_visible_screen() : available_screen(frame.origin, frame.size);
 }
 
 JotHost jot_host_focused(bool attach) {
