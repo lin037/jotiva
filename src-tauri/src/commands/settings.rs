@@ -16,6 +16,17 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
 
 #[tauri::command]
+pub(crate) async fn file_associations(
+    window: WebviewWindow,
+    change: Option<String>,
+) -> Result<Vec<crate::platform::associations::Association>, String> {
+    if window.label() != windows::SETTINGS {
+        return Err(i18n::t("请在设置窗口管理文件关联").into());
+    }
+    crate::platform::file_associations(change).await
+}
+
+#[tauri::command]
 pub(crate) async fn login_start(
     window: WebviewWindow,
     enabled: Option<bool>,

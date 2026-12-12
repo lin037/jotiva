@@ -1,3 +1,4 @@
+import { mountAssociations } from "./associations";
 import { mountFilingSettings } from "./filing";
 import { mountAppearance } from "./appearance";
 import { mountShortcuts } from "./shortcuts";
@@ -60,6 +61,7 @@ export async function mount(current: SettingsView) {
   };
   const themes = mountAppearance(panels, autoSaved);
   const bindings = await mountShortcuts(panels.get("shortcuts")!, current, navigation, content, autoSaved);
+  let watchAssociations: ReturnType<typeof mountAssociations> | undefined;
   let watchStartup: ReturnType<typeof mountStartup> | undefined;
   let watchWindows: ReturnType<typeof mountWindows> | undefined;
   const loadFiling = mountFilingSettings(panels.get("filing")!);
@@ -96,6 +98,8 @@ export async function mount(current: SettingsView) {
     watchStartup?.(id === "startup");
     if (id === "windows") watchWindows ??= mountWindows(panels.get(id)!, current.trusted, bindings);
     watchWindows?.(id);
+    if (id === "editor") watchAssociations ??= mountAssociations(panels.get(id)!);
+    watchAssociations?.(id === "editor");
     if (id === "shortcuts") bindings.showShortcuts();
     if (id === "filing") void loadFiling.load();
     if (id === "images") await loadImages.load().catch(report);

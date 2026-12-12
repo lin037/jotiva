@@ -1,3 +1,4 @@
+pub(crate) mod associations;
 pub(crate) struct Native;
 mod credentials;
 mod host;

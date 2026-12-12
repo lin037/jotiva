@@ -18,6 +18,15 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
     }
     if (cmd==='read_image_settings') return {revision:0,folder:null,config:{defaultMode:'relative',rules:[],subfolder:'_assets',
       directory:'',groupByDocument:false,compress:false,uploads:[],defaultUpload:null}};
+    if (cmd==='file_associations') {
+      (window.associationRequests ??= []).push(args.change);
+      if (args.change === 'system') return [];
+      if (args.change === 'md' && !window.denyAssociation) window.defaultMarkdown = true;
+      return [
+        {extensions:['md', 'markdown'], current:window.defaultMarkdown ? 'Jotiva' : 'Editor A', isDefault:!!window.defaultMarkdown, available:true},
+        {extensions:['txt'], current:'Editor B', isDefault:false, available:!window.missingHandler},
+      ];
+    }
     if (cmd==='login_start') {
       window.loginChecks = (window.loginChecks ?? 0) + 1;
       if (args.enabled !== null) {

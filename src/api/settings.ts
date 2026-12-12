@@ -216,3 +216,13 @@ export const testFilingConnection = (args: { endpoint: string; protocol: FilingS
 export const loginStart = (enabled: boolean | null = null) => invoke<boolean>("login_start", { enabled });
 export type TrayStatus = "available" | "missing" | "hidden" | "crowded";
 export const systemTray = (restore = false) => invoke<TrayStatus>("system_tray", { restore });
+
+export interface FileAssociation {
+  extensions: string[];
+  current: string | null;
+  isDefault: boolean;
+  available: boolean;
+}
+
+export const fileAssociations = (change: string | null = null) =>
+  invoke<FileAssociation[]>("file_associations", { change });

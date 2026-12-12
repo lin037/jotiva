@@ -713,3 +713,43 @@ def verify_startup(browser, url):
         expect(page.locator("#key-openWorkspace-2")).to_be_visible()
         page.close()
     print("Startup, tray recovery, Dock confirmation and platform-specific controls passed.")
+
+
+def verify_associations(browser, url):
+    for platform in ("macos", "linux", "windows"):
+        page = browser.new_page(viewport={"width": 475, "height": 395})
+        page.set_default_timeout(6000)
+        page.add_init_script(UI_IPC + f'\nwindow.__jotPlatform.os = "{platform}";')
+        page.goto(url + "?view=settings")
+        editor = page.get_by_role("button", name="编辑选项")
+        editor.wait_for()
+        assert not page.evaluate("window.associationRequests")
+        editor.click()
+        if platform == "windows":
+            page.get_by_role("button", name="打开系统默认应用…").click()
+            assert page.evaluate("associationRequests") == ["system"]
+        else:
+            change = page.get_by_role("button", name="将 Jotiva 设为 .md / .markdown 的默认应用")
+            txt = page.get_by_role("button", name="将 Jotiva 设为 .txt 的默认应用")
+            change.press("Enter")
+            prompt = page.get_by_role("dialog")
+            prompt.get_by_role("button", name="取消").click()
+            expect(prompt).to_have_count(0)
+            assert not page.evaluate("associationRequests.some(Boolean)")
+            page.evaluate("window.denyAssociation = true")
+            change.click()
+            prompt.get_by_role("button", name="设为默认").click()
+            page.get_by_text("系统未更改默认应用，请检查系统设置。").wait_for()
+            page.evaluate("window.denyAssociation = false")
+            change.click()
+            prompt.get_by_role("button", name="设为默认").click()
+            expect(change).to_be_hidden()
+            expect(txt).to_be_visible()
+            expect(page.get_by_text("Editor B", exact=True)).to_be_visible()
+            assert page.evaluate("associationRequests.filter(Boolean)") == ["md", "md"]
+            page.evaluate("window.missingHandler=true; window.defaultMarkdown=false; window.dispatchEvent(new Event('focus'))")
+            expect(change).to_be_visible()
+            expect(txt).to_be_hidden()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.close()
+    print("File associations: confirmation, cancellation, independent defaults, readback and system settings passed.")
