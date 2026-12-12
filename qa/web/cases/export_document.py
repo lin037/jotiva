@@ -44,6 +44,7 @@ window.__TAURI_INTERNALS__.invoke = async (command, args) => {
     format: new URL(location.href).searchParams.get("format"),
   });
   if (command === "write_semantic_export") {
+    if (new URL(location.href).searchParams.has("missingData")) throw "pandocDataMissing";
     window.semanticPayload = args.payload;
     return;
   }
@@ -338,4 +339,9 @@ def check_export_and_gallery(page, base):
         assert result["media"] == (1 if fmt == "latex" else 0)
         assert result["sources"] == [("media/1.png" if fmt == "latex" else PNG)] * 2
         renderer.close()
+    renderer = page.context.new_page()
+    renderer.goto(f"{base}?window=export-fixture&format=docx&missingData=1")
+    renderer.wait_for_function("window.exportCompletion")
+    assert renderer.evaluate("exportCompletion.failure") == "pandocDataMissing"
+    renderer.close()
     print("Actual PDF navigation and reuse token, Word styles, and semantic export payloads verified.", flush=True)

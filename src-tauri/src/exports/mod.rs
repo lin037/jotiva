@@ -127,6 +127,7 @@ pub enum Failure {
     ImageTooLarge,
     Interrupted,
     PandocMissing,
+    PandocDataMissing,
 }
 
 #[derive(Clone, Serialize)]

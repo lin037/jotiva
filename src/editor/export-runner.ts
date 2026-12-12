@@ -33,7 +33,7 @@ export async function runExport(id: string) {
       }
     }
   } catch (error) {
-    failure = error === "pandocMissing" ? "pandocMissing" : "render";
+    failure = error === "pandocMissing" || error === "pandocDataMissing" ? error : "render";
     if (!signal.aborted) console.warn("Document export failed", error);
   } finally {
     unlisten();

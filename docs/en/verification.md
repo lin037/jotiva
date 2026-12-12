@@ -15,6 +15,8 @@ This guide covers baseline checks, the Playwright WebKit test suite, native desk
 | Rust lints | `cargo fmt --check --manifest-path src-tauri/Cargo.toml` and `cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | Formatting and zero-warning Clippy checks. |
 | Rust test suite | `pnpm test:rust` | Atomic writes, conflicts/rollbacks, migrations, window state, and shortcuts. |
 
+The additional Word and LaTeX tests require an [official Pandoc build](https://github.com/jgm/pandoc/releases/tag/3.9.0.2). CI pins 3.9.0.2 and verifies its SHA-256. Some Linux distributions store data files separately, which makes the Word templates unavailable in the sandbox.
+
 GitHub Actions runs frontend builds, Rust checks across all three platforms, macOS WebKit integration tests, and Ubuntu X11 / Wayland smoke runs on pull requests and pushes to `main` or `verify/**`. [CI Workflow](https://github.com/lin037/jotiva/actions/workflows/ci.yml)
 
 ---
@@ -33,12 +35,16 @@ pnpm test:web
 
 `pnpm test:web` runs `pnpm build` followed by `test:web:editor` and `test:web:ui`. Build `dist/` with `pnpm build` before running individual suites below (set `WEBKIT_EXECUTABLE` if pointing to a custom WebKit binary):
 
+Both `document-windows.py` and `ui.py` use the desktop `dist/` by default. To verify a local editor package, build a disposable desktop copy with the package and pass `--dist /path/to/copy/dist` to both scripts. Run `--plain-text-source --export` and `--table-widths` there while keeping the current dependencies and build intact.
+
 | Command | Coverage |
 | --- | --- |
 | `pnpm test:web:editor` | Cross-window merge & conflict recovery, tab undo history, quick-note resume, and worker reclamation (`python3 qa/web/document-windows.py --sync` / `--history` / `--resume`). |
+| `python3 qa/web/document-windows.py --first-input` | Included in the editor suite. Verify keys before and after Worker readiness against the complete saved 20,000-line document. Its table-free source skips layout storage. |
+| `python3 qa/web/document-windows.py --tab-soak` | Run 500 keyboard switches separately. Report median and P95 by direction, visible section, Worker count and mounted lines, then check a fresh scroll and return. |
 | `pnpm test:web:ui` | File tree, window picker, focus navigation, and Accessibility grant/revoke/retry flows. |
-| `python3 qa/web/document-windows.py --plain-text-source` | After building with an editor that supports `plainTextSource`, verify that Enter after a list item in TXT inserts only a newline and that preview and reload preserve the text. |
-| `python3 qa/web/ui.py --table-widths` | With a local editor build, check 5,000-row virtualization, paired dragging, reload, resize, reset and duplicate headers. |
+| `python3 qa/web/document-windows.py --plain-text-source` | Verify that Enter after a list item in TXT inserts only a newline and that preview and reload preserve the text. |
+| `python3 qa/web/ui.py --table-widths` | Check 5,000-row virtualization, paired dragging, reload, resize, A4/A3 preview proportions, reset and duplicate headers. |
 | `pnpm test:web:visual` | Screenshot checks for heading carets and scrollbars (best run on a fixed display scale). |
 | `pnpm test:theme` | Theme import, update, rename, and global CSS formatting/sync across windows. |
 | `pnpm test:shortcuts` | Window dispatch, focus navigation, shortcut search/recording/save, and reset to defaults. |

@@ -30,7 +30,7 @@ Jotiva 直接读写你本机上的 Markdown（`.md`、`.markdown`）和 UTF-8 �
 
 ## 一、便签速记：在工作窗口旁随手记
 
-当你正在浏览器查资料、开会或调试代码时，不用来回切换窗口，直接唤起一张跟着当前窗口走的便签：
+看网页或开会时，可以为当前窗口新建便签。便签的位置相对于屏幕固定，移动原窗口时，便签留在原处。
 
 1. **贴在当前窗口旁**：点击你要参考的目标窗口，按 `Option+Shift+Space`（macOS）或 `Alt+Shift+Space`（Windows / Linux）新建贴靠便签。同一软件的不同窗口可以挂不同便签，单个窗口也能挂多张。
 2. **写完秒回原窗口（脱离鼠标）**：在已挂载便签里写完一笔后，按 **`⇧⌘R`**（macOS）或 **`Ctrl+Shift+R`**（Windows / Linux），键盘焦点会立刻交还给原来的应用，继续浏览或打字。
@@ -116,7 +116,9 @@ UTF-8 的 `.txt` 默认在源码视图中打开。需要查看 Markdown 效果�
 
 ### 导出 Word 与 LaTeX
 
-安装本机 [Pandoc](https://pandoc.org/installing.html) 后，可以从同一个面板导出 Word 或 LaTeX。标题、表格和支持的公式保留为可编辑内容，本地图片嵌入文档或收录到工程里。Mermaid 保留为代码，网络图片保留为链接。
+安装 [Pandoc 官方发行版](https://pandoc.org/installing.html) 后，可以从同一个面板导出 Word 或 LaTeX。标题、表格和支持的公式保留为可编辑内容，本地图片嵌入文档或收录到工程里。Mermaid 保留为代码，网络图片保留为链接。
+
+Jotiva 在沙箱中运行 Pandoc。部分 Linux 软件源提供的版本把模板单独存放，导出 Word 时可能提示找不到模板。请使用 [Pandoc 官方安装包](https://github.com/jgm/pandoc/releases/latest)，详见 [Pandoc 沙箱说明](https://pandoc.org/MANUAL.html#option--sandbox)。
 
 - **Word（.docx）** 使用默认样式，也可以选择现有的 `.docx` 作为样式文档，沿用其中的段落、标题和页面样式。
 - **LaTeX 工程（ZIP）** 包含 `main.tex`、`body.tex` 和用到的本地图片。解压后用配有 CTeX 的 XeLaTeX 编译 `main.tex`，或将 `body.tex` 与图片纳入已有模板。模板所需的宏包可以参考 `main.tex` 导言区。学术论文预设增加章节编号并调整页边距与行距。

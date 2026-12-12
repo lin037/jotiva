@@ -44,6 +44,41 @@ jobs:
       - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      # The Word writer needs embedded templates when running with --sandbox.
+      - name: Prepare official Pandoc for export tests
+        shell: python
+        run: |
+          import hashlib, io, os, tarfile, urllib.request, zipfile
+          from pathlib import Path
+
+          version = "3.9.0.2"
+          # Digests from https://github.com/jgm/pandoc/releases/tag/3.9.0.2
+          builds = {
+              ("Linux", "X64"): ("linux-amd64.tar.gz", "a69abfababda8a56969a254b09f9553a7be89ddec00d4e0fe9fd585d71a67508"),
+              ("Linux", "ARM64"): ("linux-arm64.tar.gz", "b6d21e8f9c3b15744f5a7ab40248019157ed7793875dbe0383d4c82ff572b528"),
+              ("macOS", "ARM64"): ("arm64-macOS.zip", "6e9eca844076bcbb599bbeebbba78a70f93b5307782b85c2c272872812c88875"),
+              ("macOS", "X64"): ("x86_64-macOS.zip", "b9fbceabccbc8f34ac021a50483fc32f8160568d0b4b2c22d81bb29e3054fd82"),
+              ("Windows", "X64"): ("windows-x86_64.zip", "c97542f2800f446e788d9f74237856d995421ad1bb3cc8324286840c5f272d3a"),
+          }
+          suffix, digest = builds[os.environ["RUNNER_OS"], os.environ["RUNNER_ARCH"]]
+          url = f"https://github.com/jgm/pandoc/releases/download/{version}/pandoc-{version}-{suffix}"
+          with urllib.request.urlopen(url, timeout=90) as response:
+              data = response.read()
+          if hashlib.sha256(data).hexdigest() != digest:
+              raise SystemExit("Pandoc checksum mismatch")
+          folder = Path(os.environ["RUNNER_TEMP"]) / "pandoc"
+          folder.mkdir(exist_ok=True)
+          binary = folder / ("pandoc.exe" if suffix.startswith("windows") else "pandoc")
+          if suffix.endswith("zip"):
+              with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                  member, = [name for name in archive.namelist() if name.endswith("/" + binary.name)]
+                  binary.write_bytes(archive.read(member))
+          else:
+              with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+                  binary.write_bytes(archive.extractfile(f"pandoc-{version}/bin/pandoc").read())
+          binary.chmod(0o755)
+          with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as paths:
+              print(folder, file=paths)
       - run: >-
           cargo test --locked --manifest-path src-tauri/Cargo.toml --
           --ignored --skip classifies_synthetic_notes --skip loopback_transport

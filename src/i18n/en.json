@@ -354,6 +354,7 @@
   "使用默认样式": "Using default styles",
   "使用本机 Pandoc 转换文档。Mermaid 以代码保留，网络图片以链接保留。": "Uses local Pandoc for conversion. Mermaid is exported as code, and online images as links.",
   "解压后用 XeLaTeX 编译 main.tex，或把 body.tex 和图片纳入自己的模板。": "Extract the archive and compile main.tex with XeLaTeX, or use body.tex and the images in your own template.",
+  "Pandoc 缺少导出模板，请安装官网提供的完整版本。": "Pandoc cannot find its export templates. Install the official build from pandoc.org.",
   "Word 和 LaTeX 导出需要安装 Pandoc。": "Install Pandoc to export Word and LaTeX files.",
   "分栏": "Columns",
   "单栏": "One column",

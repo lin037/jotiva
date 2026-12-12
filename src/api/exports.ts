@@ -3,7 +3,7 @@ import type { NoteId } from "./notes";
 
 export type ExportFormat = "pdf" | "pages" | "long" | "docx" | "latex";
 export type ExportStage = "layout" | "rendering" | "saving" | "cancelling" | "done" | "failed" | "cancelled";
-export type ExportFailure = "render" | "save" | "imageTooLarge" | "interrupted" | "pandocMissing";
+export type ExportFailure = "render" | "save" | "imageTooLarge" | "interrupted" | "pandocMissing" | "pandocDataMissing";
 
 export interface ExportAppearance {
   scheme: "light" | "dark";

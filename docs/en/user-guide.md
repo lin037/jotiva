@@ -30,9 +30,9 @@ Download the installer for your platform from [GitHub Releases](https://github.c
 
 ## 1. Quick Notes Beside Other Windows
 
-Whenever you are reading documentation, attending a meeting, or debugging in another app, you can attach a note directly to that window without constant window switching:
+Attach a note to the window you are using. The note keeps its position on the screen when you move that window.
 
-1. **Attach to the active window**: Click the reference window you want the note to follow, then press `Option+Shift+Space` on macOS or `Alt+Shift+Space` on Windows / Linux to attach a quick note. Different windows of the same app can keep separate notes, and one window can hold multiple notes.
+1. **Attach to the active window**: Select the window you want to associate with the note, then press `Option+Shift+Space` on macOS or `Alt+Shift+Space` on Windows / Linux to attach a quick note. Different windows of the same app can keep separate notes, and one window can hold multiple notes.
 2. **Return focus without the mouse**: When you finish jotting something down in an attached note, press **`Cmd+Shift+R`** (macOS) or **`Ctrl+Shift+R`** (Windows / Linux) to hand keyboard focus straight back to the host window.
 3. **Auto-hide, collapse, or pin**: Press **`Esc`** to collapse a note into a compact summary bar, or click the pin icon to **Keep above other windows**. When you switch to another app, unpinned attached notes hide automatically and reappear when you return.
 
@@ -116,7 +116,9 @@ Hover over or click **Exports** at the bottom of the window to check progress, c
 
 ### Export Word and LaTeX
 
-Install [Pandoc](https://pandoc.org/installing.html) to export Word or LaTeX from the same dialog. Headings, tables, and supported equations stay editable. Local images are embedded or included in the project. Mermaid is exported as code, and online images as links.
+Jotiva runs Pandoc in a [sandbox](https://pandoc.org/MANUAL.html#option--sandbox). Some Linux distributions store templates separately. If Word export reports missing templates, use an [official Pandoc package](https://github.com/jgm/pandoc/releases/latest).
+
+Install the [official Pandoc build](https://pandoc.org/installing.html) to export Word or LaTeX from the same dialog. Headings, tables, and supported equations stay editable. Local images are embedded or included in the project. Mermaid is exported as code, and online images as links.
 
 - **Word (.docx)** uses default styles. Choose an existing `.docx` to use its paragraph, heading, and page styles.
 - **LaTeX project (ZIP)** includes `main.tex`, `body.tex`, and local images. Extract the archive and compile `main.tex` with XeLaTeX and CTeX, or include `body.tex` and the images in your own template. Use the preamble in `main.tex` to identify the required packages. The Academic paper preset adds numbered sections and adjusts margins and line spacing.

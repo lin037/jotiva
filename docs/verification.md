@@ -15,6 +15,8 @@
 | Rust 静态检查 | `cargo fmt --check --manifest-path src-tauri/Cargo.toml` 与 `cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | 代码格式与 Clippy 零警告校验。 |
 | Rust 行为测试 | `pnpm test:rust` | 文件原子写入、冲突/回滚、迁移、窗口状态与快捷键。 |
 
+Word 和 LaTeX 的补充测试需要 [Pandoc 官方发行版](https://github.com/jgm/pandoc/releases/tag/3.9.0.2)。CI 固定使用 3.9.0.2 并校验 SHA-256。部分 Linux 发行版将数据文件单独存放，沙箱内无法读取 Word 模板。
+
 GitHub Actions 会在推送到 `main` 或 `verify/**` 分支、触发 Pull Request 时自动运行前端构建、三端 Rust 检查、macOS WebKit 集成测试以及 Ubuntu X11／Wayland 桌面回放。[查看 CI 工作流](https://github.com/lin037/jotiva/actions/workflows/ci.yml)
 
 ---
@@ -33,12 +35,16 @@ pnpm test:web
 
 `pnpm test:web` 会先执行 `pnpm build`，再顺序运行 `test:web:editor` 与 `test:web:ui`。单独运行以下子套件前，请确保已执行过 `pnpm build`（如需指定浏览器可执行文件，可设置 `WEBKIT_EXECUTABLE`）：
 
+`document-windows.py` 与 `ui.py` 默认读取应用的 `dist/`。验证本地组件时，可在临时应用副本中使用本地组件包构建，再给两个命令加上 `--dist /path/to/copy/dist`。这样可以单独跑 `--plain-text-source --export` 和 `--table-widths`，保留当前应用的依赖和构建。
+
 | 命令 | 检查重点 |
 | --- | --- |
 | `pnpm test:web:editor` | 多窗口合并与冲突保留、标签撤销历史、速记恢复与 Worker 回收（支持拆跑 `python3 qa/web/document-windows.py --sync` / `--history` / `--resume`）。 |
+| `python3 qa/web/document-windows.py --first-input` | 默认编辑回归已包含。核对两万行正文在 Worker 就绪前后输入的按键和最终保存全文，无表格样本不打开列宽库。 |
+| `python3 qa/web/document-windows.py --tab-soak` | 单独运行 500 次键盘切换，输出两方向的中位数、P95、可见章节、Worker 数和挂载行数。最后主动滚动再往返一次。 |
 | `pnpm test:web:ui` | 文件树、窗口选择器、焦点导航，以及辅助功能未授权/撤权/重试流程。 |
-| `python3 qa/web/document-windows.py --plain-text-source` | 升级到支持 `plainTextSource` 的组件并构建后，验证 TXT 列表行末回车只插入换行，切换预览和重开后原文不变。 |
-| `python3 qa/web/ui.py --table-widths` | 使用本地新版编辑器构建桌面端后，验证 5,000 行表格的虚拟渲染、拖动联动、重开恢复、缩放、重置和重复表头。 |
+| `python3 qa/web/document-windows.py --plain-text-source` | 验证 TXT 列表行末回车只插入换行，切换预览和重开后原文不变。 |
+| `python3 qa/web/ui.py --table-widths` | 验证 5,000 行表格的虚拟渲染、拖动联动、重开恢复、缩放、A4/A3 预览比例、重置和重复表头。 |
 | `pnpm test:web:visual` | 截图核对标题光标与滚动条外观（需在固定系统、缩放与负载环境下运行）。 |
 | `pnpm test:theme` | 主题安装、同名更新、改名，以及全局 CSS 格式化、保存与跨窗口同步。 |
 | `pnpm test:shortcuts` | 窗口键位分派、焦点导航、快捷键搜索/录入/保存与恢复默认。 |

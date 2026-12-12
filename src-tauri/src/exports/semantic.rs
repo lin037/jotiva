@@ -63,7 +63,24 @@ pub async fn read_export_asset(
     .map_err(|error| error.to_string())
 }
 
-fn convert(executable: &Path, folder: &Path, args: &[&str], work: &Work) -> io::Result<()> {
+#[derive(Debug)]
+pub(super) enum ConversionError {
+    Io(io::Error),
+    MissingData,
+}
+
+impl From<io::Error> for ConversionError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+fn convert(
+    executable: &Path,
+    folder: &Path,
+    args: &[&str],
+    work: &Work,
+) -> Result<(), ConversionError> {
     let mut command = Command::new(executable);
     command
         .current_dir(folder)
@@ -81,15 +98,18 @@ fn convert(executable: &Path, folder: &Path, args: &[&str], work: &Work) -> io::
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
-            return status
-                .success()
-                .then_some(())
-                .ok_or_else(|| io::Error::other(format!("Pandoc exited with {status}")));
+            // Some distribution builds store the Word templates outside the sandbox.
+            // Pandoc reports missing data files as exit code 97. Never retry without --sandbox.
+            return match status.code() {
+                Some(0) => Ok(()),
+                Some(97) => Err(ConversionError::MissingData),
+                _ => Err(io::Error::other(format!("Pandoc exited with {status}")).into()),
+            };
         }
         if !work.active() || start.elapsed() > CONVERSION_TIMEOUT {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(io::Error::other("Pandoc interrupted"));
+            return Err(io::Error::other("Pandoc interrupted").into());
         }
         std::thread::sleep(Duration::from_millis(40));
     }
@@ -118,7 +138,11 @@ fn write_project(work: &Work, folder: &Path, media: Vec<String>) -> io::Result<(
     Ok(())
 }
 
-pub(super) fn render(executable: &Path, work: &Work, payload: SemanticPayload) -> io::Result<()> {
+pub(super) fn render(
+    executable: &Path,
+    work: &Work,
+    payload: SemanticPayload,
+) -> Result<(), ConversionError> {
     if payload
         .media
         .iter()
@@ -127,7 +151,7 @@ pub(super) fn render(executable: &Path, work: &Work, payload: SemanticPayload) -
         })
         .is_none_or(|size| size > PAYLOAD_LIMIT)
     {
-        return Err(io::Error::other("Export content exceeds the size limit"));
+        return Err(io::Error::other("Export content exceeds the size limit").into());
     }
     let folder = work.scratch.path();
     fs::write(folder.join("document.html"), payload.html)?;
@@ -143,7 +167,7 @@ pub(super) fn render(executable: &Path, work: &Work, payload: SemanticPayload) -
                         metadata.is_file() && metadata.len() <= PAYLOAD_LIMIT as u64
                     })
                 {
-                    return Err(io::Error::other("Invalid Word reference document"));
+                    return Err(io::Error::other("Invalid Word reference document").into());
                 }
                 fs::copy(template, folder.join("reference.docx"))?;
                 args.push("--reference-doc=reference.docx");
@@ -174,9 +198,9 @@ pub(super) fn render(executable: &Path, work: &Work, payload: SemanticPayload) -
                 ]);
             }
             convert(executable, folder, &args, work)?;
-            write_project(work, folder, payload.media)
+            write_project(work, folder, payload.media).map_err(Into::into)
         }
-        _ => Err(io::Error::other("Unexpected semantic export format")),
+        _ => Err(io::Error::other("Unexpected semantic export format").into()),
     }
 }
 
@@ -208,8 +232,11 @@ pub async fn write_semantic_export(
     tauri::async_runtime::spawn_blocking(move || render(&executable, &work, payload))
         .await
         .map_err(|_| Failure::Render)?
-        .map_err(|error| {
-            eprintln!("Jotiva semantic export: {error}");
-            Failure::Render
+        .map_err(|error| match error {
+            ConversionError::MissingData => Failure::PandocDataMissing,
+            ConversionError::Io(error) => {
+                eprintln!("Jotiva semantic export: {error}");
+                Failure::Render
+            }
         })
 }

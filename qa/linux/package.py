@@ -35,8 +35,20 @@ with tempfile.TemporaryDirectory(dir=cache) as directory:
         subprocess.run(["gio", "launch", entry, *files], env=env, check=True, timeout=15)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
-            records = [json.loads(p.read_bytes()) for p in (home / "data").glob("*/notes/[0-9]*.json")]
-            if {r["file"]: Path(r["file"]).read_bytes().decode() for r in records if r.get("file")} == files:
+            # External documents can move from numbered records to the recent-files index.
+            opened = set()
+            for notes in (home / "data").glob("*/notes"):
+                index = notes / "recent-files-v1.json"
+                if index.exists():
+                    opened.update(row["path"] for row in json.loads(index.read_bytes()))
+                for record in notes.glob("[0-9]*.json"):
+                    try:
+                        path = json.loads(record.read_bytes()).get("file")
+                    except FileNotFoundError:
+                        continue  # Compaction published the index between glob and read.
+                    if path:
+                        opened.add(path)
+            if opened == files.keys() and all(Path(k).read_bytes() == v.encode() for k, v in files.items()):
                 break
             time.sleep(0.15)
         else:

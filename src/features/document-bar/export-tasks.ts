@@ -14,6 +14,7 @@ const failureText = {
   render: "无法生成导出文件",
   save: "无法保存到所选位置",
   imageTooLarge: "长图尺寸过大，可改用分页图片或 PDF",
+  pandocDataMissing: "Pandoc 缺少导出模板，请安装官网提供的完整版本。",
   pandocMissing: "Word 和 LaTeX 导出需要安装 Pandoc。",
   interrupted: "导出已中断",
 } as const satisfies Record<ExportFailure, string>;
