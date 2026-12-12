@@ -5,6 +5,7 @@
 <p align="center"><strong>在工作窗口旁随手记，打开本地 Markdown 继续写</strong></p>
 <p align="center">免费、开源的跨平台桌面 Markdown 笔记与写作软件（macOS · Windows · Linux）</p>
 <p align="center">
+  <a href="https://lin037.github.io/jotiva/"><strong>官网</strong></a> ·
   <a href="https://github.com/lin037/jotiva/releases/latest"><strong>下载安装</strong></a> ·
   <a href="docs/HelloJotiva.md">示例笔记</a> ·
   <a href="docs/user-guide.md">使用手册</a> ·
@@ -23,8 +24,18 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/screenshots/macos-themes.webp" alt="macOS 上的 Jotiva 英文界面，展示默认浅色、墨与钢浅色、蓝晒深色和一张窗口便签" width="960">
+  <a href="docs/assets/screenshots/macos-themes-zh.webp"><img src="docs/assets/screenshots/macos-themes-zh.webp" alt="macOS 上的 HelloJotiva.md。左上蓝晒浅色展示表格，右上墨与钢深色展示代码，下方默认浅色展示流程图，右下是 Material 深色待办便签。" width="960"></a>
 </p>
+
+## 编辑器性能
+
+| 正文首次显示 | 首次输入可见 | 首次保存完成 |
+| :---: | :---: | :---: |
+| **17.9 ms** | **50.1 ms** | **138.6 ms** |
+
+用**约 1 MiB 的 Markdown 文档**测试编辑器。三项都从打开文档时开始计时，不含应用启动。首次保存以浏览器完成文件写入为准。
+
+Apple M3 · Chrome 158 · 预热 1 次后取 5 次中位数 · [原始数据（2026-12-12）](website/data/first-edit-2026-12-12.json) · [测试方法](https://github.com/lin037/jot-md-engine/blob/main/benchmarks/README.zh-CN.md)
 
 ## 平台支持与快速开始
 
@@ -35,27 +46,26 @@
 | **Linux** | Linux x86_64。在兼容 EWMH 的 X11 会话中支持窗口挂载；原生 Wayland 会话可使用独立便签与主窗口。 |
 
 1. 从 [最新正式版](https://github.com/lin037/jotiva/releases/latest) 下载对应系统的安装包，安装步骤见[使用手册](docs/user-guide.md#安装)。
-2. 下载并解压 [HelloJotiva.zip](https://github.com/lin037/jotiva/releases/latest/download/HelloJotiva.zip)，在 Jotiva 打开中文示例 `docs/HelloJotiva.md`，试试表格、待办和配图。也可以[先在 GitHub 预览](docs/HelloJotiva.md)。
+2. 下载并解压[随版本发布的示例包](https://github.com/lin037/jotiva/releases/latest/download/HelloJotiva.zip)，在 Jotiva 打开 `docs/HelloJotiva.md`。截图中的[示例笔记](docs/HelloJotiva.md)和[待办便签](docs/assets/hello-jotiva/明日.md)可在仓库中查看。
 
 下文介绍当前源码中的功能。安装包可用功能以对应的发布说明为准。
 
 ## 产品演示（1 分 14 秒）
 
-[![Jotiva · 让书写跟上思考](docs/assets/films/jotiva.png)](website/assets/jotiva.mp4?raw=1)
+[![播放 Jotiva 产品演示 · 让书写跟上思考](docs/assets/films/jotiva.png)](https://lin037.github.io/jotiva/watch/)
 
-[横屏版 · 16:9](website/assets/jotiva.mp4?raw=1) · [竖屏版 · 9:16](docs/assets/films/jotiva-portrait.mp4?raw=1) · [素材署名](docs/assets/films/CREDITS.md)
+[播放横屏版 · 16:9](https://lin037.github.io/jotiva/watch/) · [播放竖屏版 · 9:16](https://lin037.github.io/jotiva/watch/portrait/) · [素材署名](docs/assets/films/CREDITS.md)
 
 ## 主要功能
 
 ### 1. 便签速记
 
-在要参考的窗口按 `Option+Shift+Space`（macOS）或 `Alt+Shift+Space`（Windows / Linux）新建贴靠便签，或按 `Ctrl+Shift+Space` 新建全局便签。
+在当前窗口按 `Option+Shift+Space`（macOS）或 `Alt+Shift+Space`（Windows / X11）新建贴靠便签。按 `Ctrl+Shift+Space` 新建独立便签。Wayland 下可从托盘菜单新建。
 
-- **登录后在托盘待命**。开启[登录自启动](docs/user-guide.md#启动与托盘)后，Jotiva 等你打开工作区或使用快捷键时再创建相应窗口。
-
+- **登录后在后台启动**。在[启动与托盘](docs/user-guide.md#启动与托盘)中开启登录自启动，也可以为「打开工作区」设置全局快捷键。
 - **随窗显隐**。未置顶的便签在切走时隐藏，切回原窗口时重新出现。移动原窗口时，便签保留在屏幕上的原位置。同一窗口可以挂多张便签。按 `Esc` 折叠便签，点图钉跨窗口置顶。
 - **从便签找回当时的窗口**：按 `⌘K` / `Ctrl+K` 查找，可切换「全部」「便签」「工作区」。选中一张已挂载便签，Jotiva 会直接带你回到它绑定的那个窗口；原窗口关闭后，可在「窗口便签 → 未打开的应用」里找回便签。
-- **在主窗口续写**。在便签菜单选「在主窗口编辑」，继续写同一个 Markdown 文件。
+- **把便签用到正文里**。选「在主窗口编辑」可继续写同一份文件。要把便签插入另一篇文档，按 `⇧⌘Y` / `Ctrl+Shift+Y` 打开「素材便签」，选中后按回车。
 
 ### 2. AI 智能归档与本地工作区
 
@@ -77,7 +87,8 @@ Jotiva 直接读写本机硬盘上的 `.md`、`.markdown` 和 `.txt` 文件，�
 不管是小便签还是主窗口，底层都采用同一套自研编辑器：由 CodeMirror 处理输入与撤销，由 Rust/Wasm 引擎在后台线程做增量解析。
 
 - **干净的原位编辑（Live Preview）**：不用开左右分栏。只有光标移进的段落才展开 Markdown 标记，移开立刻恢复排版；直接点击表格改单元格、勾选方框完成待办。想看完整源码时，按 `⌘/` 或 `Ctrl+/` 一键切换。
-- **完整支持技术写作**：原生支持行内与块级 LaTeX 数学公式、代码块（可切自动换行或横向滚动）、自动跟随浅/深色主题换色的 Mermaid 图表（流程图、时序图、甘特图等）、章节折叠与右侧文档大纲。
+- **公式、图表与大纲**。支持行内和块级 LaTeX 公式、代码块自动换行、章节折叠与大纲跳转。Mermaid 流程图、时序图和甘特图跟随明暗主题，流程图可按正文宽度自动折行。
+- **预览标签与独立窗口**。单击文件时复用预览标签，双击或开始编辑即可保留。右键选择「在新窗口打开」，可以并排对照两篇文档。
 - **长文编辑**。编辑器优先更新当前视口，切换标签时保留阅读位置、选区和撤销历史。可开启打字机模式，让输入时的光标跟随到编辑区中部附近。
 - **表格列宽**。拖动表头分隔线，或选中分隔线后按左右方向键调整。[列宽设置](docs/user-guide.md#表格列宽)保存在本机。
 - **文档导出**。导出 [PDF 或分页 PNG](docs/user-guide.md#导出-pdf-与图片) 前可逐页预览。长图 PNG 可单独设置宽度和倍率。安装 Pandoc 官方发行版后，还可导出 [Word 文档和 LaTeX 工程](docs/user-guide.md#导出-word-与-latex)。
@@ -93,12 +104,12 @@ Jotiva 直接读写本机硬盘上的 `.md`、`.markdown` 和 `.txt` 文件，�
 
 ---
 
-## 主题定制与个人排版解耦
+## 主题与排版
 
-换主题时，最怕把调好的字号和行距冲掉。Jotiva 把「主题配色」与「个人排版习惯」分开保存：
+切换主题时会保留个人排版设置。正文可以使用本机字体，也可以[导入 TTF 或 OTF 字体](docs/user-guide.md#选择和导入正文字体)，仅在 Jotiva 内使用。
 
 - **可分享的 `.css` 主题**：内置**默认**、**墨与钢**、**Material** 与**蓝晒**四套明暗主题，也支持导入单文件 `.css` 主题；同名重新导入即可热更新，所有打开的窗口与终端即时换色。
-- **排版习惯跨主题保留**：基础字号、正文字体、H1–H6 标题比例、横线稿纸、强调色以及「全局样式微调（Custom CSS）」独立保存，怎么换主题都不影响你的阅读习惯。
+- **个人排版**。可调整基础字号、正文字体、H1–H6 标题比例、横线稿纸与强调色。全局 CSS 微调也会跨主题保留。
 
 ---
 
