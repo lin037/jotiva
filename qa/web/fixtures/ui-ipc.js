@@ -80,11 +80,12 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
       return {items:saved.filter(note => (note.title+'\n'+note.markdown).toLowerCase().includes(query)), more:false};
     }
     if (cmd==='search_document_files') {
-      if (args.query === '混合' && args.scope !== 'notes')
-        return Array.from({length:28}, (_,i)=>({path:'/work/混合-'+i+'.md', unfiled:false}));
-      if (args.query === '脚本便签' && args.scope !== 'workspace')
-        return [{path:'/tmp/Jotiva/inbox/脚本便签.md', unfiled:true}];
-      return [];
+      const files = args.query === '混合' && args.scope !== 'notes'
+        ? Array.from({length:28}, (_,i)=>({path:`/work/混合-${i}.md`, unfiled:false}))
+        : args.query === '脚本便签' && args.scope !== 'workspace'
+        ? [{path:'/tmp/Jotiva/inbox/脚本便签.md', unfiled:true}] : [];
+      const start = args.after ? files.findIndex(file => file.path === args.after) + 1 : 0;
+      return {items:files.slice(start, start + args.limit), more:files.length > start + args.limit};
     }
     if (cmd==='search_notes') {
       if (args.query === '混合') return {current:[], attached:[], documents:[1,2,3].map(id=>({...card,id,title:'混合记录'+id})), more:false};

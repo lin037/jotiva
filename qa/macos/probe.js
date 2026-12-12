@@ -592,7 +592,19 @@ async function verifyFolderImport() {
     await waitFor(() => opened("外部文件 (2).md"), "the pasted copy in " + name);
     await waitFor(() => focusedEditor()?.textContent.includes("copied contents"), "copied document body");
   }
+  workspace.click();
+  const tree = document.querySelector(".library-tree").getBoundingClientRect();
+  await record("drop-workspace-root", {x:position.x / scale + tree.x + tree.width / 2,
+    y:position.y / scale + tree.y + tree.height / 2});
+  await waitFor(() => document.querySelector('[data-root][data-directory$="/外部文件夹"]'), "the dropped directory at its original path");
   await record("imports-complete", {});
+  const contents = () => document.querySelector(".cm-content")?.textContent;
+  await waitFor(() => contents()?.includes("updated in place"), "external edit without refocusing");
+  await record("disk-write-visible", {});
+  for (const revision of [1, 2]) {
+    await waitFor(() => contents()?.includes(`atomic version ${revision}`), "external replacement without refocusing");
+    await record(`disk-replace-${revision}-visible`, {});
+  }
 }
 
 if (label === "main" && new URL(import.meta.url).searchParams.has("folder-import")) {

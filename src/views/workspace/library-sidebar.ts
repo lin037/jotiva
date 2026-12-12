@@ -18,7 +18,6 @@ import { sourceTree, treeRow } from "./source-tree";
 import type { OpenTerminal } from "./terminal";
 import { workspaceFiles } from "./workspace-files";
 import { sidebarSplitter } from "./sidebar-splitter";
-import { recoveryFiles } from "./recovery-files";
 
 export async function librarySidebar(
   open: (id: NoteId, mode?: OpenMode) => unknown,
@@ -39,7 +38,6 @@ export async function librarySidebar(
   }
   const files = workspaceFiles(open, flush, newTerminal, () => current, exportFile);
   const archive = element("div", "archive-tree");
-  const recovery = recoveryFiles(open);
   const tree = element("div", "library-tree");
   tree.id = "workspace-files-tree";
   tree.setAttribute("role", "region");
@@ -50,6 +48,7 @@ export async function librarySidebar(
   tabs.setAttribute("role", "group");
   bindLabel(tabs, "aria-label", localized("文档视图"));
   const workspaceTab = button(localized("工作区"), () => switchTo(true));
+  workspaceTab.dataset.workspaceDrop = "";
   const archiveTab = button(localized("归档"), () => switchTo(false));
   const add = iconButton("folderAdd", localized("添加工作区文件夹"), localized("添加目录"), () => inWorkspace ? files.add() : editFolder());
   tabs.append(workspaceTab, archiveTab);
@@ -135,7 +134,7 @@ export async function librarySidebar(
       }
       return branch;
     });
-    archive.replaceChildren(...branches, recovery.branch);
+    archive.replaceChildren(...branches);
   }
 
   async function createInArchive(row: HTMLElement) {
@@ -206,6 +205,7 @@ export async function librarySidebar(
     inWorkspace = workspace;
     localStorage.setItem("jot-library-view", workspace ? "workspace" : "archive");
     files.panel.hidden = !workspace;
+    tree.toggleAttribute("data-workspace-drop", workspace);
     archive.hidden = workspace;
     workspaceTab.setAttribute("aria-pressed", String(workspace));
     archiveTab.setAttribute("aria-pressed", String(!workspace));
@@ -215,9 +215,8 @@ export async function librarySidebar(
     bindLabel(add, "data-tip", () => workspace ? t("添加目录") : t("导入目录"));
     drawFolders();
     if (workspace) await files.refresh();
-    else await recovery.refresh();
   }
-  const refreshArchive = () => Promise.all([...Array.from(lists.values(), list => list.refresh()), recovery.refresh()]);
+  const refreshArchive = () => Promise.all(Array.from(lists.values(), list => list.refresh()));
   await onDesktopEvent(events.filesChanged, () => {
     if (!inWorkspace && !sidebar.hidden) void refreshArchive().catch(report);
   });

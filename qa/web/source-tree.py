@@ -84,7 +84,9 @@ def check_native_folder_import(page, platform):
         scale = 2 if platform == "windows" else 1
         point = {axis: round((rect[axis] + rect[size] / 2) * scale) for axis, size in (("x", "width"), ("y", "height"))}
         page.evaluate("payload => emitFixtureEvent('tauri://drag-drop', payload)", {"position": point, "paths": paths})
-        assert page.evaluate("fileCalls.at(-1)") == ["finish_document_drop", {"paths": paths, "destination": expected}]
+        assert page.evaluate("fileCalls.at(-1)") == ["finish_document_drop", {
+            "paths": paths, "destination": expected, "addFolders": expected is not None and expected["kind"] == "workspace",
+        }]
 
     def paste(row, expected):
         row.press("Control+v")

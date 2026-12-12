@@ -1,4 +1,7 @@
 #[cfg(target_os = "macos")]
+use tauri::Manager;
+
+#[cfg(target_os = "macos")]
 #[tauri::command]
 pub fn context_menu(
     window: tauri::WebviewWindow,
@@ -19,11 +22,19 @@ pub fn copy_text(text: String) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub async fn open_dropped_markdown(
-    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     names: Vec<String>,
     destination: Option<crate::library::workspace::ImportDestination>,
+    add_folders: Option<bool>,
 ) -> Result<(), String> {
-    crate::platform::file_drop::open_dropped_markdown(app, names, destination).await
+    let add_folders = window.label() == crate::windows::MAIN && add_folders.unwrap_or(false);
+    crate::platform::file_drop::open_dropped_markdown(
+        window.app_handle().clone(),
+        names,
+        destination,
+        add_folders,
+    )
+    .await
 }
 
 #[cfg(windows)]

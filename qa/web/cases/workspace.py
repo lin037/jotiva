@@ -757,56 +757,6 @@ def verify_reference_panel(browser, url):
     page.close()
 
 
-def verify_recovery_notes(browser, url):
-    page = browser.new_page()
-    page.add_init_script(UI_IPC + """
-      const native = window.__TAURI_INTERNALS__.invoke;
-      window.recoveryFixture = [
-        {id:12,title:'原便签.md',path:'/notes/其他/原便签.md',hasSnapshot:true,matchingInboxId:1},
-        {id:13,title:'离线.md',path:'/offline/离线.md',hasSnapshot:false},
-      ];
-      window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
-        if (cmd === 'list_recovery_notes') return window.recoveryFixture;
-        if (cmd === 'forget_recovery_note') {
-          window.recoveryFixture = window.recoveryFixture.filter(note => note.id !== args.id);
-          return;
-        }
-        if (cmd === 'locate_recovery_note') { window.locatedRecovery = args.id; return false; }
-        if (cmd === 'restore_recovery_note') { window.restoredRecovery = args.id; return 1; }
-        return native(cmd, args);
-      };
-    """)
-    page.goto(url)
-    page.get_by_role("button", name="归档", exact=True).click()
-    trigger = page.get_by_role("button", name="待恢复", exact=True)
-    expect(trigger).to_have_attribute("aria-expanded", "false")
-    trigger.click()
-    expect(trigger).to_have_attribute("aria-expanded", "true")
-    expect(page.get_by_role("dialog", name="待恢复")).to_have_count(0)
-    records = page.locator("#archive-recovery-items")
-    old = records.locator(".archive-recovery-item").filter(has_text="原便签.md")
-    offline = records.locator(".archive-recovery-item").filter(has_text="离线.md")
-    expect(old.get_by_role("button", name="原便签.md")).to_be_visible()
-    expect(old.locator(".icon-button")).to_have_count(2)
-    expect(offline.locator(".icon-button")).to_have_count(2)
-    expect(offline.get_by_role("button", name="恢复选项")).to_have_count(0)
-    offline.get_by_role("button", name="重新定位…").click()
-    page.wait_for_function("window.locatedRecovery === 13")
-    old.get_by_role("button", name="忘记记录…").click()
-    confirmation = page.get_by_role("dialog", name="忘记「原便签.md」的记录？")
-    expect(confirmation.get_by_text("此操作会移除保存的正文副本。")).to_be_visible()
-    confirmation.get_by_role("button", name="取消").click()
-    expect(old).to_be_visible()
-    offline.get_by_role("button", name="忘记记录…").click()
-    page.get_by_role("dialog", name="忘记「离线.md」的记录？").get_by_role("button", name="忘记记录", exact=True).click()
-    expect(offline).to_have_count(0)
-    page.evaluate("window.pickStatus = '恢复副本'")
-    old.get_by_role("button", name="恢复选项").click()
-    page.wait_for_function("window.restoredRecovery === 12")
-    expect(old).to_be_visible()
-    page.close()
-
-
 def verify_archive_move(browser, url):
     page = browser.new_page()
     page.add_init_script(UI_IPC + """
@@ -819,8 +769,10 @@ def verify_archive_move(browser, url):
       ];
       const folders = [{id:1,name:'已有目录',path:'/archive',description:'',classify:false}];
       window.moveCalls = [];
+      window.recoveryRequests = 0;
       window.pickStatus = '移到归档目录';
       window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+        if (command === 'list_recovery_notes') { window.recoveryRequests++; return []; }
         if (command === 'archive_entries') return args.folder === null ? entries : [];
         if (command === 'list_folders') return folders;
         if (command === 'choose_folder') return '/new-archive';
@@ -840,6 +792,10 @@ def verify_archive_move(browser, url):
     """)
     page.goto(url)
     page.get_by_role("button", name="归档", exact=True).click()
+    archive = page.locator(".archive-tree")
+    expect(archive.get_by_role("button", name="已有目录", exact=True)).to_be_visible()
+    expect(archive.get_by_role("button", name="待恢复", exact=True)).to_have_count(0)
+    assert page.evaluate("window.recoveryRequests") == 0
     editor = page.locator(".cm-content")
     editor.press("End")
     editor.press("x")
