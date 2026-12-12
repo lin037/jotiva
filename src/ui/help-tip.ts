@@ -43,7 +43,7 @@ export function helpTip(label: Label, content: HelpContent) {
 }
 
 export function hoverPopover(trigger: HTMLButtonElement, popover: HTMLElement, label: Label, options: {
-  above?: boolean;
+  placement?: "above" | "below";
   prepare?: () => void;
   onClose?: (dismissed: boolean) => void;
 } = {}) {
@@ -73,12 +73,17 @@ export function hoverPopover(trigger: HTMLButtonElement, popover: HTMLElement, l
     if (!trigger.isConnected || trigger.getClientRects().length === 0) { hide(); return; }
     const anchor = trigger.getBoundingClientRect();
     const gap = 6;
-    if (options.above) popover.style.maxBlockSize = Math.max(0, anchor.top - 2 * gap) + "px";
-    const box = popover.getBoundingClientRect();
-    const left = options.above ? anchor.left + (anchor.width - box.width) / 2 : anchor.left;
-    const x = Math.max(gap, Math.min(innerWidth - box.width - gap, left));
     const below = anchor.bottom + gap;
-    const y = options.above || below + box.height + gap > innerHeight ? anchor.top - box.height - gap : below;
+    const above = options.placement === "above";
+    if (options.placement) {
+      const available = above ? anchor.top - gap : innerHeight - below;
+      popover.style.maxBlockSize = Math.max(0, available - gap) + "px";
+    }
+    const box = popover.getBoundingClientRect();
+    const left = above ? anchor.left + (anchor.width - box.width) / 2 : anchor.left;
+    const x = Math.max(gap, Math.min(innerWidth - box.width - gap, left));
+    const fitsBelow = below + box.height + gap <= innerHeight;
+    const y = above || (!options.placement && !fitsBelow) ? anchor.top - box.height - gap : below;
     popover.style.left = x + "px";
     popover.style.top = Math.max(gap, Math.min(innerHeight - box.height - gap, y)) + "px";
   }

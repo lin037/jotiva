@@ -69,9 +69,11 @@ export async function mount(id: NoteId) {
     if (card.version > editor.savedVersion) await editor.synchronize(card.version);
   }
   const create = () => createInline(() => api.openDocumentWindow({ id: null }));
-  const start = NoteEditor.open(paper, id, status, { counter }).then(opened => {
+  const start = NoteEditor.open(paper, id, status, {
+    counter, initialFocus: { allowed: () => !gone && !closing && !document.querySelector("dialog[open]") },
+  }).then(opened => {
     editor = opened;
-    if (!gone && !closing) { editor.setMenuContext(true); editor.focus(); }
+    if (!gone && !closing) editor.setMenuContext(true);
   });
   await saveBeforeClose(async () => {
     closing = true;
@@ -91,6 +93,9 @@ export async function mount(id: NoteId) {
   });
   await onDesktopEvent(events.notesChanged, ({ payload }) => {
     if (payload == null || payload === id) void refresh().catch(report);
+  });
+  window.addEventListener("focus", () => {
+    if (!gone && !closing) void editor?.synchronize("disk").catch(report);
   });
   const palette = () => openCommandPalette({ command: id => editor?.command(id), file: () => editor?.file(),
     terminal: () => api.workspaceRequest({ action: "terminal" }) });

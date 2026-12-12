@@ -10,10 +10,7 @@ export function documentStatus(action?: HTMLElement) {
   const status = element("span", "muted", localized("正在打开…"));
   status.setAttribute("role", "status");
   stats.append(counter, status);
-  if (action) {
-    action.dataset.statusAction = "";
-    status.before(action);
-  }
+  if (action) status.before(action);
   footer.append(metadata, stats);
   return { footer, metadata, counter, status };
 }
