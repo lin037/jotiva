@@ -139,3 +139,12 @@ AppKit 菜单键重绑、冲突回滚、重启恢复及全局窗口回放均通�
 ### 素材便签栏
 
 运行 `python3 -m qa.macos.sibling_windows --references`，验证两张便签关联到宿主时，可以用快捷键打开和关闭素材栏，并将内容插入当前文档。
+
+## 窗口和弹窗
+
+在桌面仓库单独执行 `pnpm test:performance:interaction --case windows --runs 3 --output /tmp/jot-windows.json`。每轮从新进程开始，使用临时资料库和真实 WKWebView。默认后端为调试构建，可加 `--release`。测试会切换窗口焦点，运行时请避免操作测试窗口。
+
+- `settingsToInteractive` 从请求打开设置到字体选择器可用。`settingsReuse` 从再次请求设置到归档选项可用，包含页签切换。
+- `dialogFirst` 与 `dialogRepeat` 从尝试离开未保存的归档配置到确认按钮获得焦点，两次都取消离开。
+- `noteToInteractive` 从请求新建便签到编辑器就绪并获得焦点。`noteExpand` 从点击摘要到同一个编辑器重新获得焦点。
+- `settingsToNavigation` 与 `noteToNavigation` 记录请求到目标 WebView 时间原点的间隔，包含在对应首次可交互耗时内。跨窗口时间使用各自的 `performance.timeOrigin + performance.now()`，通过测试探针合并。
