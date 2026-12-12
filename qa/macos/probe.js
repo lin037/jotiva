@@ -192,9 +192,13 @@ async function verifyDiskEditing() {
 }
 
 async function verifyConflictCopy() {
-  const [root] = await run("workspace_roots");
-  await waitFor(async () => (await run("workspace_children", { path: root })).some(child => child.name === "changed.md"));
-  document.execCommand("insertText", false, "keep-this-local-edit ");
+  // Both writers must edit the same text. A clean file is now reloaded by
+  // the watcher, and an insertion at its boundary can be merged safely.
+  const editor = await waitFor(focusedEditor, "active file before conflict");
+  const draft = "keep-this-local-edit " + editor.textContent + " local-tail";
+  document.execCommand("selectAll");
+  document.execCommand("insertText", false, draft);
+  await record("conflict-edit", {});
   const recover = await waitFor(() => [...document.querySelectorAll('button')].find(node => node.textContent === "另存副本并重新加载"));
   recover.click();
   await waitFor(() => focusedEditor()?.textContent.includes("preserve-this-disk-version"), "conflict restored disk version");
@@ -625,20 +629,22 @@ if (label === "main" && new URL(import.meta.url).searchParams.has("folder-import
       await verifyFolderCreation();
       const position = await run("plugin:window|inner_position", { label });
       const scale = await run("plugin:window|scale_factor", { label });
-      const previousTab = document.querySelector('[role=tab][aria-selected=true]');
+      // The sidebar and terminal have independent tablists.
+      const selectedDocument = () => document.querySelector('.document-tab-name[role=tab][aria-selected=true]');
+      const previousTab = selectedDocument();
       if (!previousTab) throw Error("No active document before external drop");
       await record("receive-files", { x: position.x / scale + innerWidth * .76, y: position.y / scale + innerHeight * .5 });
       await waitFor(() => [...document.querySelectorAll('.document-tab-name')].filter(
         tab => tab.textContent.includes("外部拖入")).length === 2, "two real external files dropped into tabs");
       await waitFor(() => document.querySelector(".editor-root")?.textContent.includes("native file drag"), "dropped Markdown opened in editor");
       const droppedTab = await waitFor(() => {
-        const active = document.querySelector('[role=tab][aria-selected=true]');
+        const active = selectedDocument();
         return active?.textContent.includes("外部拖入") && active;
       }, "dropped file selected once its editor finishes opening");
-      const beforeClose = document.querySelectorAll('[role=tab]').length;
+      const beforeClose = document.querySelectorAll('.document-tab-name[role=tab]').length;
       await record("close-active-tab", {});
       await waitFor(() => !droppedTab.isConnected && previousTab.getAttribute("aria-selected") === "true" &&
-        document.querySelectorAll('[role=tab]').length === beforeClose - 1, "native Cmd+W closed only the active tab and restored the previous document");
+        document.querySelectorAll('.document-tab-name[role=tab]').length === beforeClose - 1, "native Cmd+W closed only the active tab and restored the previous document");
       const tabs = [...document.querySelectorAll('.document-tab-name')];
       if (tabs.length < 3) throw Error("Tab cycle requires at least three tabs");
       tabs.at(-1).click();

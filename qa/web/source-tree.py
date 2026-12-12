@@ -118,10 +118,11 @@ def check_sidebar_actions(page):
     row.evaluate("""row => {
       const transfer = new DataTransfer();
       transfer.items.add(new File(['# external'], 'external.md'));
+      transfer.items.add(new File([], '设计资料'));
       row.dispatchEvent(new DragEvent('drop', {bubbles:true,cancelable:true,dataTransfer:transfer}));
     }""")
     assert page.evaluate("fileCalls.at(-1)") == ["open_dropped_markdown", {
-        "names": ["external.md"], "destination": {"kind": "workspace", "path": "/work/小组"}}]
+        "names": ["external.md", "设计资料"], "addFolders": True, "destination": {"kind": "workspace", "path": "/work/小组"}}]
     row.focus()
     row.press("Meta+v")
     assert page.evaluate("fileCalls.at(-1)") == ["paste_documents", {
