@@ -42,6 +42,28 @@ Double-click the title to rename a note, or focus it and press F2. This works bo
 
 Press `Ctrl+Shift+Space`, or choose **New global note** in the Window or tray menu to create a standalone note. Use the pin button to keep it above other windows. In Settings → Shortcuts you can assign separate global keys to independent capture, focusing a host’s note, and docking or restoring notes.
 
+### Default applications and TXT
+
+Go to **Settings → Editor → Default applications**. To use Jotiva for Markdown only, change the `.md / .markdown` group and leave `.txt` alone.
+
+- On macOS and Linux, choose **Set as default** and confirm. Jotiva reads the system default again. macOS may prompt for consent. Linux requires a registered desktop entry.
+- On Windows, choose **Open Default Apps…**, then search for each extension and select Jotiva.
+- To switch back, choose another application in your operating system. On macOS, select a file in Finder, press `⌘I`, choose an application under **Open with**, then click **Change All**.
+
+UTF-8 `.txt` files open as literal text. Enter starts a new line without continuing a list or closing a code fence. You can switch to Live Preview to see Markdown formatting. Changing views preserves the text and file extension. Explicit formatting commands still insert markup.
+
+### Startup and tray
+
+Use **Settings → Startup and tray** to manage login, the tray icon and the optional **Open workspace** global shortcut. **Start at login** is off by default. With it enabled, Jotiva waits in the background and creates windows on demand. Choose **Quit Jotiva** to stop the app.
+
+**macOS** keeps the Dock icon by default. Click the lightning bolt in the menu bar to open the workspace or right-click it for the menu. Once you can reopen the workspace, you can enable **Hide the Dock icon after closing the last window**. Minimizing keeps the icon. Opening the workspace, a standalone document or Settings brings it back.
+
+- If the icon is missing, use **Jotiva → Startup and tray…** at the top left.
+- For **Not enough space**, hide other icons in [System Settings → Menu Bar](https://support.apple.com/guide/mac-help/mchlad96d366/mac), then choose **Check again**. Once the icon appears, hold ⌘ and drag it farther right. Jotiva keeps its Dock entry if it detects insufficient space when closing.
+- For **Unavailable**, check whether macOS allows Jotiva in the menu bar. For **Not registered**, try **Recreate icon**.
+
+**Windows and Linux** keep ordinary windows on the taskbar. Notes and helper windows request no taskbar entry. Check hidden icons or Linux desktop tray support if the icon is missing.
+
 ### Attach an existing file or expand in the main window
 - **Attach an existing document**: Right-click any file in the sidebar and choose **Attach to window…**, then switch to the target window or click **Choose from list…**. On Windows, you can also drag a document onto a window.
 - **Continue in the main workspace**: Click **Edit in main window** inside a quick note to open the exact same local file in the main workspace with the outline, sidebar, and terminal.
@@ -51,6 +73,7 @@ In the main window, click the title-bar search field or press **`Cmd+K`** (macOS
 
 - **All** searches notes and documents, including filed documents. **Notes** shows unfiled items, with desktop and attached notes in use listed first. Right-click a note in use to pin or file it. **Workspace** searches workspace files.
 - Selecting an attached result returns you to its associated window. Type `>` in the main window to enter command mode, and press `Esc` to leave search.
+- On macOS, a window shown on all Spaces may cover a document you switch to from note search. When Jotiva detects this overlap, the note title bar offers **Hide** with the previous app’s name. This hides **all windows of that app**. Use **Show** or switch back from the Dock to reveal them. Ignore the button to leave both apps unchanged.
 - Registered notes match by body content; unregistered files in the workspace or archive folders match by filename.
 - If the original window has been closed, the note remains safe under **Awaiting reattachment** or via search, ready to be attached to a new window anytime.
 

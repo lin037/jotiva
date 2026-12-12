@@ -76,7 +76,9 @@ Run on an unlocked, logged-in macOS desktop and avoid touching the keyboard/mous
 
 | Scenario | Command |
 | --- | --- |
+| Cross-app search from all-Spaces windows, checking the exact document beneath the note | `python3 -m qa.macos.run --smoke --quick-key u --sticky-host` |
 | Standard native smoke run | `pnpm test:macos:smoke` (or `python3 -m qa.macos.run --smoke --quick-key u` if the default shortcut is taken) |
+| Login startup, tray recovery, on-demand windows and main process RSS | `pnpm test:performance:login` |
 | Disk persistence, conflicts & restart recovery | `pnpm test:macos:storage` |
 | Shortcut recording, menus & global conflicts | `pnpm test:macos:shortcuts` |
 | Drop or paste files into workspace and archive folders | `python3 -m qa.macos.folder_import` |

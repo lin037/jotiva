@@ -51,6 +51,8 @@ https://github.com/user-attachments/assets/ea493f74-81ef-4c1c-a88b-c0b335f949dd
 
 In the window you want to attach a note to, press `Option+Shift+Space` on macOS or `Alt+Shift+Space` on Windows / Linux. Use `Ctrl+Shift+Space` to create a global note.
 
+- **Start in the tray**. With [Start at login](docs/en/user-guide.md#startup-and-tray) enabled, Jotiva creates windows on demand when you open the workspace or use a shortcut.
+
 - **Follows the window, stays out of the way**: Different windows of the same app can hold separate notes, and one window can hold several. Unpinned notes hide when you leave the window and reappear when you come back. Press `Esc` to collapse a note into a summary bar, click the pin icon to keep it above all windows, or attach any existing sidebar document beside a reference window.
 - **Jump from a note back to its window**: Press `Cmd+K` / `Ctrl+K` to search and filter by **All**, **Notes**, or **Workspace**. Selecting an attached note brings you straight back to its host window. If the window has closed, find its notes under **Window notes → Closed apps**.
 - **Keep writing in the main window**. Choose **Edit in main window** from the note menu to continue working in the same Markdown file.

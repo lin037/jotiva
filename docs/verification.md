@@ -76,7 +76,9 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
 
 | 场景 | 命令 |
 | --- | --- |
+| 常驻窗口跨应用搜索，校验便签下方的进程与窗口编号 | `python3 -m qa.macos.run --smoke --quick-key u --sticky-host` |
 | 日常原生验收 | `pnpm test:macos:smoke`（默认热键冲突时可用 `python3 -m qa.macos.run --smoke --quick-key u`） |
+| 登录启动、托盘恢复、按需唤起与主进程 RSS | `pnpm test:performance:login` |
 | 磁盘写入、外部冲突与重启恢复 | `pnpm test:macos:storage` |
 | 快捷键录制、菜单与全局冲突 | `pnpm test:macos:shortcuts` |
 | 拖入或粘贴文件到工作区和归档目录 | `python3 -m qa.macos.folder_import` |
