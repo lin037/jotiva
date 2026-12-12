@@ -2,6 +2,7 @@ import { build } from 'vite';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { render } from './page.mjs';
+import { renderFilm } from './watch.mjs';
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 const read = (file) => readFile(file, 'utf8');
@@ -50,11 +51,10 @@ await build({
 await mkdir('dist/en', { recursive: true });
 await cp('data', 'dist/data', { recursive: true });
 await cp('site.css', 'dist/site.css');
+await cp('watch.css', 'dist/watch.css');
 for (const name of [
   'lake.webp',
   'jot.svg',
-  'jotiva.mp4',
-  'jotiva-en.mp4',
   'map.png',
   'pdf-sheet.png',
   'long-sheet.png',
@@ -77,8 +77,14 @@ const notices = await Promise.all(
 );
 await writeFile('dist/licenses.txt', notices.join('\n\n'));
 for (const en of [false, true]) {
-  await writeFile(
-    'dist/' + (en ? 'en/' : '') + 'index.html',
-    render({ en, stats, version, icons: await read('icons.svg') }),
-  );
+  const site = en ? 'dist/en' : 'dist';
+  await writeFile(site + '/index.html', render({ en, stats, version, icons: await read('icons.svg') }));
+  for (const portrait of [false, true]) {
+    const name = 'jotiva' + (portrait ? '-portrait' : '') + (en ? '-en' : '') + '.mp4';
+    const source = portrait ? '../docs/assets/films/' : 'assets/';
+    const dir = site + (portrait ? '/watch/portrait' : '/watch');
+    await cp(source + name, 'dist/assets/' + name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(dir + '/index.html', renderFilm({ en, portrait, name }));
+  }
 }

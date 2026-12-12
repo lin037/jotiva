@@ -1,6 +1,6 @@
 # Jotiva 使用手册
 
-[项目首页](../README.md) · [快捷键](shortcuts.md) · [主题与排版](themes.md) · [English](en/user-guide.md)
+[官网](https://lin037.github.io/jotiva/) · [产品演示](https://lin037.github.io/jotiva/watch/) · [GitHub](../README.md) · [快捷键](shortcuts.md) · [主题与排版](themes.md) · [English](en/user-guide.md)
 
 Jotiva 直接读写你本机上的 Markdown（`.md`、`.markdown`）和 UTF-8 纯文本（`.txt`）。围绕日常高频场景，它重点解决五件事：
 - **便签速记**：在正在用的窗口旁随手贴便签，切走自动隐藏，切回原窗口自动浮现；

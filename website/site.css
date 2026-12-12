@@ -720,6 +720,7 @@ footer a:not(.brand):hover {
   text-underline-offset: 4px;
 }
 .film .textlink {
+  margin-inline-end: 18px;
   margin-top: 24px;
 }
 .screen {

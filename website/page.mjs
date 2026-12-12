@@ -2,7 +2,7 @@ import { samples } from './samples.js';
 
 const repo = 'https://github.com/lin037/jotiva';
 const component = 'https://github.com/lin037/jot-md-engine';
-const release = '0.3.0';
+const release = '0.4.0';
 const iconsOS = ['mac', 'win', 'linux'];
 const systems = ['macOS', 'Windows', 'Linux'];
 const svg = (id) => '<svg class="icon" aria-hidden="true"><use href="#' + id + '"/></svg>';
@@ -182,7 +182,7 @@ ${icons}
     <div class="actions">
       <a href="#download" class="cta primary">${svg('download-icon')}${t('免费下载', 'Free download')}<i></i>${svg('chev')}</a>
       <a href="#playground" class="cta secondary" id="try-editor">${svg('pen')}${t('在线体验', 'Try it now')}</a>
-      <a href="#film" class="watch play">${svg('play')}${t('看演示', 'Watch')} <small>1:14</small></a>
+      <a href="./watch/" class="watch play">${svg('play')}${t('看演示', 'Watch')} <small>1:14</small></a>
     </div>
     <div class="systems">${systems.map((s, i) => '<a href="#download" data-pick="' + iconsOS[i] + '">' + svg(iconsOS[i]) + s + '</a>').join('')}</div>
   </div>
@@ -219,9 +219,10 @@ ${icons}
   <div><div class="eyebrow">${t('产品短片', 'Product film')}　/　01:14</div>
    <h2>${t('让灵感不丢失。', 'Keep every idea.')}</h2>
    <p>${t('从一条临时便签，到发给朋友的换书会邀请。看看怎么把 AI 的回答整理成清单、画出流程图，再导出一张长图。', 'Turn a quick thought into a book swap invitation. Format an AI reply, map out the event and share the finished plan as a single image.')}</p>
-   <a class="play textlink" href="${root}assets/${en ? 'jotiva-en' : 'jotiva'}.mp4">${svg('play')}${t('播放宣传片', 'Play the film')}</a>
+   <a class="play textlink" href="./watch/">${svg('play')}${t('播放横屏版', 'Watch in landscape')}</a>
+   <a class="textlink" href="./watch/portrait/">${svg('play')}${t('播放竖屏版', 'Watch in portrait')}</a>
   </div>
-  <a class="screen play" href="${root}assets/${en ? 'jotiva-en' : 'jotiva'}.mp4" aria-label="${t('播放宣传片', 'Play the film')}"><img src="${root}assets/jot.svg" width="86" height="86" alt=""><b>Jotiva</b><span>${svg('play')} 01:14</span></a>
+  <a class="screen play" href="./watch/" aria-label="${t('播放宣传片', 'Play the film')}"><img src="${root}assets/jot.svg" width="86" height="86" alt=""><b>Jotiva</b><span>${svg('play')} 01:14</span></a>
  </section>
  <dialog id="player" aria-label="${t('Jotiva 介绍', 'Introducing Jotiva')}">
   ${button('close-player', 'close', t('关闭视频', 'Close film'))}

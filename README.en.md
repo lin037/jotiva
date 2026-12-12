@@ -5,6 +5,7 @@
 <p align="center"><strong>Jot a note beside your work window, then keep writing in a local Markdown file.</strong></p>
 <p align="center">A free, open-source desktop Markdown note-taking and writing app for macOS, Windows, and Linux.</p>
 <p align="center">
+  <a href="https://lin037.github.io/jotiva/en/"><strong>Website</strong></a> ·
   <a href="https://github.com/lin037/jotiva/releases/latest"><strong>Download</strong></a> ·
   <a href="docs/en/HelloJotiva.md">Sample Note</a> ·
   <a href="docs/en/user-guide.md">User Guide</a> ·
@@ -23,8 +24,18 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/screenshots/macos-themes.webp" alt="Jotiva on macOS showing Default Light, Ink and Steel Light, and Blueprint Dark alongside a quick note" width="960">
+  <a href="docs/assets/screenshots/macos-themes.webp"><img src="docs/assets/screenshots/macos-themes.webp" alt="HelloJotiva.md on macOS. Blueprint Light shows the table, Ink and Steel Dark shows code, and Default Light shows a flowchart. A Material Dark note holds the checklist." width="960"></a>
 </p>
+
+## Editor performance
+
+| First text visible | First edit visible | First save complete |
+| :---: | :---: | :---: |
+| **17.9 ms** | **50.1 ms** | **138.6 ms** |
+
+All three times start when the editor begins opening a **1 MiB Markdown document**. They exclude desktop app startup. The last column measures when the browser finishes writing the edited file.
+
+Apple M3 · Chrome 158 · Median of 5 runs after one warm-up · [Raw data, Dec 12, 2026](website/data/first-edit-2026-12-12.json) · [Method](https://github.com/lin037/jot-md-engine/tree/main/benchmarks)
 
 ## Platform Support & Getting Started
 
@@ -35,27 +46,26 @@
 | **Linux** | Linux x86_64. Window attachment works on EWMH-compatible X11 sessions; native Wayland supports standalone notes and main windows. |
 
 1. Download the installer for your platform from the [latest stable release](https://github.com/lin037/jotiva/releases/latest). See the [installation guide](docs/en/user-guide.md#installation) for setup.
-2. Download and unzip [HelloJotiva.zip](https://github.com/lin037/jotiva/releases/latest/download/HelloJotiva.zip). Open `docs/en/HelloJotiva.md` in Jotiva to try tables, tasks, and local images, or [preview the sample on GitHub](docs/en/HelloJotiva.md).
+2. Download the [sample files for the latest release](https://github.com/lin037/jotiva/releases/latest/download/HelloJotiva.zip) and open `docs/en/HelloJotiva.md` in Jotiva. The screenshots show the [current sample](docs/en/HelloJotiva.md) and its [checklist](docs/en/assets/hello-jotiva/Tomorrow.md).
 
 The features below describe the current source. See the release notes for what is available in each installer.
 
 ## Product film (1:14)
 
-[![Jotiva · Write at the speed of thought](docs/assets/films/jotiva-en.png)](website/assets/jotiva-en.mp4?raw=1)
+[![Watch Jotiva · Write at the speed of thought](docs/assets/films/jotiva-en.png)](https://lin037.github.io/jotiva/en/watch/)
 
-[Landscape · 16:9](website/assets/jotiva-en.mp4?raw=1) · [Portrait · 9:16](docs/assets/films/jotiva-portrait-en.mp4?raw=1) · [Credits](docs/assets/films/CREDITS.md)
+[Watch in landscape · 16:9](https://lin037.github.io/jotiva/en/watch/) · [Watch in portrait · 9:16](https://lin037.github.io/jotiva/en/watch/portrait/) · [Credits](docs/assets/films/CREDITS.md)
 
 ## Features
 
 ### 1. Window-Attached Quick Notes
 
-In the window you want to attach a note to, press `Option+Shift+Space` on macOS or `Alt+Shift+Space` on Windows / Linux. Use `Ctrl+Shift+Space` to create a global note.
+Press `Option+Shift+Space` on macOS or `Alt+Shift+Space` on Windows or X11 to attach a note to the current window. Use `Ctrl+Shift+Space` for a standalone note. On Wayland, use the tray menu.
 
-- **Start in the tray**. With [Start at login](docs/en/user-guide.md#startup-and-tray) enabled, Jotiva creates windows on demand when you open the workspace or use a shortcut.
-
+- **Start in the background.** Enable [Start at login](docs/en/user-guide.md#startup-and-tray) and set a global shortcut to open the workspace. The shortcut is unassigned by default.
 - **Window-specific notes.** Unpinned notes hide when you switch away and reappear when you return. They stay in the same place on screen when you move the window. You can attach several notes to one window. Press `Esc` to collapse a note or pin it to keep it above other windows.
 - **Jump from a note back to its window**: Press `Cmd+K` / `Ctrl+K` to search and filter by **All**, **Notes**, or **Workspace**. Selecting an attached note brings you straight back to its host window. If the window has closed, find its notes under **Window notes → Closed apps**.
-- **Keep writing in the main window**. Choose **Edit in main window** from the note menu to continue working in the same Markdown file.
+- **Reuse a note.** Choose **Edit in main window** to keep writing in the same file. To insert a note into another document, open **Reference notes** with `Cmd+Shift+Y` / `Ctrl+Shift+Y`, choose a note and press Enter.
 
 ### 2. AI Filing and Local Files
 
@@ -77,7 +87,8 @@ Jotiva edits standard `.md`, `.markdown`, and UTF-8 `.txt` files directly on dis
 Quick notes, workspace tabs, and standalone document windows share the same editor core: CodeMirror handles typing, IME input, and undo history, while Jotiva's Rust/Wasm engine parses Markdown incrementally in a background worker.
 
 - **Distraction-free Live Preview**: Markdown syntax reveals only inside the active block around your cursor and hides when you move away. Click directly into table cells to edit or tick checkboxes to update the file. Toggle full Markdown source anytime with `Cmd+/` or `Ctrl+/`.
-- **Complete technical writing toolkit**: Write inline and block LaTeX math, code blocks (wrapped or horizontally scrollable), theme-aware Mermaid diagrams (flowcharts, sequence diagrams, Gantt charts), collapsible headings, and a live document outline in one `.md` file.
+- **Math, diagrams and outlines.** Write inline and block LaTeX math, wrap long lines of code and fold sections from their headings. Mermaid flowcharts, sequence diagrams and Gantt charts follow the light or dark theme. Flowcharts can wrap to fit the editor width. Jump between sections with the outline.
+- **Preview tabs.** A single click opens a file in a reusable preview tab. Double-click or start editing to keep it open. Choose **Open in new window** to compare documents side by side.
 - **Long documents**. The editor updates the visible area first and keeps the scroll position, selection, and undo history when switching tabs. Enable typewriter mode to keep the caret near the middle while typing.
 - **Table widths.** Drag a header divider or focus it and use the arrow keys. Jotiva stores [column widths](docs/en/user-guide.md#table-widths) locally.
 - **Document export.** Preview page breaks before exporting [PDFs or paginated PNGs](docs/en/user-guide.md#export-pdf-and-images). Long PNGs have separate width and scale controls. Install the official Pandoc build to export [Word documents and LaTeX projects](docs/en/user-guide.md#export-word-and-latex).
@@ -93,12 +104,12 @@ Different folders need different asset layouts. Configure image behavior globall
 
 ---
 
-## Shareable Themes & Independent Typography
+## Themes and Typography
 
-Jotiva separates **color themes** from **personal typography settings** so switching themes never ruins your layout:
+Switching themes preserves your typography settings. Use an installed font or [import a TTF or OTF file](docs/en/user-guide.md#choose-and-import-writing-fonts) for use within Jotiva.
 
 - **Single-file CSS themes**: Switch between **Default**, **Ink and Steel**, **Material**, and **Blueprint** (light and dark modes), or import any `.css` theme file with live updates across open windows and terminals.
-- **Persistent reading & writing habits**: Base font size, writing font, H1–H6 heading scales, ruled paper, accent color, and **Global CSS tweaks** stay intact across any theme change.
+- **Typography and layout.** Set the base font size, writing font, H1–H6 scales, ruled paper and accent color. Global CSS tweaks also carry over when you change themes.
 
 ---
 

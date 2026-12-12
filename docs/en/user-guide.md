@@ -1,6 +1,6 @@
 # Jotiva User Guide
 
-[Project Home](../../README.en.md) · [Shortcuts](shortcuts.md) · [Themes](themes.md) · [简体中文](../user-guide.md)
+[Website](https://lin037.github.io/jotiva/en/) · [Product film](https://lin037.github.io/jotiva/en/watch/) · [GitHub](../../README.en.md) · [Shortcuts](shortcuts.md) · [Themes](themes.md) · [简体中文](../user-guide.md)
 
 Jotiva edits local Markdown (`.md`, `.markdown`) and UTF-8 plain text (`.txt`) files directly on your disk. It is built around five core capabilities for everyday technical and note-taking workflows:
 - **Window-Attached Quick Notes**: Pin notes right beside the app window you are working in—they hide when you switch away and reappear when you return;
