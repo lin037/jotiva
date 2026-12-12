@@ -40,7 +40,6 @@
     border-radius: calc(var(--jot-radius) - 2px);
     color: var(--jot-color-muted);
     font-weight: var(--jot-weight-medium);
-    transition: background-color .12s ease, color .12s ease;
   }
   .image-choice-tabs .image-check:hover:not(:has(> input:checked)) { color: var(--jot-color-text); }
   .image-choice-tabs .image-check:has(> input:checked) {

@@ -1,0 +1,31 @@
+/* Theme variables inherit into the editor. Only animate the surrounding UI.
+   Never delay dismissal or move the target under the pointer. */
+@layer jot-ui {
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes jot-reveal {
+      from { opacity: .8; }
+    }
+
+    :is(.settings-tab, .document-tab, .icon-button, .sheet-actions .jot-button,
+        .library-tabs button, .image-choice-tabs .image-check) {
+      transition: background-color var(--jot-motion-control, 80ms) var(--jot-motion-easing, ease-out);
+    }
+
+    .workspace-search > .note-browser:not([hidden]),
+    .quick-input-popup:popover-open,
+    .quick-view .spotlight,
+    .sheet[open] {
+      animation: jot-reveal var(--jot-motion-popup, 100ms) var(--jot-motion-easing, ease-out);
+    }
+
+    .settings-page:not([hidden]),
+    .library-sidebar:not([hidden]),
+    .workspace-inspector:not([hidden]) {
+      animation: jot-reveal var(--jot-motion-panel, 120ms) var(--jot-motion-easing, ease-out);
+    }
+
+    .error:not([hidden]):not(:empty) {
+      animation: jot-reveal var(--jot-motion-feedback, 150ms) var(--jot-motion-easing, ease-out);
+    }
+  }
+}

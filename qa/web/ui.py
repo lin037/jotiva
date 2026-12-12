@@ -2,6 +2,7 @@
 import argparse
 
 from cases.images import check_image_settings_and_picker
+from cases.motion import verify_motion
 from cases.quick_note import verify_cover_action, verify_folded_actions, verify_quick_appearance, verify_quick_search_chrome
 from cases.settings import verify_associations, verify_filing_settings, verify_language, verify_startup, verify_settings_help, verify_shortcut_settings
 from cases.table_widths import verify_table_widths
@@ -52,6 +53,7 @@ if __name__ == "__main__":
                 verify_quick_search_chrome(browser, url)
                 verify_quick_appearance(browser, url)
                 verify_folded_actions(browser, url)
+                verify_motion(browser, url)
                 verify_cover_action(browser, url)
                 verify_language(browser, url)
                 verify_startup(browser, url)
