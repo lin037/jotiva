@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type ThemePreset = "default" | "ink" | "material" | "blueprint";
 export type ThemeMode = "system" | "light" | "dark";
-export type WritingFont = "system" | "serif" | "mono";
+export type WritingFont = "system" | "serif" | "mono" | "maple" | "kai" | "georgia" | "jetbrains" | { imported: string };
 export type HeadingScale = [number, number, number, number, number, number];
 
 export interface EditingPreferences {

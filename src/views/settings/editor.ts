@@ -1,6 +1,7 @@
+import { installFont, listFonts, removeFont } from "../../appearance/fonts";
 import { field, select } from "./controls";
 import { t, bindLabel, localized } from "../../i18n";
-import type { EditingPreferences, HeadingScale, WritingFont } from "../../api/settings";
+import type { EditingPreferences, HeadingScale } from "../../api/settings";
 import { currentAppearance, defaultHeadingScale } from "../../appearance/preferences";
 import { button, disclosureSummary, element, report } from "../../ui/dom";
 import { helpTip, withHelp } from "../../ui/help-tip";
@@ -8,9 +9,50 @@ import { helpTip, withHelp } from "../../ui/help-tip";
 export type EditingPatch = Partial<EditingPreferences> | ((value: EditingPreferences) => Partial<EditingPreferences>);
 
 export function mountEditorSettings(page: HTMLElement, change: (patch: EditingPatch) => Promise<unknown>) {
-  const family = select<WritingFont>("writing-font", [["system", localized("系统字体")], ["serif", localized("衬线")], ["mono", localized("等宽")]], font => change({ font }));
+  const family = select<string>("writing-font", [
+    ["system", localized("系统字体")], ["serif", localized("衬线")], ["mono", localized("等宽")],
+    ["maple", "Maple Mono"], ["jetbrains", "JetBrains Mono"], ["kai", localized("楷体")], ["georgia", "Georgia"],
+  ], key => change({ font: key.startsWith("local-") ? { imported: key.slice(6) } : key as Extract<EditingPreferences["font"], string> }));
+  const picker = element("input");
+  picker.type = "file";
+  picker.accept = ".ttf,.otf";
+  picker.hidden = true;
+  const add = button(localized("导入字体…"), () => picker.click());
+  const remove = button(localized("移除字体"), async () => {
+    const key = family.value;
+    if (!key.startsWith("local-")) return;
+    await change({ font: "system" });
+    await removeFont(key.slice(6));
+    await refreshFonts("system");
+  });
+  remove.hidden = true;
+  const count = family.length;
+  async function refreshFonts(selected?: string) {
+    const stored = await listFonts();
+    family.length = count;
+    for (const { id, name } of stored) family.add(new Option(name, "local-" + id));
+    const font = currentAppearance().editing.font;
+    family.value = selected ?? (typeof font === "string" ? font : "local-" + font.imported);
+    remove.hidden = !family.value.startsWith("local-");
+  }
+  void refreshFonts().catch(report);
+  picker.onchange = async () => {
+    const file = picker.files?.[0];
+    if (!file) return;
+    add.disabled = true;
+    try {
+      const id = await installFont(file);
+      await refreshFonts("local-" + id);
+      await change({ font: { imported: id } });
+    } catch {
+      report(t("无法导入字体，请检查 TTF 或 OTF 文件及可用空间。"));
+    } finally {
+      picker.value = "";
+      add.disabled = false;
+    }
+  };
   const editing = element("section", "settings-group");
-  editing.append(element("h2", undefined, localized("正文")), field(localized("正文字体"), family, family.id));
+  editing.append(element("h2", undefined, localized("正文")), field(localized("正文字体"), [family, picker, add, remove], family.id));
   const behavior = element("section", "settings-group");
   behavior.append(element("h2", undefined, localized("编辑器偏好")));
   const toggles = [
@@ -76,7 +118,8 @@ export function mountEditorSettings(page: HTMLElement, change: (patch: EditingPa
   page.append(editing, headings, behavior);
 
   return (value: EditingPreferences) => {
-    family.value = value.font;
+    family.value = typeof value.font === "string" ? value.font : "local-" + value.font.imported;
+    remove.hidden = !family.value.startsWith("local-");
     for (const [key, input] of checkboxes) input.checked = key === "previewTabs" ? value[key] !== false : value[key];
     const scale = value.headingScale ?? defaultHeadingScale;
     levels.forEach((input, i) => {
