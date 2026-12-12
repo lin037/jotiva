@@ -39,11 +39,11 @@
 
 下文介绍当前源码中的功能。安装包可用功能以对应的发布说明为准。
 
-## 产品演示（2 分 06 秒）
+## 产品演示（1 分 14 秒）
 
-https://github.com/user-attachments/assets/ea493f74-81ef-4c1c-a88b-c0b335f949dd
+[![Jotiva · 让书写跟上思考](docs/assets/films/jotiva.png)](website/assets/jotiva.mp4?raw=1)
 
-<sub>素材署名：[Gymnopédie No. 1](https://incompetech.com/music/royalty-free/index.html?Search=Search&isrc=USUAN1100787)（Erik Satie 作曲、Kevin MacLeod 演奏，有剪辑及混音），Boat Under The Bridge（Hendrick Tomas，调色及裁剪），均按原片署名标注为 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。音效来自 [Kenney](https://kenney.nl/assets/interface-sounds) 和 Joseph Sardin（BigSoundBank）。</sub>
+[横屏版 · 16:9](website/assets/jotiva.mp4?raw=1) · [竖屏版 · 9:16](docs/assets/films/jotiva-portrait.mp4?raw=1) · [素材署名](docs/assets/films/CREDITS.md)
 
 ## 主要功能
 

@@ -39,11 +39,11 @@
 
 The features below describe the current source. See the release notes for what is available in each installer.
 
-## Product Demo (2:06)
+## Product film (1:14)
 
-https://github.com/user-attachments/assets/ea493f74-81ef-4c1c-a88b-c0b335f949dd
+[![Jotiva · Write at the speed of thought](docs/assets/films/jotiva-en.png)](website/assets/jotiva-en.mp4?raw=1)
 
-<sub>Chinese on-screen text. Credits: [Gymnopédie No. 1](https://incompetech.com/music/royalty-free/index.html?Search=Search&isrc=USUAN1100787) (Erik Satie, performed by Kevin MacLeod, excerpted and mixed) and Boat Under The Bridge (Hendrick Tomas, cropped and color adjusted) are credited in the original video under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Sound effects by [Kenney](https://kenney.nl/assets/interface-sounds) and Joseph Sardin (BigSoundBank).</sub>
+[Landscape · 16:9](website/assets/jotiva-en.mp4?raw=1) · [Portrait · 9:16](docs/assets/films/jotiva-portrait-en.mp4?raw=1) · [Credits](docs/assets/films/CREDITS.md)
 
 ## Features
 
