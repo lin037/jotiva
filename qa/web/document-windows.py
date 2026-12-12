@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 import shutil
 import tempfile
+import time
 
 from playwright.sync_api import expect
 
@@ -66,12 +67,13 @@ def insert(page, text, at):
 
 
 def saved(page, text):
-    try:
-        page.wait_for_function("async text => (await fixtureNote('read', {id:1})).markdown === text", arg=text)
-    except Exception:
-        print("Expected", text, "but saved / visible / status are",
-              records[1], page.evaluate("[document.querySelector('.cm-content').innerText,document.querySelector('[role=status]').innerText]"))
-        raise
+    # An async wait_for_function predicate can return a truthy Promise resolving to false.
+    # Check the shared store directly, letting Playwright dispatch saves from either window.
+    deadline = time.monotonic() + 9
+    while records[1]["markdown"] != text:
+        if time.monotonic() >= deadline:
+            raise AssertionError(("Expected saved text", text, "but got", records[1]))
+        page.wait_for_timeout(20)
 
 
 def visible(page, text):
