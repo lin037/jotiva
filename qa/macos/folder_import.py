@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from .harness import HERE, TARGET, build_test_app, launch, stage
+from .harness import HERE, TARGET, build_test_app, external_paths, launch, stage
 
 
 def exercise(work):
@@ -58,7 +58,7 @@ def exercise(work):
             assert (directory / source.name).read_bytes() == contents
             if name == "nested":
                 assert (directory / "外部文件 (2).md").read_bytes() == contents
-        assert all(json.loads(note.read_bytes()).get("file") != str(source) for note in (data / "notes").glob("[0-9]*.json"))
+        assert source.resolve() not in external_paths(data / "notes")
         assert source.read_bytes() == contents
         print("Native directory drop registered the original root. File drops and Cmd+V opened four distinct copies.")
         print("The open document followed an in-place edit and two atomic replacements without refocusing.")

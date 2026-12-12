@@ -100,6 +100,16 @@ def launch(binary):
             app.wait(timeout=10)
 
 
+def external_paths(notes):
+    """Numbered records supersede entries in the compact recent-file index."""
+    index = notes / "recent-files-v1.json"
+    paths = {row["id"]: row["path"] for row in json.loads(index.read_bytes())} if index.exists() else {}
+    for entry in notes.glob("*.json"):
+        if entry.stem.isdecimal():
+            paths[int(entry.stem)] = json.loads(entry.read_bytes()).get("file")
+    return {Path(path).resolve() for path in paths.values() if path}
+
+
 def record_markdown(path):
     try:
         record = json.loads(path.read_bytes())

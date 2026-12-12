@@ -94,8 +94,8 @@ def exercise(work, server):
                    for rule in image_settings["config"]["rules"])
         assert sorted(profile["method"] for profile in image_settings["config"]["uploads"]) == ["multipart", "put"]
         assert "endpoint" not in image_settings["config"]
+        stage(data, app, "conflict-edit")
         disk.write_text("preserve-this-disk-version")
-        (root / "changed.md").touch()
         uploaded = stage(data, app, "storage-archive")
         original = Path(uploaded["path"])
         assert original.parent.samefile(data / "notes/inbox")

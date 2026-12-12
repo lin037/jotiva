@@ -84,6 +84,7 @@ impl Notes {
         &mut self,
         numbered: &[(NoteId, PathBuf)],
         records: &mut Vec<StoredNote>,
+        retired: &mut Vec<(NoteId, String)>,
     ) {
         let path = self.folder.join(INDEX);
         let Ok(mut recent) = load(&path) else {
@@ -97,20 +98,21 @@ impl Notes {
             self.next_id = self.next_id.max(row.id + 1);
         }
         recent.retain(|row| !ids.contains(&row.id));
-        let mut encoded = HashMap::new();
-        let candidates: Vec<_> = records
-            .iter()
-            .filter_map(|record| {
-                let row = RecentFile::candidate(record)?;
-                let bytes = record.encoded_metadata().ok()?;
-                check_markdown(&self.metadata_path(row.id), &bytes).ok()?;
-                encoded.insert(row.id, bytes);
-                Some(row)
-            })
-            .collect();
+        // Validate independent records in parallel before committing a single index.
+        let candidates = restore::batches(records, records.len() > LIMIT, |batch| {
+            batch
+                .iter()
+                .filter_map(|record| {
+                    let row = RecentFile::candidate(record)?;
+                    let bytes = record.encoded_metadata().ok()?;
+                    check_markdown(&self.metadata_path(row.id), &bytes).ok()?;
+                    Some((row, bytes))
+                })
+                .collect()
+        });
         if previous != recent.len() || !candidates.is_empty() {
             let mut merged = recent.clone();
-            merged.extend(candidates);
+            merged.extend(candidates.iter().map(|(row, _)| row.clone()));
             merged.sort_unstable_by_key(|row| std::cmp::Reverse((row.updated, row.id)));
             merged.truncate(LIMIT);
             // Reserve retired IDs and commit the index before removing only
@@ -119,16 +121,21 @@ impl Notes {
                 .and_then(|()| write_json(&path, &merged))
                 .is_ok()
             {
-                records.retain(|row| {
-                    let Some(bytes) = encoded.get(&row.note.id) else {
-                        return true;
-                    };
-                    if remove_matching(&self.metadata_path(row.note.id), bytes).is_err() {
-                        return true;
+                // Only the bounded set still in the index can be opened under its
+                // old ID. Reserve all other IDs above and retire their files later.
+                let live: HashSet<_> = merged.iter().map(|row| row.id).collect();
+                let mut indexed = HashSet::new();
+                for (row, bytes) in candidates {
+                    if !live.contains(&row.id) {
+                        retired.push((row.id, bytes));
+                    } else if remove_matching(&self.metadata_path(row.id), &bytes).is_err() {
+                        continue;
+                    } else {
+                        restore::invalidate(self.restore_cache.as_deref(), row.id);
                     }
-                    restore::invalidate(self.restore_cache.as_deref(), row.note.id);
-                    false
-                });
+                    indexed.insert(row.id);
+                }
+                records.retain(|row| !indexed.contains(&row.note.id));
                 let remaining: HashSet<_> = records.iter().map(|row| row.note.id).collect();
                 merged.retain(|row| !remaining.contains(&row.id));
                 recent = merged;
@@ -136,6 +143,14 @@ impl Notes {
         }
         records.extend(recent.iter().map(RecentFile::snapshot));
         self.recent_files = Some(recent);
+    }
+
+    pub(crate) fn remove_retired(&self, id: NoteId, expected: &str) -> io::Result<()> {
+        if !self.records.contains_key(&id) {
+            remove_matching(&self.metadata_path(id), expected)?;
+            restore::invalidate(self.restore_cache.as_deref(), id);
+        }
+        Ok(())
     }
 
     pub(super) fn register_file(&mut self, note: &Note) -> io::Result<()> {
@@ -251,6 +266,57 @@ mod tests {
             "other text"
         );
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn retired_metadata_requires_a_committed_index_and_an_exact_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("notes");
+        let notes = Notes::load(root.clone()).unwrap();
+        for id in 1..=LIMIT as u64 + 2 {
+            let file = dir.path().join(format!("{id}.md"));
+            fs::write(&file, "kept").unwrap();
+            let note = Note {
+                id,
+                file: Some(file),
+                source: "Jotiva".into(),
+                name: None,
+                location: None,
+                origin: None,
+                markdown: "kept".into(),
+                version: 1,
+                updated: id,
+            };
+            fs::write(
+                notes.metadata_path(id),
+                serde_json::to_vec(&note.record(true)).unwrap(),
+            )
+            .unwrap();
+        }
+        drop(notes);
+
+        let (notes, work) = Notes::load_cached(root.clone(), None).unwrap();
+        assert_eq!(work.retired.len(), 2);
+        assert_eq!(load(&root.join(INDEX)).unwrap().len(), LIMIT);
+        assert!(notes.metadata_path(1).exists());
+        assert!(notes.metadata_path(2).exists());
+        drop(notes);
+
+        // Simulate an interruption after the index commit, then an external change
+        // after a new cleanup pass has already selected its candidates.
+        let (notes, work) = Notes::load_cached(root.clone(), None).unwrap();
+        assert_eq!(work.retired.len(), 2);
+        fs::write(notes.metadata_path(1), "edited metadata").unwrap();
+        for (id, bytes) in work.retired {
+            assert_eq!(notes.remove_retired(id, &bytes).is_ok(), id == 2);
+        }
+        assert_eq!(
+            fs::read_to_string(notes.metadata_path(1)).unwrap(),
+            "edited metadata"
+        );
+        assert!(!notes.metadata_path(2).exists());
+        assert_eq!(fs::read_to_string(dir.path().join("2.md")).unwrap(), "kept");
+        assert!(notes.next_id > LIMIT as u64 + 2);
     }
 
     #[test]

@@ -71,8 +71,9 @@ pub(crate) fn run() {
                 .app_cache_dir()
                 .ok()
                 .map(|dir| dir.join("note-records-v1"));
+            let (notes, pending) = Notes::load_cached(data.join("notes"), cache)?;
             app.manage(crate::library::Library::new(crate::library::LibraryData {
-                notes: Notes::load_cached(data.join("notes"), cache)?,
+                notes,
                 workspace: workspace::Workspace::load(data.join("workspace.json"))?,
                 folders: Folders::load(data.join("folders.json"))?,
                 images: images::Images::load(data.join("images.json"))?,
@@ -121,6 +122,37 @@ pub(crate) fn run() {
                 .shortcut_error = error;
             tray(app.handle())?;
             windows::main(app.handle())?;
+            if !pending.legacy.is_empty() || !pending.retired.is_empty() {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    // Keep fsync off the single library thread. Revalidate under its
+                    // exclusive access before publishing each staged record.
+                    for (id, bytes) in pending.retired {
+                        if desktop::quitting(&handle) {
+                            return;
+                        }
+                        if let Err(err) =
+                            handle.library(|data| data.notes.remove_retired(id, &bytes))
+                        {
+                            eprintln!("已保留外部文档记录 {id}：{err}");
+                        }
+                    }
+                    for job in pending.legacy {
+                        if desktop::quitting(&handle) {
+                            break;
+                        }
+                        let Some((path, bytes)) = handle.library(|data| job.prepare(&data.notes))
+                        else {
+                            continue;
+                        };
+                        if let Err(err) = storage::stage_atomic(&path, &bytes).and_then(|staged| {
+                            handle.library(|data| job.publish(&data.notes, staged))
+                        }) {
+                            eprintln!("无法精简文档记录 {}：{err}", path.display());
+                        }
+                    }
+                });
+            }
             updates::start(app.handle());
             local_filing::start(app.handle());
             // Start one light shell during launch. Its normal idle timeout also

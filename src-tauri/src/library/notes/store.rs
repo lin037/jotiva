@@ -1,13 +1,69 @@
 use super::record::{StoredNote, body_hash, file_stamp, read_markdown};
 use super::*;
 
+#[derive(Default)]
+pub(crate) struct Maintenance {
+    pub(crate) legacy: Vec<Compaction>,
+    pub(crate) retired: Vec<(NoteId, String)>,
+}
+
+// A legacy JSON record may contain the only copy of a document. Schedule only
+// verified duplicates, retaining the two file identities and no Markdown.
+pub(crate) struct Compaction {
+    id: NoteId,
+    version: u64,
+    record_stamp: u64,
+    disk_stamp: u64,
+}
+
+impl Compaction {
+    pub(crate) fn prepare(&self, notes: &Notes) -> Option<(PathBuf, Vec<u8>)> {
+        let note = &notes.records.get(&self.id)?.note;
+        if note.version != self.version || notes.unavailable.contains_key(&self.id) {
+            return None;
+        }
+        Some((
+            notes.metadata_path(self.id),
+            serde_json::to_vec(&note.record(true)).ok()?,
+        ))
+    }
+
+    pub(crate) fn publish(&self, notes: &Notes, staged: tempfile::TempPath) -> io::Result<()> {
+        let Some(entry) = notes.records.get(&self.id) else {
+            return Ok(());
+        };
+        let path = notes.metadata_path(self.id);
+        if entry.note.version == self.version
+            && !notes.unavailable.contains_key(&self.id)
+            && entry.note.disk_path().and_then(file_stamp) == Some(self.disk_stamp)
+            && file_stamp(&path) == Some(self.record_stamp)
+        {
+            staged.persist(path).map_err(|err| err.error)?;
+            restore::invalidate(notes.restore_cache.as_deref(), self.id);
+        }
+        Ok(())
+    }
+}
+
 impl Notes {
     #[cfg(test)]
     pub fn load(folder: PathBuf) -> io::Result<Self> {
-        Self::load_cached(folder, None)
+        let (notes, pending) = Self::load_cached(folder, None)?;
+        for (id, bytes) in pending.retired {
+            notes.remove_retired(id, &bytes)?;
+        }
+        for job in pending.legacy {
+            if let Some((path, bytes)) = job.prepare(&notes) {
+                job.publish(&notes, crate::storage::stage_atomic(&path, &bytes)?)?;
+            }
+        }
+        Ok(notes)
     }
 
-    pub fn load_cached(folder: PathBuf, restore_cache: Option<PathBuf>) -> io::Result<Self> {
+    pub fn load_cached(
+        folder: PathBuf,
+        restore_cache: Option<PathBuf>,
+    ) -> io::Result<(Self, Maintenance)> {
         fs::create_dir_all(&folder)?;
         if !fs::symlink_metadata(&folder)?.is_dir() {
             return Err(io::Error::other("便签存储目录已被替换"));
@@ -90,8 +146,9 @@ impl Notes {
             .as_deref()
             .and_then(|dir| restore::directory(dir, records.len()));
         let mut restored = restore::read(&records, notes.restore_cache.as_deref());
-        notes.restore_external_files(&records, &mut restored);
-        let restored = notes.hydrate_records(restored);
+        let mut pending = Maintenance::default();
+        notes.restore_external_files(&records, &mut restored, &mut pending.retired);
+        let restored = notes.hydrate_records(restored, &mut pending.legacy);
         notes.restore_notes(restored)?;
         // A crash after committing metadata may leave our staging hard link.
         for (id, stage) in stages {
@@ -119,10 +176,14 @@ impl Notes {
         }
         let origins = notes.origins();
         notes.bindings.retain(|origin, _| origins.contains(origin));
-        Ok(notes)
+        Ok((notes, pending))
     }
 
-    fn hydrate_records(&mut self, mut records: Vec<StoredNote>) -> Vec<Note> {
+    fn hydrate_records(
+        &mut self,
+        mut records: Vec<StoredNote>,
+        pending: &mut Vec<Compaction>,
+    ) -> Vec<Note> {
         self.relink_legacy_inbox(&mut records);
         let files = restore::batches(&records, records.len() > 64, |batch| {
             batch
@@ -154,14 +215,20 @@ impl Notes {
                     if changed {
                         note.version += 1;
                     }
-                    // Only compact a legacy snapshot after checking that it matches the file.
-                    // A differing legacy snapshot remains available if the file disappears.
-                    let needs_write = if disk_hash.is_some() {
-                        changed
-                    } else {
-                        !changed
-                    };
-                    if needs_write {
+                    // Persist actual revision changes before accepting edits. A matching
+                    // legacy copy can wait until after the main window has been created.
+                    if disk_hash.is_none() && !changed {
+                        if let (Some(disk_stamp), Some(record_stamp)) =
+                            (stamp, file_stamp(&self.metadata_path(note.id)))
+                        {
+                            pending.push(Compaction {
+                                id: note.id,
+                                version: note.version,
+                                disk_stamp,
+                                record_stamp,
+                            });
+                        }
+                    } else if disk_hash.is_some() && changed {
                         if let Err(error) = self.write_record(&note, true) {
                             eprintln!("无法更新便签 {} 的文档记录：{error}", note.id);
                         } else {

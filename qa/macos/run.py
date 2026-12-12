@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from .harness import HERE, PROJECT, TARGET, build_test_app, record_markdown
+from .harness import HERE, PROJECT, TARGET, build_test_app, external_paths, record_markdown
 
 WARM_SAMPLES = 12
 
@@ -156,10 +156,10 @@ def exercise(work, application, data, quick_key, smoke):
         subprocess.run([work / "file-drag", str(folder_target["x"]), str(folder_target["y"]), str(source)], check=True, timeout=8)
         initial = wait("ready", timeout=28)
         assert (workspace / source.name).read_text() == source.read_text()
-        opened_paths = {doc["file"] for entry in note_files() if (doc := json.loads(entry.read_bytes())).get("file")}
-        assert str((workspace / source.name).resolve()) in opened_paths and str(source.resolve()) not in opened_paths
+        opened_paths = external_paths(notes)
+        assert (workspace / source.name).resolve() in opened_paths and source.resolve() not in opened_paths, opened_paths
         for file in dragged:
-            assert str(file.resolve()) in opened_paths and file.read_text() == "native file drag " + file.name
+            assert file.resolve() in opened_paths and file.read_text() == "native file drag " + file.name
         assert not removed.exists()
         assert document.read_text() == "preserve-this-disk-version"
         assert initial["outlinePassed"]

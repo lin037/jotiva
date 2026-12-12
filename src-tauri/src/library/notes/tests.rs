@@ -949,3 +949,53 @@ fn offline_disappearance_without_a_snapshot_is_listed_and_forgetting_retires_id(
     assert!(notes.open_file(&moved).unwrap() > id);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn deferred_compaction_preserves_newer_edits_and_recovery_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("notes");
+    let mut notes = Notes::load(root.clone()).unwrap();
+    let file = dir.path().join("external.md");
+    fs::write(&file, "legacy copy").unwrap();
+    let id = notes.open_file(&file).unwrap();
+    let path = notes.metadata_path(id);
+    write_json(&path, &notes.note(id).unwrap()).unwrap();
+    drop(notes);
+    let original = fs::read(&path).unwrap();
+
+    // Closing immediately can abandon a queued job. A restart must discover it again.
+    let (_, first) = Notes::load_cached(root.clone(), None).unwrap();
+    assert_eq!(first.legacy.len(), 1);
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let (notes, pending) = Notes::load_cached(root.clone(), None).unwrap();
+    let job = &pending.legacy[0];
+    let stage = |notes: &Notes, job: &store::Compaction| {
+        let (target, bytes) = job.prepare(notes).unwrap();
+        assert_eq!(target, path);
+        crate::storage::stage_atomic(&target, &bytes).unwrap()
+    };
+    let staged = stage(&notes, job);
+    let temporary = staged.to_path_buf();
+    fs::write(&file, "changed outside").unwrap();
+    job.publish(&notes, staged).unwrap();
+    assert!(!temporary.exists());
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "changed outside");
+    fs::write(&file, "legacy copy").unwrap();
+
+    // Change just the JSON after staging. The writer must not undo that change.
+    let (reopened, pending) = Notes::load_cached(root.clone(), None).unwrap();
+    let staged = stage(&reopened, &pending.legacy[0]);
+    fs::write(&path, "new metadata").unwrap();
+    pending.legacy[0].publish(&reopened, staged).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new metadata");
+
+    fs::write(&path, original).unwrap();
+    let (mut fresh, pending) = Notes::load_cached(root.clone(), None).unwrap();
+    let staged = stage(&fresh, &pending.legacy[0]);
+    fresh.save(id, 1, "saved in editor".into()).unwrap();
+    let saved = fs::read(&path).unwrap();
+    pending.legacy[0].publish(&fresh, staged).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "saved in editor");
+}
