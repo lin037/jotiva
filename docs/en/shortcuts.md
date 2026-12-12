@@ -16,6 +16,7 @@ A **mouse-free workflow** is a core part of Jotiva. Below are all default shortc
 
 | Action | macOS | Windows / Linux |
 | --- | --- | --- |
+| Open workspace (global) | Unassigned | Unassigned |
 | Open Quick Note (global) | `Control+Shift+Space` | `Ctrl+Shift+Space` |
 | New note attached to the current app | `Option+Shift+Space` | `Alt+Shift+Space` |
 | Find notes and documents within Jotiva | `⌘K` | `Ctrl+K` |

@@ -5,60 +5,32 @@ use crate::{desktop, i18n, images, menus, platform, storage, terminal, updates, 
 use std::sync::Mutex;
 
 use crate::library::{folders::Folders, notes::Notes, workspace};
-use crate::settings::{Settings, appearance::Appearance, filing::Filing, shortcuts::Action};
-use tauri::{
-    AppHandle, Manager, RunEvent, WindowEvent,
-    menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
-};
+use crate::settings::{Settings, appearance::Appearance, filing::Filing};
+use tauri::{Manager, RunEvent, WindowEvent};
 
-use crate::commands::workspace::open_settings;
-pub(crate) struct TrayLabels(pub(crate) Vec<(MenuItem<tauri::Wry>, &'static str)>);
+const LOGIN_ARG: &str = "--autostart";
 
-fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let menu = Menu::new(app)?;
-    let mut labels = Vec::new();
-    for (id, source) in [
-        ("open-main", "打开 Jotiva"),
-        ("new-quick", "新建全局便签"),
-        ("search", "查找便签和文档"),
-        ("standalone", "为当前应用新建贴靠便签"),
-        ("dock", "靠边收起 / 展开"),
-        ("open-settings", "设置…"),
-        ("quit", "退出 Jotiva"),
-    ] {
-        let item = MenuItem::with_id(app, id, i18n::t(source), true, None::<&str>)?;
-        menu.append(&item)?;
-        labels.push((item, source));
-    }
-    app.manage(TrayLabels(labels));
-    TrayIconBuilder::new()
-        .icon(tauri::include_image!("icons/tray.png"))
-        .icon_as_template(true)
-        .tooltip("Jotiva")
-        .menu(&menu)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open-main" => desktop::report(desktop::open_main(app, None)),
-            "new-quick" => desktop::report(desktop::dock::perform(app, Action::Quick)),
-            "search" => desktop::report(desktop::dock::perform(app, Action::Search)),
-            "standalone" => desktop::report(desktop::dock::perform(app, Action::Standalone)),
-            "dock" => desktop::report(desktop::dock::perform(app, Action::Dock)),
-            "open-settings" => desktop::report(open_settings(app, None)),
-            "quit" => desktop::report(desktop::request_quit(app)),
-            _ => {}
-        })
-        .build(app)?;
-    Ok(())
+pub(crate) fn background_login<A: AsRef<std::ffi::OsStr>>(
+    args: impl IntoIterator<Item = A>,
+    has_documents: bool,
+) -> bool {
+    !has_documents && args.into_iter().any(|arg| arg.as_ref() == LOGIN_ARG)
 }
 
 pub(crate) fn run() {
     let mut startup_files = crate::platform::Native::startup_files();
+    let background = background_login(std::env::args_os().skip(1), !startup_files.is_empty());
     let builder = crate::platform::Native::app_builder()
         .register_asynchronous_uri_scheme_protocol("asset", images::serve)
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(LOGIN_ARG)
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .menu(menus::build)
         .on_menu_event(menus::handle)
-        .setup(|app| {
+        .setup(move |app| {
             let data = storage::library_path(&app.path().app_data_dir()?)?;
             app.manage(storage::lock_library(&data)?);
             let local_data = app
@@ -120,8 +92,20 @@ pub(crate) fn run() {
                 .lock()
                 .unwrap()
                 .shortcut_error = error;
-            tray(app.handle())?;
-            windows::main(app.handle())?;
+            // A failed tray must never leave an invisible process at login.
+            let foreground = match desktop::tray::restore(app.handle()) {
+                Ok(()) => !background,
+                Err(error) => {
+                    eprintln!("Jotiva tray: {error}");
+                    true
+                }
+            };
+            if foreground {
+                windows::main(app.handle())?;
+            } else {
+                #[cfg(target_os = "macos")]
+                desktop::tray::set_background(app.handle(), true);
+            }
             if !pending.legacy.is_empty() || !pending.retired.is_empty() {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn_blocking(move || {
@@ -155,13 +139,15 @@ pub(crate) fn run() {
             }
             updates::start(app.handle());
             local_filing::start(app.handle());
-            // Start one light shell during launch. Its normal idle timeout also
-            // applies before the first capture and no editor Worker starts here.
-            desktop::report(
-                windows::quick(app.handle())
-                    .map(|_| ())
-                    .map_err(|error| error.to_string()),
-            );
+            if foreground {
+                // Start one light shell during launch. Its normal idle timeout also
+                // applies before the first capture and no editor Worker starts here.
+                desktop::report(
+                    windows::quick(app.handle())
+                        .map(|_| ())
+                        .map_err(|error| error.to_string()),
+                );
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -194,6 +180,8 @@ pub(crate) fn run() {
                 if window.label() == windows::MAIN {
                     window.state::<terminal::Terminal>().shutdown();
                 }
+                #[cfg(target_os = "macos")]
+                desktop::tray::window_destroyed(window.app_handle(), window.label());
                 desktop::window_destroyed(window.app_handle(), window.label());
                 let _ = menus::window_destroyed(window.app_handle(), window.label());
                 Native::clear_sources(window.label());
@@ -248,4 +236,17 @@ pub(crate) fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_unattended_login_defers_windows() {
+        assert!(background_login([LOGIN_ARG], false));
+        assert!(!background_login([LOGIN_ARG, "note.md"], true));
+        assert!(!background_login(["--autostart.md"], false));
+        assert!(!background_login(std::iter::empty::<String>(), false));
+    }
 }

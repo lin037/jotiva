@@ -49,11 +49,22 @@ pub const MAIN: &str = "main";
 pub const SETTINGS: &str = "settings";
 pub const QUICK: &str = "quick";
 
+// Only independent, minimizable windows need a Dock or taskbar entry.
+pub(crate) fn uses_taskbar(label: &str) -> bool {
+    matches!(label, MAIN | SETTINGS) || document_id(label).is_some()
+}
+
+fn show_standard(window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    crate::desktop::tray::set_background(window.app_handle(), false);
+    window.show()?;
+    window.set_focus()
+}
+
 pub(crate) fn export_renderer(app: &AppHandle, label: &str) -> tauri::Result<()> {
     builder(app, label)
         .visible(false)
         .focused(false)
-        .skip_taskbar(true)
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         .inner_size(1000.0, 900.0)
         .build()
@@ -103,7 +114,12 @@ impl NoteSize {
 
 pub fn main(app: &AppHandle) -> tauri::Result<()> {
     let window = match app.get_webview_window(MAIN) {
-        Some(window) => window,
+        Some(window) => {
+            if window.is_minimized()? {
+                window.unminimize()?;
+            }
+            window
+        }
         None => builder(app, MAIN)
             .title("Jotiva")
             .inner_size(940.0, 640.0)
@@ -112,8 +128,7 @@ pub fn main(app: &AppHandle) -> tauri::Result<()> {
             .build()?,
     };
     crate::platform::Native::prepare_caption(&window)?;
-    window.show()?;
-    window.set_focus()
+    show_standard(&window)
 }
 
 pub fn document_id(label: &str) -> Option<NoteId> {
@@ -134,13 +149,13 @@ pub fn document(app: &AppHandle, id: NoteId, title: &str, name_on_open: bool) ->
     };
     window.unminimize()?;
     crate::platform::Native::prepare_caption(&window)?;
-    window.show()?;
-    window.set_focus()
+    show_standard(&window)
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SettingsSection {
+    Startup,
     Updates,
     Appearance,
     Editor,
@@ -182,9 +197,7 @@ pub fn settings(app: &AppHandle, section: Option<SettingsSection>) -> tauri::Res
     {
         crate::platform::Native::center_over(&window, &main)?;
     }
-    window.show()?;
-
-    window.set_focus()
+    show_standard(&window)
 }
 
 pub fn picker_owner(label: &str) -> Option<(NoteId, &str)> {
@@ -432,6 +445,21 @@ fn position(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_ordinary_windows_keep_a_taskbar_entry() {
+        for label in [MAIN, SETTINGS, "document-43"] {
+            assert!(uses_taskbar(label), "{label}");
+        }
+        for label in [
+            QUICK,
+            &note_label(43),
+            "attach-43-main",
+            crate::exports::RENDERER_LABEL_PREFIX,
+        ] {
+            assert!(!uses_taskbar(label), "{label}");
+        }
+    }
 
     #[test]
     fn new_note_fits_beside_a_folded_origin_even_at_the_right_screen_edge() {

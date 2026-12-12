@@ -54,7 +54,7 @@ export function mountWindows(page: HTMLElement, trusted: boolean, bindings: Awai
 
   const globalGroup = element("section", "settings-group");
   globalGroup.append(element("h2", undefined, localized("全局快捷键")));
-  for (const [id, label] of globalActions) globalGroup.append(bindings.createKeyField("global:" + id, label, true));
+  for (const [id, label] of globalActions) if (id !== "openWorkspace") globalGroup.append(bindings.createKeyField("global:" + id, label, true));
   const localGroup = element("section", "settings-group");
   localGroup.append(element("h2", undefined, localized("应用内快捷键")));
   for (const {id, label} of commands.filter(row => row.noteWindow)) localGroup.append(bindings.createKeyField(id, label, true));

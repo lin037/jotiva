@@ -89,9 +89,11 @@ async function verify() {
     return;
   }
   if (!await key("menu-,") || await key("menu-j")) throw Error("Unexpected default settings menu shortcuts");
-  const recorder = document.querySelector("#key-local-settings");
   const tab = [...document.querySelectorAll(".settings-nav button")].find(e => e.textContent === "快捷键");
   tab.click();
+  // The shortcut controls are mounted only when their tab opens.
+  await wait(() => document.querySelector("#key-local-settings"), "settings recorder did not mount");
+  const recorder = document.querySelector("#key-local-settings");
   const received = [];
   await run("plugin:event|listen", {event:"desktop:shortcut-recorded", target:{kind:"Any"},
     handler:api.transformCallback(event => received.push(event.payload))});

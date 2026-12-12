@@ -84,6 +84,12 @@
   .settings-field input[type="number"] { width: 4rem; appearance: textfield; }
   .settings-field input[type="number"]::-webkit-inner-spin-button,
   .settings-field input[type="number"]::-webkit-outer-spin-button { display: none; }
+  .settings-tray-icon {
+    width: 18px;
+    height: 18px;
+    background: currentColor;
+    mask: url("../../../src-tauri/icons/tray.png") center / contain no-repeat;
+  }
   .settings-field input[type="checkbox"] { accent-color: var(--jot-color-accent); }
   .settings-detail { font-size: var(--jot-type-small); margin: var(--jot-space-2) 0; overflow-wrap: anywhere; }
   .settings-filing-disclosure { margin-block: 0 var(--jot-space-2); }

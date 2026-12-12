@@ -148,7 +148,7 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   }
   const reset = button(localized("恢复默认"), async () => {
     await record();
-    await persist({...current.defaults, notes:preferences.notes, local:{}});
+    await persist({...current.defaults, notes:preferences.notes, hideDockWhenClosed:preferences.hideDockWhenClosed, local:{}});
   }, "shortcut-reset");
   const shortcutActions = element("div", "settings-group shortcut-actions");
   const searchKeys = element("input");

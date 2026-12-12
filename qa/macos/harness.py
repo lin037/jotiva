@@ -13,7 +13,7 @@ TARGET = PROJECT / "qa/.cache/target"
 FRAME_OBSERVER = HERE / "frame-observer.rs"
 
 
-def build_test_app(work, identifier, samples, probe=HERE / "probe.js", query=None, observer=None, data=None, native_probe=None, pasteboard=None, release=False):
+def build_test_app(work, identifier, samples, probe=HERE / "probe.js", query=None, observer=None, data=None, native_probe=None, pasteboard=None, release=False, startup_probe=None, system_tray=False):
     dist = work / "dist"
     subprocess.run(["pnpm", "build", "--outDir", str(dist)], cwd=PROJECT, check=True)
     shutil.copyfile(probe, dist / "probe.js")
@@ -39,6 +39,21 @@ def build_test_app(work, identifier, samples, probe=HERE / "probe.js", query=Non
     translations = work / "src/i18n"
     translations.mkdir()
     shutil.copyfile(PROJECT / "src/i18n/en.json", translations / "en.json")
+    startup = native / "src/startup.rs"
+    if not system_tray:
+        # macOS may retain an entry for each transient executable. Do not register
+        # a status item for unrelated probes, even with an isolated data directory.
+        source = startup.read_text()
+        hook = "desktop::tray::restore(app.handle())"
+        assert source.count(hook) == 1
+        startup.write_text(source.replace(hook, "Ok::<(), tauri::Error>(())"))
+    if startup_probe:
+        shutil.copyfile(startup_probe, native / "src/qa_startup.rs")
+        hook = "            RunEvent::ExitRequested {"
+        source = startup.read_text()
+        assert source.count(hook) == 1
+        startup.write_text('#[path = "qa_startup.rs"] mod qa_startup;\n' +
+                           source.replace(hook, '            RunEvent::Ready => qa_startup::ready(app),\n' + hook))
     if native_probe:
         shutil.copyfile(native_probe, native / "src/qa_probe.m")
         build = native / "build.rs"

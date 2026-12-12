@@ -159,6 +159,8 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         settings::install_theme,
         settings::rename_theme,
         settings::delete_theme,
+        settings::login_start,
+        settings::system_tray,
         settings::read_settings,
         settings::save_settings,
         settings::record_shortcut,

@@ -18,6 +18,7 @@ pub mod layouts;
 mod note_windows;
 pub(crate) mod presentation;
 pub(crate) mod quick_flow;
+pub(crate) mod tray;
 use std::{
     collections::{HashMap, HashSet},
     sync::{Mutex, OnceLock},

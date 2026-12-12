@@ -18,11 +18,27 @@ window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label},currentWebview:{la
     }
     if (cmd==='read_image_settings') return {revision:0,folder:null,config:{defaultMode:'relative',rules:[],subfolder:'_assets',
       directory:'',groupByDocument:false,compress:false,uploads:[],defaultUpload:null}};
+    if (cmd==='login_start') {
+      window.loginChecks = (window.loginChecks ?? 0) + 1;
+      if (args.enabled !== null) {
+        if (window.denyLogin) throw Error('Login denied');
+        if (!window.ignoreLogin) window.loginEnabled = args.enabled;
+      }
+      return window.loginEnabled ?? false;
+    }
+    if (cmd==='system_tray') {
+      if (args.restore) {
+        window.trayRestores = (window.trayRestores ?? 0) + 1;
+        window.trayStatus = 'available';
+      }
+      return window.trayStatus ?? 'missing';
+    }
     if (cmd==='read_appearance') return appearance;
     if (cmd==='list_document_exports') return [];
     if (cmd==='list_theme_files') return [];
     if (cmd==='accessibility_trusted') return !window.permissionMissing;
     if (cmd==='quick_view') return {epoch:1, kind:'edit', id:1, standalone:false, pinned:false, source:'会议'};
+    if (cmd==='save_settings') { window.savedSettings = args.preferences; return; }
     if (cmd==='read_settings') {
       const preferences = {quick:'Control+Alt+KeyJ', dock:null, search:null};
       return {preferences, defaults:preferences, trusted:false, shortcutError:null};

@@ -13,6 +13,7 @@ export const desktopPlatform = {
   usesAccessibilityPermission: appKit,
   nativePasteboard: appKit,
   nativePopup: appKit,
+  menuBarTray: appKit,
   shortcutSymbols: appKit,
   switchWindow: appKit ? "⌘Tab" : "Alt+Tab",
   get recordingHint() { return appKit ? t("请按下包含 ⌘、⌃ 或 ⌥ 的组合键，或为应用内操作选择功能键。") : t("请按下包含 Ctrl 或 Alt 的组合键，或选择功能键。"); },

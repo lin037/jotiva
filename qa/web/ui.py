@@ -3,7 +3,7 @@ import argparse
 
 from cases.images import check_image_settings_and_picker
 from cases.quick_note import verify_folded_actions, verify_quick_appearance, verify_quick_search_chrome
-from cases.settings import verify_filing_settings, verify_language, verify_settings_help, verify_shortcut_settings
+from cases.settings import verify_filing_settings, verify_language, verify_startup, verify_settings_help, verify_shortcut_settings
 from cases.table_widths import verify_table_widths
 from cases.workspace import verify_archive_move, verify_desktop_titlebar, verify_tree_focus, verify_workspace, verify_terminal_layout, verify_reference_panel
 from fixtures import UI_IPC
@@ -53,6 +53,7 @@ if __name__ == "__main__":
                 verify_quick_appearance(browser, url)
                 verify_folded_actions(browser, url)
                 verify_language(browser, url)
+                verify_startup(browser, url)
                 verify_settings_help(browser, url)
                 verify_reference_panel(browser, url)
                 verify_archive_move(browser, url)

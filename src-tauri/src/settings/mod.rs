@@ -46,6 +46,8 @@ impl Default for NotePreferences {
 pub struct Preferences {
     #[serde(default)]
     pub notes: NotePreferences,
+    pub hide_dock_when_closed: bool,
+    pub open_workspace: Option<String>,
     pub quick: Option<String>,
     pub search: Option<String>,
     pub standalone: Option<String>,
@@ -59,6 +61,8 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             notes: NotePreferences::default(),
+            hide_dock_when_closed: false,
+            open_workspace: None,
             quick: Some("Control+Shift+Space".into()),
             search: Some("Control+Shift+KeyK".into()),
             standalone: Some(STANDALONE_KEY.into()),
@@ -98,9 +102,14 @@ impl Settings {
         })
     }
 
-    pub fn update_notes(&mut self, notes: NotePreferences) -> Result<(), String> {
+    pub fn update_windows(
+        &mut self,
+        notes: NotePreferences,
+        hide_dock_when_closed: bool,
+    ) -> Result<(), String> {
         let next = Preferences {
             notes,
+            hide_dock_when_closed,
             ..self.preferences.clone()
         };
         write_json(&self.file, &next).map_err(|e| e.to_string())?;
@@ -135,6 +144,31 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dock_hiding_is_opt_in_and_survives_window_updates() {
+        let file = std::env::temp_dir().join(format!("jot-tray-{}.json", uuid::Uuid::new_v4()));
+        fs::write(&file, r#"{"quick":null}"#).unwrap();
+        let mut settings = Settings::load(file.clone()).unwrap();
+        assert!(!settings.preferences.hide_dock_when_closed);
+        assert!(settings.preferences.open_workspace.is_none());
+        settings
+            .update_windows(NotePreferences::default(), true)
+            .unwrap();
+        let mut settings = Settings::load(file.clone()).unwrap();
+        assert!(settings.preferences.hide_dock_when_closed);
+        assert!(settings.preferences.quick.is_none());
+        settings
+            .update_windows(NotePreferences::default(), false)
+            .unwrap();
+        assert!(
+            !Settings::load(file.clone())
+                .unwrap()
+                .preferences
+                .hide_dock_when_closed
+        );
+        fs::remove_file(file).unwrap();
+    }
 
     #[test]
     fn loading_settings_discards_the_retired_overview_shortcut() {

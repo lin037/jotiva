@@ -1,6 +1,7 @@
 import { mountFilingSettings } from "./filing";
 import { mountAppearance } from "./appearance";
 import { mountShortcuts } from "./shortcuts";
+import { mountStartup } from "./startup";
 import { mountWindows } from "./windows";
 import { onWindowEvent } from "../../api/events";
 import type { Section, SettingsTarget, SettingsView } from "../../api/settings";
@@ -21,7 +22,8 @@ const sections = [
   ["images", localized("图片管理"), "image"],
   ["filing", localized("AI 智能归档"), "folder"],
   ["shortcuts", localized("快捷键"), "keys"],
-  ["updates", localized("软件更新"), "settings"],
+  ["startup", localized("启动与托盘"), "settings"],
+  ["updates", localized("软件更新"), "download"],
 ] as const;
 
 export async function mount(current: SettingsView) {
@@ -50,7 +52,7 @@ export async function mount(current: SettingsView) {
   mountUpdateSettings(panels.get("updates")!);
 
   let activeSection: Section | undefined;
-  const autoSaveSections = new Set<Section>(["appearance", "editor", "windows", "shortcuts"]);
+  const autoSaveSections = new Set<Section>(["appearance", "editor", "windows", "shortcuts", "startup"]);
   const feedback = element("p", "settings-autosave muted");
   feedback.setAttribute("role", "status");
   const autoSaved = () => {
@@ -58,6 +60,7 @@ export async function mount(current: SettingsView) {
   };
   const themes = mountAppearance(panels, autoSaved);
   const bindings = await mountShortcuts(panels.get("shortcuts")!, current, navigation, content, autoSaved);
+  let watchStartup: ReturnType<typeof mountStartup> | undefined;
   let watchWindows: ReturnType<typeof mountWindows> | undefined;
   const loadFiling = mountFilingSettings(panels.get("filing")!);
   const loadImages = mountImageSettings(panels.get("images")!);
@@ -89,6 +92,8 @@ export async function mount(current: SettingsView) {
     }
     content.scrollTop = 0;
     if (id === "appearance") void themes.load().catch(report);
+    if (id === "startup") watchStartup ??= mountStartup(panels.get(id)!, bindings);
+    watchStartup?.(id === "startup");
     if (id === "windows") watchWindows ??= mountWindows(panels.get(id)!, current.trusted, bindings);
     watchWindows?.(id);
     if (id === "shortcuts") bindings.showShortcuts();

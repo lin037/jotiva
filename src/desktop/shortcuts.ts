@@ -17,7 +17,7 @@ export const fixedShortcuts = referenceRows.flatMap(row => {
   const key = desktopPlatform.shortcutSymbols ? row.key : "desktopKey" in row ? row.desktopKey : row.key.replace(/⌘/g, "Ctrl+").replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌃/g, "Ctrl+").replace(/↩/g,"Enter");
   return key ? [{...row, key}] : [];
 });
-export const globalActions = [["quick", "新建全局便签"], ["standalone", "为当前应用新建贴靠便签"], ["focusNote", "切到当前应用的便签"], ["search", "查找便签和文档"], ["dock", "靠边收起 / 展开"]] as const satisfies ReadonlyArray<readonly [GlobalAction, string]>;
+export const globalActions = [["quick", "新建全局便签"], ["standalone", "为当前应用新建贴靠便签"], ["focusNote", "切到当前应用的便签"], ["search", "查找便签和文档"], ["dock", "靠边收起 / 展开"], ["openWorkspace", "打开工作区"]] as const satisfies ReadonlyArray<readonly [GlobalAction, string]>;
 const byId = new Map(commands.map(row => [row.id, row]));
 const listeners = new Set<(bindings: LocalBindings) => void>();
 let local: LocalBindings = {};

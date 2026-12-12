@@ -43,10 +43,10 @@ export interface Appearance extends AppearancePreferences {
   workspace: WorkspaceLayout;
 }
 
-export type GlobalAction = "quick" | "standalone" | "focusNote" | "search" | "dock";
+export type GlobalAction = "quick" | "standalone" | "focusNote" | "search" | "dock" | "openWorkspace";
 export type LocalBindings = Record<string, string | null>;
 export type NotePreferences = { dockEdge: "left" | "right"; close: "dismiss" | "collapse" };
-export type GlobalBindings = Record<GlobalAction, string | null> & { notes?: NotePreferences; local?: LocalBindings };
+export type GlobalBindings = Record<GlobalAction, string | null> & { notes?: NotePreferences; hideDockWhenClosed?: boolean; local?: LocalBindings };
 
 export type ImageMode = "relative" | "fixed" | "http";
 export interface ImageRule { path: string; mode: ImageMode; subfolder: string; directory: string; uploadProfile?: string | null }
@@ -96,7 +96,7 @@ export const imageSettings = {
     invoke<boolean>("image_key", { address, method, action }),
 };
 
-export type Section = "appearance" | "editor" | "images" | "filing" | "shortcuts" | "windows" | "updates";
+export type Section = "appearance" | "editor" | "images" | "filing" | "shortcuts" | "windows" | "startup" | "updates";
 export type SettingsTarget = Section | "imageUpload";
 
 export interface SettingsView {
@@ -212,3 +212,7 @@ export const showSettings = (args: { section?: SettingsTarget | null } = {}) =>
 
 export const testFilingConnection = (args: { endpoint: string; protocol: FilingState["protocol"]; model: string }) =>
   invoke<void>("test_filing_connection", args);
+
+export const loginStart = (enabled: boolean | null = null) => invoke<boolean>("login_start", { enabled });
+export type TrayStatus = "available" | "missing" | "hidden" | "crowded";
+export const systemTray = (restore = false) => invoke<TrayStatus>("system_tray", { restore });

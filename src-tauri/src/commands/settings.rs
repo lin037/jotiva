@@ -13,7 +13,51 @@ use crate::settings::{
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-use crate::startup::TrayLabels;
+use tauri_plugin_autostart::ManagerExt;
+
+#[tauri::command]
+pub(crate) async fn login_start(
+    window: WebviewWindow,
+    enabled: Option<bool>,
+) -> Result<bool, String> {
+    if window.label() != windows::SETTINGS {
+        return Err(i18n::t("请在设置窗口管理启动与托盘").into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let login = window.autolaunch();
+        if let Some(value) = enabled {
+            if value {
+                login.enable()
+            } else {
+                login.disable()
+            }
+            .map_err(|e| e.to_string())?;
+        }
+        login.is_enabled().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn system_tray(
+    window: WebviewWindow,
+    restore: bool,
+) -> Result<desktop::tray::Status, String> {
+    if window.label() != windows::SETTINGS {
+        return Err(i18n::t("请在设置窗口管理启动与托盘").into());
+    }
+    let app = window.app_handle().clone();
+    if restore {
+        windows::on_main_thread(move || {
+            desktop::tray::restore(&app).map_err(|e| e.to_string())?;
+            Ok(desktop::tray::status(&app))
+        })
+        .await
+    } else {
+        Ok(desktop::tray::status(&app))
+    }
+}
 
 #[tauri::command]
 pub(crate) fn read_appearance(app: AppHandle) -> AppearanceView {
@@ -52,9 +96,7 @@ pub(crate) fn save_appearance(
             .preferences
             .clone();
         menus::apply_keys(&app, &keys).map_err(|e| e.to_string())?;
-        for (item, source) in &app.state::<TrayLabels>().0 {
-            item.set_text(i18n::t(source)).map_err(|e| e.to_string())?;
-        }
+        desktop::tray::translate(&app).map_err(|e| e.to_string())?;
         for (label, window) in app.webview_windows() {
             let title = if label == windows::SETTINGS {
                 "Jotiva 设置"
@@ -195,15 +237,21 @@ pub(crate) async fn save_settings(
         let state = app.state::<Mutex<Settings>>();
         let mut updated = state.lock().unwrap().clone();
         let previous = updated.preferences.clone();
-        if previous.notes != preferences.notes
+        let notes_changed = previous.notes != preferences.notes;
+        let hide_dock_when_closed = preferences.hide_dock_when_closed;
+        if (notes_changed || previous.hide_dock_when_closed != hide_dock_when_closed)
             && (Preferences {
                 notes: preferences.notes,
+                hide_dock_when_closed,
                 ..previous.clone()
             }) == preferences
         {
-            updated.update_notes(preferences.notes)?;
-            state.lock().unwrap().preferences.notes = preferences.notes;
-            return desktop::dock::refresh_dock(app);
+            updated.update_windows(preferences.notes, hide_dock_when_closed)?;
+            state.lock().unwrap().preferences = updated.preferences;
+            if notes_changed {
+                desktop::dock::refresh_dock(app)?;
+            }
+            return Ok(());
         }
         settings::shortcuts::validate_local(&preferences)?;
         let dock = preferences.dock.clone();
