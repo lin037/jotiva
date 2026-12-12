@@ -98,11 +98,9 @@ Run on an unlocked, logged-in macOS desktop and avoid touching the keyboard/mous
 
 ## 4. Signed Releases & Auto-Updater (Maintainers)
 
-Releases are driven by [Release packages](../../.github/workflows/release.yml):
-
-1. Tag a release commit on `main` as `vX.Y.Z` (matching `package.json`, `Cargo.toml`, and `tauri.conf.json`).
-2. Manually trigger `Release packages` on that tag with `publish` enabled (to test signed pre-release artifacts on a `build/vX.Y.Z` branch, set repository variable `JOTIVA_SIGNED_RELEASE=true`).
-3. After checks pass, the workflow publishes macOS Universal installers (`.dmg`, `.pkg`, `.zip`), Windows x64 NSIS, Linux x86_64 (`.deb`, `.AppImage`), source archives, `latest.json`, `SHA256SUMS`, and `HelloJotiva.zip` to GitHub Releases. Extract the sample archive to open either language version and its image offline.
+1. Match the version in `package.json`, `src-tauri/Cargo.toml`, the `jot` entry in `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`. Add the release notes at `.github/release-notes/vX.Y.Z.md`. After CI passes, tag the reviewed commit on `main` as `vX.Y.Z`.
+2. To validate signed candidates first, set `JOTIVA_SIGNED_RELEASE=true` and run [Release packages](../../.github/workflows/release.yml) on the tag with `publish` off. Verify the source revision, `SHA256SUMS`, the platform URLs and signatures in `latest.json`, and the contents of `HelloJotiva.zip`.
+3. Test a clean install and an upgrade from the previous release with isolated data. Verify the version, saved notes and preferences after restart. Publish those exact files with the release notes, then check the public update feed. Enabling `publish` on another run builds new packages.
 
 ### GitHub Actions Variables & Secrets
 

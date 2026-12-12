@@ -98,11 +98,9 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
 
 ## 4. 正式发布、签名与自动更新（维护者）
 
-正式发版流程由 [Release packages 工作流](../.github/workflows/release.yml) 驱动：
-
-1. 在 `main` 的目标提交上打版本标签 `vX.Y.Z`（确保与 `package.json`、`Cargo.toml`、`tauri.conf.json` 版本一致）。
-2. 手动针对该标签运行 `Release packages` 并勾选 `publish`；预构建测试可通过推送 `build/vX.Y.Z` 分支触发（设置变量 `JOTIVA_SIGNED_RELEASE=true` 可在预构建分支启用签名验证）。
-3. 工作流验证标签与 CI 后，生成 macOS Universal（`.dmg` / `.pkg` / `.zip`）、Windows x64 NSIS、Linux x86_64（`.deb` / `.AppImage`）、源码包、`latest.json`、`SHA256SUMS` 与 `HelloJotiva.zip` 并发布至 GitHub Releases。示例压缩包内含中英文 Markdown 和配图，解压后可离线打开。
+1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 中的 `jot` 和 `src-tauri/tauri.conf.json` 的版本号，发布说明放在 `.github/release-notes/vX.Y.Z.md`。CI 通过后，在 `main` 上给已审核的提交打标签 `vX.Y.Z`。
+2. 如需先验收签名包，将 `JOTIVA_SIGNED_RELEASE` 设为 `true`，对该标签运行 [Release packages](../.github/workflows/release.yml)，关闭 `publish`。核对源码提交、`SHA256SUMS`、`latest.json` 中各平台的下载地址和签名，以及 `HelloJotiva.zip` 中的示例与配图。
+3. 用隔离数据验证全新安装和从上一版升级，重启后核对版本、笔记和偏好设置。将同一批验收过的文件和发布说明上传到 GitHub Release，再检查公开更新渠道。重新勾选 `publish` 运行工作流会重新构建安装包。
 
 ### GitHub Actions 签名凭据清单
 

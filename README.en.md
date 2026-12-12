@@ -53,7 +53,7 @@ In the window you want to attach a note to, press `Option+Shift+Space` on macOS 
 
 - **Start in the tray**. With [Start at login](docs/en/user-guide.md#startup-and-tray) enabled, Jotiva creates windows on demand when you open the workspace or use a shortcut.
 
-- **Follows the window, stays out of the way**: Different windows of the same app can hold separate notes, and one window can hold several. Unpinned notes hide when you leave the window and reappear when you come back. Press `Esc` to collapse a note into a summary bar, click the pin icon to keep it above all windows, or attach any existing sidebar document beside a reference window.
+- **Window-specific notes.** Unpinned notes hide when you switch away and reappear when you return. They stay in the same place on screen when you move the window. You can attach several notes to one window. Press `Esc` to collapse a note or pin it to keep it above other windows.
 - **Jump from a note back to its window**: Press `Cmd+K` / `Ctrl+K` to search and filter by **All**, **Notes**, or **Workspace**. Selecting an attached note brings you straight back to its host window. If the window has closed, find its notes under **Window notes → Closed apps**.
 - **Keep writing in the main window**. Choose **Edit in main window** from the note menu to continue working in the same Markdown file.
 
@@ -62,7 +62,7 @@ In the window you want to attach a note to, press `Option+Shift+Space` on macOS 
 Jotiva edits standard `.md`, `.markdown`, and UTF-8 `.txt` files directly on disk, separating **Workspace** (active project folders) from **Archive** (incoming quick notes and filed references):
 
 - **Write first, file later**. New quick notes land in **Archive → Unfiled**. Enable optional **AI Filing**, describe the folders it can suggest, and confirm a suggestion before moving the file. Download Jotiva Cascade to use it offline, or configure an online service.
-- **Work in your existing folders**. Add a repository, blog, or notes folder to the Workspace sidebar and edit its files in place. Removing a workspace folder takes it out of the sidebar.
+- **Local files.** Drop a folder into the workspace to edit its files in place. Removing the folder only removes its sidebar entry. UTF-8 TXT files open as plain text. Choose [default apps for Markdown and TXT](docs/en/user-guide.md#default-applications-and-txt) separately.
 - **Multi-window editing and conflict recovery**. Jotiva can merge edits to different parts of a file. If changes conflict, choose **Keep a copy and reload**.
 
 ### 3. Keyboard Shortcuts
@@ -79,7 +79,8 @@ Quick notes, workspace tabs, and standalone document windows share the same edit
 - **Distraction-free Live Preview**: Markdown syntax reveals only inside the active block around your cursor and hides when you move away. Click directly into table cells to edit or tick checkboxes to update the file. Toggle full Markdown source anytime with `Cmd+/` or `Ctrl+/`.
 - **Complete technical writing toolkit**: Write inline and block LaTeX math, code blocks (wrapped or horizontally scrollable), theme-aware Mermaid diagrams (flowcharts, sequence diagrams, Gantt charts), collapsible headings, and a live document outline in one `.md` file.
 - **Long documents**. The editor updates the visible area first and keeps the scroll position, selection, and undo history when switching tabs. Enable typewriter mode to keep the caret near the middle while typing.
-- **Document export**. Use **File → Export…** to preview actual page breaks and export a PDF, paginated PNGs, or one long PNG. With Pandoc installed, export Word and LaTeX projects as well. [Export guide](docs/en/user-guide.md#export-pdf-and-images)
+- **Table widths.** Drag a header divider or focus it and use the arrow keys. Jotiva stores [column widths](docs/en/user-guide.md#table-widths) locally.
+- **Document export.** Preview page breaks before exporting [PDFs or paginated PNGs](docs/en/user-guide.md#export-pdf-and-images). Long PNGs have separate width and scale controls. Install the official Pandoc build to export [Word documents and LaTeX projects](docs/en/user-guide.md#export-word-and-latex).
 
 ### 5. Per-Folder Image Management
 
