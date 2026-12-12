@@ -91,6 +91,7 @@ pub(crate) fn run() {
             app.manage(workspace::DroppedTabs::default());
             app.manage(workspace::NativeDrops::default());
             app.manage(Mutex::new(desktop::Desktop::default()));
+            crate::library::document_watch::start(app.handle());
             app.manage(Mutex::new(menus::Context::default()));
             let (language, mode, has_stylesheet) = app.library(|data| {
                 let appearance = &data.appearance;
@@ -183,7 +184,10 @@ pub(crate) fn run() {
         .build(tauri::generate_context!())
         .expect("initialize Jotiva")
         .run(move |app, event| match event {
-            RunEvent::Exit => app.state::<terminal::Terminal>().shutdown(),
+            RunEvent::Exit => {
+                crate::library::document_watch::stop(app);
+                app.state::<terminal::Terminal>().shutdown();
+            }
             RunEvent::Ready if !startup_files.is_empty() => {
                 workspace::open_paths(app, std::mem::take(&mut startup_files));
             }

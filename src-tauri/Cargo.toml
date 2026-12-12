@@ -31,8 +31,10 @@ quick-xml = "0.42"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 rayon-core = "1.13"
+notify = "8.2"
 jotiva-cascade = { path = "vendor/jotiva-cascade" }
 hex = "0.4"
+base64 = "0.23"
 semver = { version = "1", features = ["serde"] }
 sha2 = "0.11"
 tempfile = "3"

@@ -382,6 +382,7 @@ fn many_bindings_keep_a_direct_host_index_and_search_page() {
     let mut notes = Notes {
         inbox: PathBuf::new(),
         restore_cache: None,
+        recent_files: Some(Vec::new()),
         folder,
         sources_file: PathBuf::new(),
         saved_sources: BTreeMap::new(),
@@ -500,6 +501,7 @@ fn discarded_empty_draft_releases_its_host_entry() {
     let mut notes = Notes {
         inbox: PathBuf::new(),
         restore_cache: None,
+        recent_files: Some(Vec::new()),
         folder: PathBuf::new(),
         sources_file: PathBuf::new(),
         saved_sources: BTreeMap::new(),

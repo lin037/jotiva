@@ -261,7 +261,11 @@ fn update_paths(
 
     let mut changed = Vec::new();
     let mut removed = Vec::new();
-    for mut note in notes.under(source) {
+    let affected = notes.under(source);
+    notes
+        .prepare_file_edits(&affected)
+        .map_err(|error| error.to_string())?;
+    for mut note in affected {
         let metadata = notes.metadata_path(note.id);
         if let Some(to) = &target {
             let path = map_path(note.disk_path().unwrap(), source, to);

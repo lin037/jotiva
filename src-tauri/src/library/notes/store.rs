@@ -36,6 +36,7 @@ impl Notes {
         let mut notes = Self {
             inbox,
             restore_cache,
+            recent_files: Some(Vec::new()),
             folder,
             sources_file,
             saved_sources,
@@ -88,7 +89,8 @@ impl Notes {
             .restore_cache
             .as_deref()
             .and_then(|dir| restore::directory(dir, records.len()));
-        let restored = restore::read(&records, notes.restore_cache.as_deref());
+        let mut restored = restore::read(&records, notes.restore_cache.as_deref());
+        notes.restore_external_files(&records, &mut restored);
         let restored = notes.hydrate_records(restored);
         notes.restore_notes(restored)?;
         // A crash after committing metadata may leave our staging hard link.

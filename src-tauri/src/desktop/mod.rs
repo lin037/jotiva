@@ -380,6 +380,17 @@ pub fn retain_editor(app: &AppHandle, label: &str, id: NoteId) {
         .unwrap()
         .editing
         .insert(label.into(), id);
+    crate::library::document_watch::retarget(app);
+}
+
+pub(crate) fn open_editor_ids(app: &AppHandle) -> std::collections::HashSet<NoteId> {
+    app.state::<Mutex<Desktop>>()
+        .lock()
+        .unwrap()
+        .editing
+        .values()
+        .copied()
+        .collect()
 }
 
 pub fn release_editor(app: &AppHandle, label: &str, id: NoteId) {
@@ -389,6 +400,7 @@ pub fn release_editor(app: &AppHandle, label: &str, id: NoteId) {
         desktop.editing.remove(label);
     }
     drop(desktop);
+    crate::library::document_watch::retarget(app);
     release_note(app, id, label == windows::QUICK);
 }
 
@@ -593,6 +605,7 @@ pub fn window_destroyed(app: &AppHandle, label: &str) {
         Native::watch_drag(false);
     }
     if let Some(id) = opened {
+        crate::library::document_watch::retarget(app);
         release_note(app, id, label == windows::QUICK);
     }
     if !exit && label == windows::MAIN && quitting(app) {
