@@ -56,6 +56,9 @@ pub async fn choose() -> Result<Option<String>, String> {
 pub async fn choose_markdown() -> Result<Option<String>, String> {
     crate::windows::on_main_thread(pick_markdown).await
 }
+pub async fn choose_docx() -> Result<Option<String>, String> {
+    crate::windows::on_main_thread(|| chosen_text(unsafe { super::ffi::jot_choose_docx() })).await
+}
 pub async fn choose_css() -> Result<Option<String>, String> {
     crate::windows::on_main_thread(|| chosen_text(unsafe { jot_choose_css() })).await
 }

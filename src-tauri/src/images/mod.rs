@@ -543,6 +543,16 @@ pub async fn store_note_image(app: AppHandle, request: Request<'_>) -> Result<St
     .map_err(|e| e.to_string())?
 }
 
+pub(crate) fn read_note_image(
+    app: &AppHandle,
+    id: NoteId,
+    destination: &str,
+) -> Option<(&'static str, Vec<u8>)> {
+    let doc = document(app, id).ok()?;
+    let roots = app.library(|data| data.images.read_roots(&data.workspace, &doc, destination));
+    local::read(&doc, destination, &roots)
+}
+
 pub fn serve(
     context: tauri::UriSchemeContext<'_, tauri::Wry>,
     request: http::Request<Vec<u8>>,
@@ -556,9 +566,7 @@ pub fn serve(
                     .decode_utf8()
                     .ok()?;
             let (id, dest) = route.split_once('/')?;
-            let doc = document(&app, id.parse().ok()?).ok()?;
-            let roots = app.library(|data| data.images.read_roots(&data.workspace, &doc, dest));
-            local::read(&doc, dest, &roots)
+            read_note_image(&app, id.parse().ok()?, dest)
         };
         let (code, mime, bytes) = match read() {
             Some((mime, bytes)) => (200, mime, bytes),

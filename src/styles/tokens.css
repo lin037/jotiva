@@ -1,7 +1,7 @@
 @layer jot-tokens, jot-ui, jot-preset;
 
 @layer jot-tokens {
-  :root {
+  :root, [data-jot-export-palette] {
     color-scheme: light;
     --jot-color-bg: #ffffff;
     --jot-color-chrome: #f6f7f8;
@@ -111,7 +111,7 @@
     --jot-editor-fold-mark-size: .46rem;
   }
 
-  :root[data-jot-scheme="dark"] {
+  :root[data-jot-scheme="dark"], [data-jot-export-palette][data-jot-scheme="dark"] {
     color-scheme: dark;
     --jot-color-bg: #222428;
     --jot-color-chrome: #292c32;

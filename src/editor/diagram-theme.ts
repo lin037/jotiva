@@ -3,7 +3,7 @@ const resolvedColors = new Map<string, { value: string; context: string; hex: st
 
 export function diagramTheme(host: HTMLElement) {
   const style = getComputedStyle(host);
-  const darkMode = host.ownerDocument.documentElement.dataset.jotScheme === "dark";
+  const darkMode = host.closest<HTMLElement>("[data-jot-scheme]")?.dataset.jotScheme === "dark";
   const colorContext = [darkMode, style.colorScheme, style.color].join("|");
   let sample: HTMLCanvasElement | undefined;
   function color(role: string) {

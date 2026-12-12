@@ -61,6 +61,7 @@ bool jot_export_pdf(void *pointer, const char *path, double width, double height
     info.paperSize = NSMakeSize(MIN(width, height) * points, MAX(width, height) * points);
     info.orientation = width > height ? NSPaperOrientationLandscape : NSPaperOrientationPortrait;
     info.topMargin = info.rightMargin = info.bottomMargin = info.leftMargin = 0;
+    info.verticallyCentered = NO;
     info.jobDisposition = NSPrintSaveJob;
     info.dictionary[NSPrintJobSavingURL] = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
     NSPrintOperation *operation = [view printOperationWithPrintInfo:info];
@@ -277,6 +278,10 @@ static char *choose_file(NSArray<UTType *> *types) {
 
 char *jot_choose_markdown(void) {
     return choose_file(@[[UTType typeWithFilenameExtension:@"md"], [UTType typeWithFilenameExtension:@"markdown"], [UTType typeWithFilenameExtension:@"txt"]]);
+}
+
+char *jot_choose_docx(void) {
+    return choose_file(@[[UTType typeWithFilenameExtension:@"docx"]]);
 }
 
 char *jot_choose_css(void) {

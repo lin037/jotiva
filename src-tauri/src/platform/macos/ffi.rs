@@ -90,6 +90,7 @@ unsafe extern "C" {
     pub(super) fn jot_reveal_path(path: *const c_char);
     pub(super) fn jot_system_font_size() -> f64;
     pub(super) fn jot_choose_markdown() -> *mut c_char;
+    pub(super) fn jot_choose_docx() -> *mut c_char;
     pub(super) fn jot_choose_css() -> *mut c_char;
     pub(super) fn jot_file_error(message: *const c_char);
     pub(super) fn jot_choose_folder() -> *mut c_char;

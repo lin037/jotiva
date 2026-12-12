@@ -13,7 +13,7 @@ pub(crate) use credentials::{CredentialError, CredentialKind, FILING_KEY_ACCOUNT
 mod native;
 pub(crate) use native::Native;
 #[cfg(target_os = "macos")]
-pub(crate) use native::dialogs::choose_export;
+pub(crate) use native::dialogs::{choose_docx, choose_export};
 #[cfg(windows)]
 pub(crate) use native::system_window_menu;
 #[cfg(target_os = "macos")]
@@ -22,7 +22,7 @@ pub(crate) use native::{file_drop, menu};
 #[cfg(not(target_os = "macos"))]
 mod tauri_std;
 #[cfg(not(target_os = "macos"))]
-pub(crate) use tauri_std::dialogs::choose_export;
+pub(crate) use tauri_std::dialogs::{choose_docx, choose_export};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use tauri_std::geometry;
 

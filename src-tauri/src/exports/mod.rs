@@ -1,9 +1,12 @@
 mod pdf;
+pub(crate) mod preview;
+pub(crate) mod renderer;
+pub(crate) mod semantic;
 
 use crate::{events, platform::Native, platform::StorageBackend, storage, windows};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -24,6 +27,7 @@ const PDF_RENDER_TIMEOUT: Duration = Duration::from_secs(150);
 const RECENT_RESULTS_LIMIT: usize = 6;
 // Leave room for extensions and collision suffixes within filesystem component limits.
 const MAX_FILENAME_BYTES: usize = 200;
+const MAX_CONTINUOUS_HEIGHT_MM: f64 = 4_000.0;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +35,8 @@ pub enum Format {
     Pdf,
     Pages,
     Long,
+    Docx,
+    Latex,
 }
 
 impl Format {
@@ -39,11 +45,17 @@ impl Format {
             Self::Pdf => Some("pdf"),
             Self::Long => Some("png"),
             Self::Pages => None,
+            Self::Docx => Some("docx"),
+            Self::Latex => Some("zip"),
         }
+    }
+
+    fn semantic(self) -> bool {
+        matches!(self, Self::Docx | Self::Latex)
     }
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Layout {
     width: f64,
@@ -53,29 +65,46 @@ pub struct Layout {
     heading: f64,
     font_size: f64,
     columns: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    long_scale: Option<u8>,
+    #[serde(default)]
+    paper_style: bool,
 }
 
 impl Layout {
     fn valid(&self) -> bool {
         [self.width, self.height]
             .iter()
-            .all(|value| (100.0..=400.0).contains(value))
+            .all(|value| (100.0..=420.0).contains(value))
             && (5.0..=35.0).contains(&self.margin)
             && (1.0..=2.5).contains(&self.leading)
             && (0.8..=1.5).contains(&self.heading)
             && (8.0..=24.0).contains(&self.font_size)
-            && (1..=2).contains(&self.columns)
+            && (1..=4).contains(&self.columns)
+            && self.long_scale.is_none_or(|scale| matches!(scale, 1 | 2))
     }
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct ExportAppearance {
+    scheme: String,
+    font_family: String,
+    colors: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportInput {
     note_id: crate::library::notes::NoteId,
     source: String,
     title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    appearance: Option<ExportAppearance>,
     layout: Layout,
     format: Format,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reference_doc: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
@@ -97,6 +126,7 @@ pub enum Failure {
     Save,
     ImageTooLarge,
     Interrupted,
+    PandocMissing,
 }
 
 #[derive(Clone, Serialize)]
@@ -118,6 +148,8 @@ struct Work {
     cancelled: AtomicBool,
     claimed: AtomicBool,
     committing: AtomicBool,
+    printing: tokio::sync::Mutex<()>,
+    prepared_pdf: bool,
 }
 
 impl Work {
@@ -133,6 +165,15 @@ impl Work {
     }
     fn long_image(&self) -> PathBuf {
         self.scratch.path().join("long.png")
+    }
+    fn semantic_file(&self) -> PathBuf {
+        self.scratch
+            .path()
+            .join(if self.input.format == Format::Docx {
+                "document.docx"
+            } else {
+                "document.zip"
+            })
     }
     fn active(&self) -> bool {
         !self.cancelled.load(Ordering::Acquire)
@@ -155,6 +196,7 @@ struct State {
 pub struct Exports {
     state: Mutex<State>,
     preferences: PathBuf,
+    previews: preview::Previews,
 }
 
 impl Exports {
@@ -168,6 +210,7 @@ impl Exports {
                 ..State::default()
             }),
             preferences,
+            previews: preview::Previews::default(),
         }
     }
 
@@ -291,12 +334,18 @@ async fn start(
     window: WebviewWindow,
     input: Arc<ExportInput>,
     previous: Option<PathBuf>,
+    preview_token: Option<&str>,
 ) -> Result<Option<String>, String> {
     if !can_export(&window) || !input.layout.valid() {
         return Err(crate::i18n::t("无法导出文档").into());
     }
+    if input.format.semantic() && semantic::pandoc().is_none() {
+        return Err(crate::i18n::t("Word 和 LaTeX 导出需要安装 Pandoc。").into());
+    }
     let app = window.app_handle();
     let exports = app.state::<Exports>();
+    let prepared =
+        preview_token.and_then(|token| exports.previews.prepared(window.label(), token, &input));
     let suggested = filename(&input.title);
     let extension = input.format.extension();
     let saved = exports.state.lock().unwrap().directory.clone();
@@ -379,7 +428,12 @@ async fn start(
             cancelled: false.into(),
             claimed: false.into(),
             committing: false.into(),
+            printing: tokio::sync::Mutex::new(()),
+            prepared_pdf: prepared.is_some(),
         };
+        if let Some(prepared) = prepared.as_ref() {
+            fs::copy(prepared.pdf(), work.pdf()).map_err(|_| crate::i18n::t("无法生成导出文件"))?;
+        }
         if input.format == Format::Pages {
             fs::create_dir(work.images()).map_err(|_| crate::i18n::t("无法保存到所选位置"))?;
         }
@@ -388,7 +442,11 @@ async fn start(
                 id: id.clone(),
                 title: input.title.clone(),
                 format: input.format,
-                stage: Stage::Layout,
+                stage: if work.prepared_pdf {
+                    Stage::Rendering
+                } else {
+                    Stage::Layout
+                },
                 pages: None,
                 failure: None,
             },
@@ -436,6 +494,9 @@ fn close_renderer(app: &AppHandle, id: &str) {
 }
 
 pub fn window_destroyed(app: &AppHandle, label: &str) {
+    if preview::window_destroyed(app, label) {
+        return;
+    }
     if let Some(id) = label.strip_prefix(RENDERER_LABEL_PREFIX)
         && app
             .state::<Exports>()
@@ -450,8 +511,9 @@ pub fn window_destroyed(app: &AppHandle, label: &str) {
 pub async fn start_document_export(
     window: WebviewWindow,
     input: ExportInput,
+    preview_token: Option<String>,
 ) -> Result<Option<String>, String> {
-    start(window, Arc::new(input), None).await
+    start(window, Arc::new(input), None, preview_token.as_deref()).await
 }
 
 #[tauri::command]
@@ -478,9 +540,13 @@ pub async fn retry_document_export(
         return Ok(None);
     };
     if let Some(format) = format {
-        Arc::make_mut(&mut input).format = format;
+        let input = Arc::make_mut(&mut input);
+        input.format = format;
+        if format != Format::Long {
+            input.layout.long_scale = None;
+        }
     }
-    let next = start(window.clone(), input, Some(path)).await?;
+    let next = start(window.clone(), input, Some(path), None).await?;
     if next.is_some() {
         window
             .state::<Exports>()
@@ -543,128 +609,11 @@ pub fn reveal_document_export(app: AppHandle, id: String) -> Result<(), String> 
     crate::library::file_actions::reveal_file(app.state::<Exports>().output(&id)?)
 }
 
-#[tauri::command]
-pub fn read_document_export(window: WebviewWindow) -> Result<Arc<ExportInput>, String> {
-    let work = window.state::<Exports>().work(id_for(&window)?)?;
-    if work.claimed.swap(true, Ordering::AcqRel) || !work.active() {
-        return Err(crate::i18n::t("导出任务已结束").into());
-    }
-    Ok(work.input.clone())
-}
-
-#[tauri::command]
-pub async fn render_document_export_pdf(window: WebviewWindow) -> Result<(), String> {
-    let id = id_for(&window)?;
-    let work = {
-        let exports = window.state::<Exports>();
-        let mut state = exports.state.lock().unwrap();
-        let entry = state
-            .tasks
-            .iter_mut()
-            .find(|entry| entry.task.id == id && entry.task.stage == Stage::Layout)
-            .ok_or(crate::i18n::t("导出任务已结束"))?;
-        entry.task.stage = Stage::Rendering;
-        entry.work.clone().ok_or(crate::i18n::t("导出任务已结束"))?
-    };
-    publish(window.app_handle());
-    let outcome = tokio::time::timeout(
-        PDF_RENDER_TIMEOUT,
-        pdf::write(&window, work.pdf(), work.input.layout, &work.cancelled),
-    )
-    .await
-    .map_err(|_| "PDF renderer timed out".to_owned())?;
-    outcome?;
-    if !work.active() {
-        return Err(crate::i18n::t("导出任务已结束").into());
-    }
-    if !work.pdf().is_file() {
-        return Err("PDF file was not generated".into());
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn read_document_export_pdf(window: WebviewWindow) -> Result<Response, String> {
-    let work = window.state::<Exports>().work(id_for(&window)?)?;
-    if work.input.format == Format::Pdf || !work.active() {
-        return Err(crate::i18n::t("导出任务已结束").into());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        fs::read(work.pdf())
-            .map(Response::new)
-            .map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-pub async fn write_document_export_image(
-    window: WebviewWindow,
-    request: Request<'_>,
-) -> Result<(), String> {
-    let id = id_for(&window)?.to_owned();
-    let header = |name| {
-        request
-            .headers()
-            .get(name)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.parse::<u32>().ok())
-            .ok_or("Invalid image page metadata")
-    };
-    let page = header("x-jot-export-page")?;
-    let total = header("x-jot-export-total")?;
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Missing PNG data".into());
-    };
-    if page == 0 || page > total || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err("Invalid PNG page".into());
-    }
-    let work = window.state::<Exports>().work(&id)?;
-    let path = match work.input.format {
-        Format::Pages => work.page_image(page, total),
-        Format::Long if total == 1 => work.long_image(),
-        _ => return Err("Unexpected PNG data".into()),
-    };
-    if !work.active() {
-        return Err(crate::i18n::t("导出任务已结束").into());
-    }
-    let bytes = bytes.clone();
-    tauri::async_runtime::spawn_blocking({
-        let work = work.clone();
-        move || {
-            if !work.active() {
-                return Err(std::io::Error::other("Export cancelled"));
-            }
-            storage::create_file(&path, &bytes)
-        }
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())?;
-    if work.input.format == Format::Pages {
-        {
-            let exports = window.state::<Exports>();
-            if let Some(entry) = exports
-                .state
-                .lock()
-                .unwrap()
-                .tasks
-                .iter_mut()
-                .find(|entry| entry.task.id == id && entry.task.stage == Stage::Rendering)
-            {
-                entry.task.pages = Some((page, total));
-            }
-        }
-        publish(window.app_handle());
-    }
-    Ok(())
-}
-
 fn commit(work: &Work, pages: Option<(u32, u32)>) -> std::io::Result<PathBuf> {
     let source = match work.input.format {
         Format::Pdf => work.pdf(),
         Format::Long => work.long_image(),
+        Format::Docx | Format::Latex => work.semantic_file(),
         Format::Pages => {
             if !pages.is_some_and(|(done, total)| {
                 done == total && (1..=total).all(|page| work.page_image(page, total).is_file())
@@ -713,59 +662,6 @@ fn commit(work: &Work, pages: Option<(u32, u32)>) -> std::io::Result<PathBuf> {
         }
     }
     Ok(work.destination.clone())
-}
-
-#[tauri::command]
-pub async fn finish_document_export(
-    window: WebviewWindow,
-    failure: Option<Failure>,
-) -> Result<(), String> {
-    let id = id_for(&window)?.to_owned();
-    let app = window.app_handle();
-    if let Some(failure) = failure {
-        if app
-            .state::<Exports>()
-            .work(&id)
-            .is_ok_and(|work| work.committing.load(Ordering::Acquire))
-        {
-            return Ok(());
-        }
-        finish(app, &id, Err(failure));
-    } else {
-        let (work, pages) = {
-            let exports = app.state::<Exports>();
-            let mut state = exports.state.lock().unwrap();
-            let entry = state
-                .tasks
-                .iter_mut()
-                .find(|entry| entry.task.id == id)
-                .ok_or(crate::i18n::t("导出任务已结束"))?;
-            let work = entry.work.clone().ok_or(crate::i18n::t("导出任务已结束"))?;
-            if work.committing.swap(true, Ordering::AcqRel) {
-                return Ok(());
-            }
-            if entry.task.stage != Stage::Cancelling {
-                entry.task.stage = Stage::Saving;
-            }
-            (work, entry.task.pages)
-        };
-        publish(app);
-        let result = tauri::async_runtime::spawn_blocking(move || commit(&work, pages)).await;
-        let result = match result {
-            Ok(Ok(path)) => Ok(path),
-            Ok(Err(error)) => {
-                eprintln!("Jotiva export save: {error}");
-                Err(Failure::Save)
-            }
-            Err(error) => {
-                eprintln!("Jotiva export save task: {error}");
-                Err(Failure::Save)
-            }
-        };
-        finish(app, &id, result);
-    }
-    close_renderer(app, &id);
-    Ok(())
 }
 
 #[cfg(test)]

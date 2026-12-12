@@ -14,6 +14,7 @@ const failureText = {
   render: "无法生成导出文件",
   save: "无法保存到所选位置",
   imageTooLarge: "长图尺寸过大，可改用分页图片或 PDF",
+  pandocMissing: "Word 和 LaTeX 导出需要安装 Pandoc。",
   interrupted: "导出已中断",
 } as const satisfies Record<ExportFailure, string>;
 
@@ -23,7 +24,7 @@ function active(task: ExportTask) {
 
 let entry: HTMLButtonElement | undefined;
 
-export function exportTasksButton() {
+export function exportTasksButton(placement: "above" | "below" = "above") {
   if (entry) return entry;
   const label = localized("导出任务");
   const panel = element("div", "jot-help-popover jot-export-tasks");
@@ -36,7 +37,7 @@ export function exportTasksButton() {
   trigger.classList.add("jot-export-tasks-trigger", "jot-progress-sweep");
   trigger.hidden = true;
   entry = trigger;
-  const popup = hoverPopover(trigger, panel, label, { above: true, prepare: render });
+  const popup = hoverPopover(trigger, panel, label, { placement, prepare: render });
   const rows = new Map<string, ReturnType<typeof taskRow>>();
   let tasks: ExportTask[] = [];
   let receivedUpdate = false;
@@ -88,7 +89,7 @@ function taskRow(id: string) {
     update(task: ExportTask) {
       name.textContent = task.title;
       name.title = task.title;
-      format.textContent = task.format === "pdf" ? "PDF" : t(task.format === "pages" ? "分页 PNG" : "长图 PNG");
+      format.textContent = { pdf: "PDF", pages: t("分页 PNG"), long: t("长图 PNG"), docx: "Word", latex: "LaTeX" }[task.format];
       let message = "";
       switch (task.stage) {
       case "layout": message = t("排版中"); break;
