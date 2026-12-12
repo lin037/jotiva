@@ -27,6 +27,14 @@ pnpm tauri dev
 
 `pnpm dev` starts the Vite server at `127.0.0.1:1420`. The frontend needs Tauri's window APIs, so use `pnpm tauri dev` to run the app locally. Keep `pnpm-lock.yaml` and `src-tauri/Cargo.lock` in sync when updating dependencies.
 
+On macOS, `pnpm tauri dev` runs a development executable. The system may list it separately from the installed `Jotiva.app`. Enabling login in development points the login item at the development binary. For regular use, turn it off in development and enable it in the installed app. Either build can be crowded out of the menu bar.
+
+### Develop against a local editor build
+
+With the app at `jot-md-engine/jot-desktop`, run `pnpm build:editor` at the engine root, then run `pnpm tauri dev` in `jot-desktop`. The dev server prefers the latest compiled editor, Worker and Wasm in `../packages/editor/dist/`. Rebuild the editor and restart the dev server after component changes. No publishing or dependency changes are needed.
+
+A standalone checkout, missing local artifacts or the environment variable `JOT_EDITOR=registry` selects the pinned npm package. Both `pnpm build` and `pnpm tauri build` always use the pinned package. Only local development extends Vite’s file access to the editor's `dist/` directory.
+
 ---
 
 ## Repository Map

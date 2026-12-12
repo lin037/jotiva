@@ -27,6 +27,14 @@ pnpm tauri dev
 
 `pnpm dev` 只启动 Vite，地址为 `127.0.0.1:1420`。前端依赖 Tauri 的窗口接口，本地启动应用请用 `pnpm tauri dev`。安装依赖需访问 npm、Cargo crates 与编辑器发布的依赖包；提交前请保持 `pnpm-lock.yaml` 与 `src-tauri/Cargo.lock` 同步更新。
 
+在 macOS 上，`pnpm tauri dev` 运行开发目录下的可执行文件。开发版与已安装的 `Jotiva.app` 可能在系统中分别列出。开发版中启用自动启动会将登录项指向开发程序。需要长期自启动时，请在开发版关闭该选项，再从安装版开启。菜单栏空间不足时，两个版本都可能被挤出可见区域。
+
+### 联调本地编辑器
+
+当应用位于 `jot-md-engine/jot-desktop` 时，在引擎根目录运行 `pnpm build:editor`，再进入 `jot-desktop` 执行 `pnpm tauri dev`。开发服务器优先使用 `../packages/editor/dist/` 中最近一次编译的编辑器、Worker 和 Wasm。组件源码修改后需重新编译并重启开发服务，无需发布或修改依赖版本。
+
+单独检出应用、缺少本地产物，或启动前设置环境变量 `JOT_EDITOR=registry` 时，开发服务使用锁定的 npm 包。`pnpm build` 和 `pnpm tauri build` 始终走锁定版本。只在联调时额外允许 Vite 读取组件的 `dist/` 目录。
+
 ---
 
 ## 代码目录导航
