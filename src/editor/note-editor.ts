@@ -1,3 +1,4 @@
+import { loadEditorModules } from "./modules";
 import { createTaskQueue } from "../lib/async";
 import { onDesktopEvent } from "../api/events";
 import * as api from "../api";
@@ -139,17 +140,16 @@ export class NoteEditor {
     try {
       const [
         note,
-        { MarkdownEditor, createHeadingFoldPlugin },
-        { createToolbarPlugin },
-        { createMermaidPlugin },
-        { createLazyKaTeXRenderer },
+        [
+          { MarkdownEditor, createHeadingFoldPlugin },
+          { createToolbarPlugin },
+          { createMermaidPlugin },
+          { createLazyKaTeXRenderer },
+        ],
         table,
       ] = await Promise.all([
         api.openEditorNote({ id }),
-        import("@jot-md/editor/component"),
-        import("@jot-md/editor/toolbar"),
-        import("@jot-md/editor/mermaid"),
-        import("@jot-md/editor/math/lazy"),
+        loadEditorModules(),
         documentTableOptions(id, () => editor),
       ]);
       const renderMath = createLazyKaTeXRenderer(undefined, async () => {
@@ -190,7 +190,10 @@ export class NoteEditor {
           if (primaryPressed(event) && !event.altKey && !event.shiftKey) openLink(destination);
         },
       };
+      // Older published builds still honor the history limit and ignore the optional detail policy.
+      const observability = { maxOperations: 64, detail: "summary" } as const;
       editor = new MarkdownEditor({
+        observability,
         root,
         mode,
         history,

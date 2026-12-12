@@ -1,4 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { environment } from "./desktop/environment";
+import { loadEditorModules } from "./editor/modules";
 import { bindAppearance } from "./appearance/preferences";
 import { bindFileDrop } from "./desktop/file-drop";
 import { loadLocalShortcuts } from "./desktop/shortcuts";
@@ -16,6 +18,7 @@ const label = getCurrentWindow().label;
 const quick = label === "quick" || /^quick-[1-9]\d*$/.test(label);
 const id = /^document-([1-9]\d*)$/.exec(label)?.[1];
 const exporting = label.startsWith("export-");
+if (id || (quick && environment.editOnOpen)) void loadEditorModules().catch(() => {});
 if (!exporting) {
   bindTooltips();
   bindFocusRegions();

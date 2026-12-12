@@ -228,14 +228,20 @@ pub fn is_quick(label: &str) -> bool {
 }
 
 pub fn quick(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    quick_window(app, QUICK, 0)
+    quick_window(app, QUICK, 0, false)
 }
 
-pub fn quick_window(app: &AppHandle, label: &str, id: NoteId) -> tauri::Result<WebviewWindow> {
+pub fn quick_window(
+    app: &AppHandle,
+    label: &str,
+    id: NoteId,
+    edit_on_open: bool,
+) -> tauri::Result<WebviewWindow> {
     match app.get_webview_window(label) {
         Some(window) => Ok(window),
         None => {
             let window = builder(app, label)
+                .initialization_script(format!("window.__jotPlatform.editOnOpen = {edit_on_open}"))
                 .title(crate::i18n::t("Jotiva 便签"))
                 .inner_size(384.0, 352.0)
                 .resizable(true)

@@ -234,7 +234,8 @@ pub(super) fn update(
         )
     };
     if visible {
-        let window = windows::quick_window(app, &label, id).map_err(|e| e.to_string())?;
+        let editing = matches!(&view.view, View::Edit { .. });
+        let window = windows::quick_window(app, &label, id, editing).map_err(|e| e.to_string())?;
         if window.is_always_on_top().map_err(|e| e.to_string())? != floating {
             window
                 .set_always_on_top(floating)
