@@ -50,6 +50,21 @@ def verify_table_widths(browser, url):
     settled()
     enlarged = widths()
     assert abs(enlarged[0] / sum(enlarged) - resized[0] / sum(resized)) < .002
+    # The layout preview projects an excerpt in another Worker. It must load the same
+    # document preference, including after a paper change, without editing the grid.
+    page.evaluate("testEvent('desktop:editor-action', 'export')")
+    dialog = page.get_by_role("dialog", name="导出文档")
+    columns = dialog.locator(".jot-export-preview-frame table col")
+    expect(columns).to_have_count(2)
+    for paper, width in (("A4", "210mm"), ("A3", "297mm")):
+        dialog.get_by_label("纸张大小").select_option(paper)
+        page.wait_for_function("""width => document.querySelector('.jot-export-preview-sheet')?.style.width === width &&
+            document.querySelector('.jot-export-preview-frame col')?.style.width.endsWith('%')""", arg=width)
+        shares = columns.evaluate_all("cols => cols.map(c => parseFloat(c.style.width))")
+        assert abs(sum(shares) - 100) < .01 and abs(shares[0] / 100 - resized[0] / sum(resized)) < .002, (shares, resized)
+    dialog.get_by_role("button", name="取消", exact=True).click()
+    expect(dialog).to_have_count(0)
+    assert widths() == enlarged
     divider.dblclick()
     page.wait_for_function("old => document.querySelector('.jot-table-cell').offsetWidth < old", arg=resized[0])
     automatic = widths()

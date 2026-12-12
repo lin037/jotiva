@@ -1,8 +1,13 @@
 """Verify keyboard focus and the visible source location after recreating a tab."""
+import json
+import math
+import statistics
+import time
+
 from playwright.sync_api import expect
 
 
-def check_keyboard_flow(context, base, records):
+def check_keyboard_flow(context, base, records, *, rounds=3):
     records[1]["markdown"] = "# Start\n\n" + "".join(
         f"## Heading {i}\n\n- [ ] **任务 {i}** with inline `code` and text.\n\n" for i in range(2000)
     )
@@ -42,17 +47,55 @@ def check_keyboard_flow(context, base, records):
         active(2)
         page.keyboard.press("Control+Shift+Tab")
         active(1)
+        if rounds == 3:
+            # The caret can reach the end before the last virtual line is visible.
+            for _ in range(4):
+                for direction, text in (("Down", "任务 1999"), ("Up", "Start")):
+                    page.keyboard.press("Meta+Arrow" + direction)
+                    page.wait_for_function("""text => {
+                        const bounds = document.querySelector(".cm-scroller").getBoundingClientRect();
+                        return [...document.querySelectorAll(".cm-line")].some(line => {
+                            const rect = line.getBoundingClientRect();
+                            return line.textContent.includes(text) && rect.height > 0 &&
+                                rect.top < bounds.bottom && rect.bottom > bounds.top;
+                        });
+                    }""", arg=text)
         # Leave the caret at the beginning. It must not replace the reading position.
         page.locator(".cm-scroller").evaluate("el => el.scrollTop = el.scrollHeight * 0.57")
         before = top_section()
         assert before > 0
-        for _ in range(3):
-            page.keyboard.press("Control+Tab")
-            active(2)
-            page.keyboard.press("Control+Shift+Tab")
-            active(1)
+        timings = {1: [], 2: []}
+        checkpoints = []
+        for turn in range(1, rounds + 1):
+            for shortcut, target in (("Control+Tab", 2), ("Control+Shift+Tab", 1)):
+                start = time.perf_counter()
+                page.keyboard.press(shortcut)
+                active(target)
+                timings[target].append(round((time.perf_counter() - start) * 1000, 2))
+            if rounds > 3 and turn != 1 and turn != rounds and turn % 25:
+                continue
             after = top_section()
-            print(f"Tab return: section {before} -> {after}", flush=True)
-            assert abs(after - before) <= 1, "Reopening a tab lost the visible source location"
-            assert page.evaluate("workerMetrics.peak === 1 && workerMetrics.live === 1")
+            assert abs(after - before) <= 1, (turn, before, after)
+            state = page.evaluate("""() => ({ ...workerMetrics,
+                editors: document.querySelectorAll('.cm-editor').length,
+                lines: document.querySelectorAll('.cm-line').length })""")
+            assert state["peak"] == state["live"] == state["editors"] == 1, state
+            assert 0 < state["lines"] < 2000, state
+            checkpoints.append(dict(round=turn, section=after, **state))
+            print(f"Tab return {turn}: section {before} -> {after}, {state}", flush=True)
+        # User scrolling must replace the old anchor even if the selection did not move.
+        page.locator(".cm-scroller").evaluate("el => el.scrollTop = el.scrollHeight * 0.25")
+        moved = top_section()
+        assert moved < before - 1
+        page.keyboard.press("Control+Tab")
+        active(2)
+        page.keyboard.press("Control+Shift+Tab")
+        active(1)
+        restored = top_section()
+        assert abs(restored - moved) <= 1, (moved, restored)
+        if rounds > 3:
+            def summary(samples):
+                return dict(median=statistics.median(samples), p95=sorted(samples)[math.ceil(.95 * rounds) - 1])
+            print("Tab benchmark " + json.dumps(dict(samplesMs=timings, longMs=summary(timings[1]),
+                                                       shortMs=summary(timings[2]), checks=checkpoints)), flush=True)
         page.close()

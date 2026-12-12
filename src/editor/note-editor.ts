@@ -19,6 +19,7 @@ import { diagramTheme } from "./diagram-theme";
 import { trackCharacterCount } from "./character-count";
 import { documentTableOptions } from "./table-widths";
 import { trackListMarkers } from "./list-layout";
+import { captureTabViewport, type TabSession, type TabViewport, type ViewportSnapshot } from "./tab-session";
 import { retainScrollEnd } from "./scroll-end";
 import { bindEditorShortcuts } from "./shortcuts";
 import { filingPopover } from "./filing-popover";
@@ -30,13 +31,6 @@ import "../styles/dialog.css";
 type DocumentStorage = "draft" | "archive" | "file";
 
 type DocumentId = MarkdownEditorOptions["session"]["documentId"];
-type ViewportSnapshot = ReturnType<MarkdownEditor["input"]["view"]["scrollSnapshot"]>;
-export type TabSession = Cursor & {
-  history: MarkdownEditorOptions["history"];
-  version: number;
-  snapshot: ViewportSnapshot;
-};
-
 const mermaidOptions = {
   ...adaptiveFlowcharts,
   theme: "base",
@@ -107,6 +101,7 @@ export class NoteEditor {
   #stopCount?: () => void;
   #menuActive = false;
   #menuAttached = false;
+  #restoredTab?: TabViewport;
   #pausedViewport: {
     top: number;
     snapshot: ViewportSnapshot;
@@ -143,6 +138,7 @@ export class NoteEditor {
     let editor: MarkdownEditor | undefined;
     let session: NoteEditor | undefined;
     try {
+      const opening = api.openEditorNote({ id });
       const [
         note,
         [
@@ -153,9 +149,8 @@ export class NoteEditor {
         ],
         table,
       ] = await Promise.all([
-        api.openEditorNote({ id }),
-        loadEditorModules(),
-        documentTableOptions(id, () => editor),
+        opening, loadEditorModules(),
+        opening.then(note => documentTableOptions(id, note.markdown, () => editor?.session.adapter)),
       ]);
       const renderMath = createLazyKaTeXRenderer(undefined, async () => {
         const [renderer] = await Promise.all([
@@ -195,11 +190,9 @@ export class NoteEditor {
           if (primaryPressed(event) && !event.altKey && !event.shiftKey) openLink(destination);
         },
       };
-      // Older published builds still honor the history limit and ignore the optional detail policy.
-      const observability = { maxOperations: 64, detail: "summary" } as const;
       const plainTextSource = /\.txt$/i.test(note.file ?? note.location?.path ?? "");
       editor = new MarkdownEditor({
-        observability,
+        observability: { maxOperations: 64, detail: "summary" },
         root,
         mode: mode ?? (plainTextSource ? "source" : "live-preview"),
         ...(plainTextSource ? { plainTextSource } : {}),
@@ -258,7 +251,10 @@ export class NoteEditor {
         // A fresh live view starts with source line heights. Restore the source anchor
         // across projection changes only when it belongs to this document version.
         const tab = initialFocus.cursor;
-        if (tab && tab.version === note.version) session.#pausedViewport = { top: tab.top, snapshot: tab.snapshot };
+        if (tab && tab.version === note.version) {
+          session.#pausedViewport = { top: tab.top, snapshot: tab.snapshot };
+          session.#restoredTab = { mode: tab.mode, version: tab.version, snapshot: tab.snapshot };
+        }
         session.focus(tab);
       }
       await editor.open();
@@ -770,7 +766,7 @@ export class NoteEditor {
       throw error;
     }
     if (keepTab && this.version) {
-      tab = { ...this.cursor(), history: undefined, version: this.version, snapshot: input.scrollSnapshot() };
+      tab = { ...this.cursor(), history: undefined, ...captureTabViewport(this.editor, this.version, this.#restoredTab) };
       try {
         tab.history = this.editor.captureHistory();
       } catch (error) {

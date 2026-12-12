@@ -31,7 +31,9 @@ flowchart LR
 
 **文件关联与编辑模式**。安装包通过 `tauri.conf.json` 声明文件类型。只有设置窗口可以调用 `file_associations`。macOS 和 Linux 按安装清单分组，分别用 NSWorkspace、GIO 查询系统状态，写入后回读。Windows 使用系统默认应用页。前端只提交分组内的扩展名或打开系统设置的请求，不提交应用路径。系统选择不写入资料库。
 
-各窗口在 `NoteEditor.open` 根据文件路径为 TXT 传入 `mode: "source"` 与 `plainTextSource: true`，用户明确切换的标签视图优先。语言高亮、列表续写、围栏补全和粘贴行为由编辑器组件管理。桌面端负责视图选择、保存和重新打开。当前锁定的 npm 版 `0.5.1` 只识别源码视图，升级到支持 `plainTextSource` 的组件即可启用纯文本输入规则。
+各窗口在 `NoteEditor.open` 根据文件路径为 TXT 传入 `mode: "source"` 与 `plainTextSource: true`，用户明确切换的标签视图优先。语言高亮、列表续写、围栏补全和粘贴行为由编辑器组件管理。桌面端负责视图选择、保存和重新打开。正式构建锁定 `@jot-md/editor 0.6.0`，由组件提供纯文本输入规则。
+
+**表格与标签**。桌面端在 `src/editor/table-widths.ts` 维护文档键和 IndexedDB，编辑与静态导出共用。没有竖线的正文跳过读取，仍可保存后续新增表格的宽度。列宽校验、按纸张缩放和自动列分配由组件负责。工作区通过 `src/editor/tab-session.ts` 记录滚动快照。文档修订、视图模式、源码锚点与横向位置相同时，复用纵向偏差不超过 2 CSS 像素的原快照，避免两次布局的取整误差累积。
 
 **启动与托盘**。三端在 `startup.rs` 注册 Tauri Autostart 插件。仅登录项传入 `--autostart` 且没有启动文档时，跳过 `main` 和 `quick` 预热。托盘初始化报错时仍显示工作区。Windows 和 Linux 的单实例转发识别登录参数，macOS 继续由 `Opened` 和 `Reopen` 接管文档和再次打开。托盘在 `desktop/tray.rs` 管理，复用 `menus::handle` 分派和统一退出流程。`windows::uses_taskbar` 统一区分普通窗口和辅助窗口。macOS 默认保持 Regular。仅当用户确认菜单栏图标并开启 `hideDockWhenClosed`，且原生状态项可用时，登录待命或销毁最后一个普通窗口才切换到 Accessory。打开普通窗口前恢复 Regular。macOS 适配层在检查状态时比较状态项窗口与所在屏幕右上角的可用区域，区分未注册、系统隐藏和空间不足。使用 AppKit 的 `autosaveName` 保留用户拖动的位置。左键和可选全局快捷键 `openWorkspace` 复用 `desktop::open_main`，右键保留菜单。Windows 与 Linux 创建辅助窗口时设置 `skip_taskbar`。设置窗口通过 `commands/settings.rs` 读写登录项并回读，不在 `settings.json` 镜像系统状态，也不轮询。
 

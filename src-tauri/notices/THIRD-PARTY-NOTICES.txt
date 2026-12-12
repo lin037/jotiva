@@ -1726,6 +1726,32 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
+Rust auto-launch 0.6.1 — https://static.crates.io/crates/auto-launch/auto-launch-0.6.1.crate
+
+MIT License
+
+Copyright (c) 2022 zzzgydi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------
+
 Rust autocfg 1.5.1 — https://static.crates.io/crates/autocfg/autocfg-1.5.1.crate
 
 Copyright (c) 2018 Josh Stone
@@ -2346,6 +2372,8 @@ Rust objc2-foundation 0.3.2 — https://static.crates.io/crates/objc2-foundation
 Rust objc2-io-surface 0.3.2 — https://static.crates.io/crates/objc2-io-surface/objc2-io-surface-0.3.2.crate
 Rust objc2-osa-kit 0.3.2 — https://static.crates.io/crates/objc2-osa-kit/objc2-osa-kit-0.3.2.crate
 Rust objc2-quartz-core 0.3.2 — https://static.crates.io/crates/objc2-quartz-core/objc2-quartz-core-0.3.2.crate
+Rust objc2-security 0.3.2 — https://static.crates.io/crates/objc2-security/objc2-security-0.3.2.crate
+Rust objc2-service-management 0.3.2 — https://static.crates.io/crates/objc2-service-management/objc2-service-management-0.3.2.crate
 Rust objc2-web-kit 0.3.2 — https://static.crates.io/crates/objc2-web-kit/objc2-web-kit-0.3.2.crate
 
 Copyright 2026 Mads Marquart
@@ -5330,6 +5358,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
+Rust dirs 6.0.0 — https://static.crates.io/crates/dirs/dirs-6.0.0.crate
 Rust dirs 7.0.0 — https://static.crates.io/crates/dirs/dirs-7.0.0.crate
 Rust dirs-sys 0.5.0 — https://static.crates.io/crates/dirs-sys/dirs-sys-0.5.0.crate
 
@@ -5510,6 +5539,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 ------------------------------------------------------------------------
 
+Rust dirs 6.0.0 — https://static.crates.io/crates/dirs/dirs-6.0.0.crate
 Rust dirs 7.0.0 — https://static.crates.io/crates/dirs/dirs-7.0.0.crate
 Rust dirs-sys 0.5.0 — https://static.crates.io/crates/dirs-sys/dirs-sys-0.5.0.crate
 
@@ -6266,6 +6296,7 @@ Rust tauri-codegen 2.7.6 — https://static.crates.io/crates/tauri-codegen/tauri
 Rust tauri-macros 2.7.6 — https://static.crates.io/crates/tauri-macros/tauri-macros-2.7.6.crate
 Rust tauri-nspanel 2.1.1 — https://static.crates.io/crates/tauri-nspanel/tauri-nspanel-2.1.1.crate
 Rust tauri-plugin 2.7.4 — https://static.crates.io/crates/tauri-plugin/tauri-plugin-2.7.4.crate
+Rust tauri-plugin-autostart 2.7.0 — https://static.crates.io/crates/tauri-plugin-autostart/tauri-plugin-autostart-2.7.0.crate
 Rust tauri-plugin-dialog 2.8.4 — https://static.crates.io/crates/tauri-plugin-dialog/tauri-plugin-dialog-2.8.4.crate
 Rust tauri-plugin-fs 2.7.1 — https://static.crates.io/crates/tauri-plugin-fs/tauri-plugin-fs-2.7.1.crate
 Rust tauri-plugin-global-shortcut 2.4.1 — https://static.crates.io/crates/tauri-plugin-global-shortcut/tauri-plugin-global-shortcut-2.4.1.crate
@@ -9506,6 +9537,7 @@ DEALINGS IN THE SOFTWARE.
 ------------------------------------------------------------------------
 
 Rust nix 0.28.0 — https://static.crates.io/crates/nix/nix-0.28.0.crate
+Rust nix 0.31.4 — https://static.crates.io/crates/nix/nix-0.31.4.crate
 Rust nix 0.32.0 — https://static.crates.io/crates/nix/nix-0.32.0.crate
 
 The MIT License (MIT)
@@ -10287,6 +10319,32 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
+
+------------------------------------------------------------------------
+
+Rust os_info 3.15.0 — https://static.crates.io/crates/os_info/os_info-3.15.0.crate
+
+The MIT License (MIT)
+
+Copyright (c) 2017 Stanislav Tkach
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ------------------------------------------------------------------------
 
@@ -12477,6 +12535,32 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
+Rust smappservice-rs 0.1.3 — https://static.crates.io/crates/smappservice-rs/smappservice-rs-0.1.3.crate
+
+MIT License
+
+Copyright (c) 2025 iparaskev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------
+
 Rust softbuffer 0.4.8 — https://static.crates.io/crates/softbuffer/softbuffer-0.4.8.crate
 
 Apache License
@@ -13198,6 +13282,7 @@ Rust tauri-build 2.7.6 — https://static.crates.io/crates/tauri-build/tauri-bui
 Rust tauri-codegen 2.7.6 — https://static.crates.io/crates/tauri-codegen/tauri-codegen-2.7.6.crate
 Rust tauri-macros 2.7.6 — https://static.crates.io/crates/tauri-macros/tauri-macros-2.7.6.crate
 Rust tauri-plugin 2.7.4 — https://static.crates.io/crates/tauri-plugin/tauri-plugin-2.7.4.crate
+Rust tauri-plugin-autostart 2.7.0 — https://static.crates.io/crates/tauri-plugin-autostart/tauri-plugin-autostart-2.7.0.crate
 Rust tauri-plugin-dialog 2.8.4 — https://static.crates.io/crates/tauri-plugin-dialog/tauri-plugin-dialog-2.8.4.crate
 Rust tauri-plugin-fs 2.7.1 — https://static.crates.io/crates/tauri-plugin-fs/tauri-plugin-fs-2.7.1.crate
 Rust tauri-plugin-global-shortcut 2.4.1 — https://static.crates.io/crates/tauri-plugin-global-shortcut/tauri-plugin-global-shortcut-2.4.1.crate
@@ -13258,6 +13343,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
+Rust tauri-plugin-autostart 2.7.0 — https://static.crates.io/crates/tauri-plugin-autostart/tauri-plugin-autostart-2.7.0.crate
 Rust tauri-plugin-dialog 2.8.4 — https://static.crates.io/crates/tauri-plugin-dialog/tauri-plugin-dialog-2.8.4.crate
 Rust tauri-plugin-fs 2.7.1 — https://static.crates.io/crates/tauri-plugin-fs/tauri-plugin-fs-2.7.1.crate
 Rust tauri-plugin-global-shortcut 2.4.1 — https://static.crates.io/crates/tauri-plugin-global-shortcut/tauri-plugin-global-shortcut-2.4.1.crate
@@ -15742,7 +15828,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
-npm @jot-md/editor 0.5.1
+npm @jot-md/editor 0.6.0
 npm @jot-md/editor-protocol 0.3.1
 
 MIT License

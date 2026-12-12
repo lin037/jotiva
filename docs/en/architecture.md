@@ -58,7 +58,9 @@ For large libraries, Jotiva caches record pages under `app_cache_dir()/note-reco
 
 On startup, numbered records take precedence over the external file index. After atomic writes of the next ID and index, cleanup removes only byte-identical, recognized metadata without text. Managed documents, window associations, recovery text and unknown records are retained. Individual updates compact on the next launch. Moves and trash operations first materialize affected records for rollback.
 
-The desktop host connects `surface.table.widthStorage` to IndexedDB. It loads preferences by document ID, matches section and header fingerprints and column count, and retains the 1,024 most recently adjusted tables. See the [developer guide](developer-guide.md#develop-against-a-local-editor-build) for local editor development. Release builds use the pinned npm package. Version 0.5.1 predates this width API.
+The desktop host connects `surface.table.widthStorage` to IndexedDB. It loads preferences by document ID, matches section and header fingerprints and column count, and retains the 1,024 most recently adjusted tables. See the [developer guide](developer-guide.md#develop-against-a-local-editor-build) for local editor development. Release builds use the pinned npm package `@jot-md/editor 0.6.0`.
+
+Documents without a pipe skip the width lookup and can still save widths for tables added later. During export the static renderer resolves the same keys against the snapshot, reads manual proportions without writing and scales them to the paper. Ambiguous headers and column-count mismatches use automatic layout.
 
 ---
 

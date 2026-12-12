@@ -1,11 +1,10 @@
-import type { MarkdownEditor, MarkdownEditorOptions } from "@jot-md/editor/component";
+import type { EditorDocumentAdapter } from "@jot-md/editor/adapter";
+import type { MarkdownEditorOptions } from "@jot-md/editor/component";
 import type { NoteId } from "../api";
 
 type TableOptions = NonNullable<NonNullable<MarkdownEditorOptions["surface"]>["table"]>;
-// The component owns the payload schema and validates it on load. Older
-// registry builds without widthStorage simply ignore the host adapter.
-type Preference = TableOptions extends { widthStorage?: { load(key: string): infer Result } }
-  ? NonNullable<Result> : unknown;
+type WidthStorage = NonNullable<TableOptions["widthStorage"]>;
+type Preference = NonNullable<ReturnType<WidthStorage["load"]>>;
 type Stored = { id: NoteId; key: string; preference: Preference; updated: number };
 
 const STORE = "widths";
@@ -69,8 +68,7 @@ function fingerprint(text: string) {
   return (hash >>> 0).toString(36);
 }
 
-function tableKeys(editor: MarkdownEditor) {
-  const { blocks, text } = editor.session.adapter;
+function tableKeys({ blocks, text }: EditorDocumentAdapter) {
   const keys = new Map<number, string>();
   const seen = new Map<string, number>();
   let section = "";
@@ -93,17 +91,18 @@ function tableKeys(editor: MarkdownEditor) {
   return keys;
 }
 
-export async function documentTableOptions(id: NoteId, current: () => MarkdownEditor | undefined) {
-  const records = await read(id).catch(() => []);
+export async function documentTableOptions(id: NoteId, source: string, current: () => EditorDocumentAdapter | undefined) {
+  // A pipe is required for a Markdown table. Keep the save adapter for tables added later.
+  const records = source.includes("|") ? await read(id).catch(() => []) : [];
   const values = new Map(records.map(row => [row.key, row.preference]));
   let keys: ReturnType<typeof tableKeys> | undefined;
   let version: number | undefined;
   const resolveTableKey: TableOptions["resolveTableKey"] = ({ sourceRange }) => {
-    const editor = current();
-    if (!editor) return;
-    const revision = editor.session.adapter.blocks.version;
+    const adapter = current();
+    if (!adapter) return;
+    const revision = adapter.blocks.version;
     if (!keys || revision !== version) {
-      keys = tableKeys(editor);
+      keys = tableKeys(adapter);
       version = revision;
     }
     return keys.get(sourceRange.from);

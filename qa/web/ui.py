@@ -8,7 +8,7 @@ from cases.settings import verify_associations, verify_filing_settings, verify_l
 from cases.table_widths import verify_table_widths
 from cases.workspace import verify_archive_move, verify_desktop_titlebar, verify_tree_focus, verify_workspace, verify_terminal_layout, verify_reference_panel
 from fixtures import UI_IPC
-from harness import webkit_session
+from harness import add_dist_argument, webkit_session
 
 
 if __name__ == "__main__":
@@ -24,8 +24,9 @@ if __name__ == "__main__":
     mode.add_argument("--terminal-layout", action="store_true")
     mode.add_argument("--table-widths", action="store_true")
     mode.add_argument("--archive-move", action="store_true")
+    add_dist_argument(parser)
     options = parser.parse_args()
-    with webkit_session() as (browser, url):
+    with webkit_session(options.dist) as (browser, url):
         if options.table_widths:
             verify_table_widths(browser, url)
         elif options.archive_move:

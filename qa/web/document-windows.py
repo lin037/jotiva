@@ -13,7 +13,7 @@ from cases.first_input import check_first_input, check_open_metadata, check_open
 from cases.outline import check_outline, sample_document
 from cases.export_document import EXPORT_IPC, check_export_and_gallery, export_fixture, export_sample
 from fixtures import DOCUMENT_IPC
-from harness import PROJECT, webkit_session
+from harness import add_dist_argument, webkit_session
 
 
 # Just like the native note store, all windows read the same committed revision.
@@ -74,6 +74,7 @@ def saved(page, text):
         if time.monotonic() >= deadline:
             raise AssertionError(("Expected saved text", text, "but got", records[1]))
         page.wait_for_timeout(20)
+    return records[1]["markdown"]
 
 
 def visible(page, text):
@@ -853,6 +854,7 @@ def main():
     cases = {
         "links": ("main", "Check heading anchors, website delegation and local document tab reuse"),
         "open-metadata": ("main", "A pending card read must not prevent typing in a ready workspace editor"),
+        "tab-soak": ("main", "Measure 500 keyboard tab switches, Worker lifetime and virtualized DOM size"),
         "keyboard-flow": ("main", "Keyboard focus across windows and reading position across tabs"),
         "text-file": ("main", "Open TXT in source mode, save and opt into Markdown preview"),
         "plain-text-source": ("main", "Verify plainTextSource prevents Markdown list continuation in TXT"),
@@ -874,14 +876,15 @@ def main():
         parser.add_argument(f"--{name}", action="append_const", const=name, dest="cases", help=description)
     parser.add_argument("--outline", nargs="?", const="", metavar="MARKDOWN",
                         help="Check outline alignment and scrolling with a sample or a supplied Markdown file")
+    add_dist_argument(parser)
     options = parser.parse_args()
     selected = options.cases or []
     outline_document = None
     if options.outline is not None:
         selected.append("outline")
         outline_document = Path(options.outline).read_text(encoding="utf-8") if options.outline else sample_document()
-    selected = selected or ["sync", "refocus", "text-file", "keyboard-flow", "history", "resume", "preview", "outline", "open-metadata", "open-recovery", "export"]
-    dist = PROJECT / "dist"
+    selected = selected or ["sync", "refocus", "text-file", "first-input", "keyboard-flow", "history", "resume", "preview", "outline", "open-metadata", "open-recovery", "export"]
+    dist = options.dist
     if not (dist / "index.html").is_file():
         parser.error("Run pnpm build first")
     if "history-compat" in selected and len(selected) != 1:
@@ -916,9 +919,11 @@ def run(dist, selected, cases, outline_document=None):
                 records[1]["markdown"] = outline_document if outline_document is not None else sample_document()
                 check_outline(context.new_page(), f"{base}?window=main")
             elif case == "open-metadata":
-                check_open_metadata(context.new_page(), f"{base}?window=main")
+                check_open_metadata(context.new_page(), f"{base}?window=main", saved)
             elif case == "open-recovery":
                 check_open_recovery(context, base, records)
+            elif case == "tab-soak":
+                check_keyboard_flow(context, base, records, rounds=250)
             elif case == "keyboard-flow":
                 check_keyboard_flow(context, base, records)
             elif case == "first-input":
@@ -926,7 +931,7 @@ def run(dist, selected, cases, outline_document=None):
                     f"## Section {i}\n\n- [ ] **任务 {i}** with inline `code` and text.\n\n" for i in range(4999)
                 ) + "End of launch benchmark\n\n"
                 records[1]["markdown"] = source
-                check_first_input(context.new_page(), f"{base}?window=main", source)
+                check_first_input(context.new_page(), f"{base}?window=main", source, saved)
             elif case == "sync":
                 check_document_sync(context, base)
             elif case == "refocus":

@@ -3,8 +3,14 @@ import json
 from playwright.sync_api import expect
 
 
-def check_first_input(page, url, source):
+def check_first_input(page, url, source, saved):
     page.add_init_script("""window.holdFirstOpen = true; window.firstKeys = []; window.inputFrames = {};
+      window.tableOpens = 0;
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function(name, ...args) {
+        if (name === "jot-table-layout") window.tableOpens++;
+        return open.call(this, name, ...args);
+      };
       function sample() {
         const editor = document.querySelector('.cm-content');
         const line = editor?.querySelector('.cm-line');
@@ -33,20 +39,17 @@ def check_first_input(page, url, source):
     page.wait_for_function("window.inputFrames.focus !== undefined && window.inputFrames.ready !== undefined")
     page.keyboard.press("y")
     page.keyboard.press("Meta+s")
-    page.wait_for_function("""async () => (await fixtureNote('read', {id:1})).version > 1""")
+    body = saved(page, "xy" + source)
+    assert page.evaluate("tableOpens") == 0
     keys = page.evaluate("window.firstKeys")
     assert [key["key"] for key in keys] == ["x", "y"] and all(key["trusted"] for key in keys), keys
     assert keys[0]["focused"] and not keys[0]["ready"], keys
     assert keys[1]["focused"] and keys[1]["ready"], keys
-    body = page.evaluate("async () => (await fixtureNote('read', {id:1})).markdown")
-    accepted = body == "xy" + source
-    assert accepted or body == "y" + source, "First input changed unrelated text"
     print("First input " + json.dumps({"frames": page.evaluate("inputFrames"), "keys": keys,
-                                       "firstKeySaved": accepted}), flush=True)
-    assert accepted, "The trusted key sent at the first visible heading was absent from the saved Markdown"
+                                       "firstKeySaved": body == "xy" + source}), flush=True)
 
 
-def check_open_metadata(page, url):
+def check_open_metadata(page, url, saved):
     page.add_init_script("""window.cardReads = 0;
       const gate = new Promise(done => window.releaseCard = done);
       window.beforeReadCard = id => { if (id === 1) { window.cardReads++; return gate; } };""")
@@ -58,7 +61,7 @@ def check_open_metadata(page, url):
     # A second writer committed after open_editor_note but before the initial card response.
     page.evaluate("fixtureNote('save', {id:1, version:1, markdown:'base text remote'})")
     page.evaluate("releaseCard()")
-    page.wait_for_function("async () => (await fixtureNote('read', {id:1})).markdown === 'xbase text remote'")
+    saved(page, "xbase text remote")
 
 
 def check_open_recovery(context, base, records):
