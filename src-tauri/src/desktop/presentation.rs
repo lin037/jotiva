@@ -224,6 +224,7 @@ pub fn dismiss(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn locate_from(window: &WebviewWindow, id: NoteId) -> Result<(), String> {
+    let mut previous = None;
     if let Some(own) = windows::note_id(window.label()) {
         let state = window.state::<Mutex<Desktop>>();
         let mut desktop = state.lock().unwrap();
@@ -238,6 +239,7 @@ pub fn locate_from(window: &WebviewWindow, id: NoteId) -> Result<(), String> {
             return note_windows::update(window.app_handle(), id, true, true);
         }
         if searching {
+            previous = host;
             note_windows::update(window.app_handle(), own, true, false)?;
         }
         if own == id && host.is_none() {
@@ -246,6 +248,12 @@ pub fn locate_from(window: &WebviewWindow, id: NoteId) -> Result<(), String> {
     } else if window.label() == windows::QUICK {
         let state = window.state::<Mutex<Desktop>>();
         let desktop = state.lock().unwrap();
+        if desktop.mode == Mode::Search {
+            previous = desktop
+                .search_from
+                .or(desktop.target)
+                .map(|target| target.id);
+        }
         if matches!(desktop.mode, Mode::Dock) {
             drop(desktop);
             let owner = window.library(|data| data.notes.host(id));
@@ -256,10 +264,14 @@ pub fn locate_from(window: &WebviewWindow, id: NoteId) -> Result<(), String> {
             return edit(window.app_handle(), id);
         }
     }
-    locate(window.app_handle(), id)
+    locate_from_host(window.app_handle(), id, previous)
 }
 
 pub fn locate(app: &AppHandle, id: NoteId) -> Result<(), String> {
+    locate_from_host(app, id, None)
+}
+
+fn locate_from_host(app: &AppHandle, id: NoteId, previous: Option<HostId>) -> Result<(), String> {
     {
         let state = app.state::<Mutex<Desktop>>();
         let desktop = state.lock().unwrap();
@@ -312,6 +324,7 @@ pub fn locate(app: &AppHandle, id: NoteId) -> Result<(), String> {
             host: target.id,
             pid: target.pid,
             from_pid: current.pid,
+            previous: previous.filter(|&host| host != 0 && host != owner),
             requested: Instant::now(),
         });
         drop(desktop);
@@ -319,4 +332,59 @@ pub fn locate(app: &AppHandle, id: NoteId) -> Result<(), String> {
     }
     drop(desktop);
     edit(app, id)
+}
+
+pub(super) struct Cover {
+    pub note: NoteId,
+    pub previous: HostId,
+    pub destination: HostId,
+    pub app: events::CoveringApp,
+}
+
+impl Desktop {
+    pub(super) fn covering_app(&self, id: NoteId) -> Option<events::CoveringApp> {
+        self.cover
+            .as_ref()
+            .filter(|c| c.note == id)
+            .map(|c| c.app.clone())
+    }
+}
+
+// Only the current editing window may act on a previously verified obstruction.
+// The WebView supplies neither a process ID nor a window handle.
+pub fn set_cover_hidden(window: &WebviewWindow, epoch: u64, hidden: bool) -> Result<(), String> {
+    let state = window.state::<Mutex<Desktop>>();
+    let stale = "窗口已变化，请重新搜索";
+    let (previous, destination) = {
+        let desktop = state.lock().unwrap();
+        let cover = desktop.cover.as_ref().ok_or(stale)?;
+        let editing = if let Some(id) = windows::note_id(window.label()) {
+            id == cover.note
+                && desktop.note_windows.get(&id).is_some_and(|w| {
+                    w.epoch == epoch
+                        && w.visible
+                        && w.expanded
+                        && !w.search
+                        && w.host == Some(cover.destination)
+                })
+        } else {
+            window.label() == windows::QUICK
+                && desktop.epoch == epoch
+                && desktop.mode == Mode::Edit(cover.note)
+                && desktop.target.is_some_and(|t| t.id == cover.destination)
+        };
+        if !editing || hidden == cover.app.hidden {
+            return Err(stale.into());
+        }
+        (cover.previous, cover.destination)
+    };
+    if !Native::set_cover_hidden(previous, destination, hidden) {
+        return Err(stale.into());
+    }
+    if let Some(cover) = state.lock().unwrap().cover.as_mut()
+        && (cover.previous, cover.destination) == (previous, destination)
+    {
+        cover.app.hidden = hidden;
+    }
+    Ok(())
 }

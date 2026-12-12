@@ -76,7 +76,7 @@ export type QuickView = { epoch: number } & (
   | { kind: "hidden" }
   | { kind: "dock" }
   | { kind: "summary"; note: Card; pinned: boolean }
-  | { kind: "edit"; id: NoteId; pinned: boolean; standalone: boolean; source: string | null; cursor: EditorCursor | null }
+  | { kind: "edit"; id: NoteId; cover?: { name: string; hidden: boolean }; pinned: boolean; standalone: boolean; source: string | null; cursor: EditorCursor | null }
   | { kind: "search"; host: number | null }
 );
 

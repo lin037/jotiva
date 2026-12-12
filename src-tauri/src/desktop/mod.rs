@@ -89,6 +89,7 @@ pub struct Desktop {
     before_dock: Mode,
     search_from: Option<Target>,
     pending_locate: Option<PendingLocate>,
+    cover: Option<presentation::Cover>,
     target: Option<Target>,
     // The shared panel can stay pinned to a different host.
     active_host: Option<Target>,
@@ -125,6 +126,7 @@ struct PendingLocate {
     host: HostId,
     pid: i32,
     from_pid: i32,
+    previous: Option<HostId>,
     requested: Instant,
 }
 
@@ -137,6 +139,7 @@ impl Default for Desktop {
             before_dock: Mode::Hidden,
             search_from: None,
             pending_locate: None,
+            cover: None,
             target: None,
             active_host: None,
             recent_choice: None,

@@ -1,4 +1,9 @@
 {
+  "隐藏 {app}": "Hide {app}",
+  "恢复 {app}": "Show {app}",
+  "文档被「{app}」遮挡。隐藏该应用的全部窗口": "The document is obscured by {app}. Hide all its windows",
+  "重新显示「{app}」的窗口": "Show the windows of {app} again",
+  "窗口已变化，请重新搜索": "The windows have changed. Search again.",
   "默认打开方式": "Default applications",
   "请在设置窗口管理文件关联": "Manage file associations in Settings.",
   "TXT 默认按原文编辑，可手动切换到 Markdown 预览。": "TXT opens as plain text. You can switch to Markdown preview at any time.",

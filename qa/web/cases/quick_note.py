@@ -311,3 +311,32 @@ def verify_folded_actions(browser, url):
                     assert measurement["lines"] == measurement["clamp"] == lines and min(measurement["top"], measurement["bottom"]) > 0, (platform, base, height, measurement)
         sample.close()
     context.close()
+
+
+def verify_cover_action(browser, url):
+    page = browser.new_page(viewport={"width": 360, "height": 416})
+    page.add_init_script(UI_IPC + """
+      const invoke = __TAURI_INTERNALS__.invoke;
+      window.visibilityCalls = [];
+      __TAURI_INTERNALS__.invoke = async (cmd, args) => {
+        if (cmd === 'set_cover_hidden') return visibilityCalls.push(args);
+        if (cmd === 'quick_view') return {...await invoke(cmd, args), cover:{name:'Original application', hidden:false}};
+        return invoke(cmd, args);
+      };
+    """)
+    page.goto(url + "?view=quick")
+    editor = page.locator(".cm-content")
+    expect(editor).to_be_focused()
+    action = page.locator(".quick-cover")
+    expect(action).to_have_accessible_name("文档被「Original application」遮挡。隐藏该应用的全部窗口")
+    assert page.evaluate("visibilityCalls") == []
+    assert page.locator(".quick-titlebar").evaluate("node => node.scrollWidth <= node.clientWidth")
+    action.press("Enter")
+    expect(action).to_have_accessible_name("重新显示「Original application」的窗口")
+    expect(editor).to_be_focused()
+    action.click()
+    expect(editor).to_be_focused()
+    assert page.evaluate("visibilityCalls") == [{"epoch": 1, "hidden": True}, {"epoch": 1, "hidden": False}]
+    page.evaluate("""testEvent('desktop:quick-view', {epoch:2,kind:'edit',id:1,pinned:false,source:'会议'})""")
+    expect(action).to_have_count(0)
+    page.close()

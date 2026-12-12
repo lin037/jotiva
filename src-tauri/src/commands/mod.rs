@@ -24,6 +24,7 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         terminal::close_terminal,
         quick::quick_view,
         quick::quick_presented,
+        quick::set_cover_hidden,
         workspace::initial_note,
         workspace::show_main,
         workspace::show_settings,

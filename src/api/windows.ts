@@ -13,6 +13,9 @@ export const cancelQuit = () =>
 export const closeEditorWindow = () =>
   invoke<void>("close_editor_window");
 
+export const setCoverHidden = (args: { epoch: number; hidden: boolean }) =>
+  invoke<void>("set_cover_hidden", args);
+
 export const closeQuick = (args: { epoch: number }) =>
   invoke<void>("close_quick", args);
 

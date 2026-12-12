@@ -189,6 +189,22 @@ impl HostBackend for Native {
         (target.id != 0).then_some(target)
     }
 
+    fn covering_app(previous: u64, destination: u64) -> Option<String> {
+        let raw = unsafe { super::ffi::jot_covering_app(previous, destination) };
+        if raw.is_null() {
+            return None;
+        }
+        let name = unsafe { CStr::from_ptr(raw) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { free(raw.cast()) };
+        Some(name)
+    }
+
+    fn set_cover_hidden(previous: u64, destination: u64, hidden: bool) -> bool {
+        unsafe { super::ffi::jot_set_cover_hidden(previous, destination, hidden) }
+    }
+
     fn activate(pid: i32) {
         unsafe { jot_host_activate(pid) };
     }

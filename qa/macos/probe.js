@@ -369,7 +369,7 @@ async function verifyReattach(id) {
     throw new Error("Reattaching changed the note or left it on the old window");
   }
   const { items } = await run("list_notes", { query: "plain text dropped onto the meeting", offset: 0 });
-  for (const card of items) if (card.attached) await run("detach_note", { id: card.id });
+  for (const card of items) if (card.attached) await run("remove_reference", { id: card.id });
   await record("reattached", { id, target, fileAndTextDropped: true, nativeDrag: true });
   await run("locate", { id });
 }
@@ -747,7 +747,7 @@ if (label === "quick") {
           // Timing samples can leave an earlier note on the host used later by the drag fixture.
           const warmed = await run("list_notes", {query:"latency-probe first key", offset:0});
           for (const card of warmed.items) {
-            if (card.attached && card.id !== state.id) await run("detach_note", {id:card.id});
+            if (card.attached && card.id !== state.id) await run("remove_reference", {id:card.id});
           }
           await run("show_main", { id: state.id });
           return;
@@ -785,6 +785,14 @@ if (label === "quick") {
             return view.kind === "edit" && view.id === state.id && !view.standalone;
           }, "drag preserved floating editor");
           await record("layout-ready", { id: state.id });
+          return;
+        }
+        // A native resize can give the editor focus before the geometry test
+        // finishes. Opening search here would replace the frame being measured.
+        const [workspace] = await run("workspace_roots");
+        const entries = await run("workspace_children", {path:workspace});
+        if (!entries.some(item => item.name === "layout-verified.md")) {
+          previous = undefined;
           return;
         }
         const active = document.activeElement;
@@ -913,7 +921,27 @@ if (label === "quick") {
     await waitFor(async () => (await run("quick_view")).id === remoteId && document.hasFocus() &&
       focusedEditor()?.textContent.includes("other-host-search-target"), "keyboard selected the other host's editor")
       .catch(async error => { throw Error(error + ": wanted " + remoteId + ", view " + JSON.stringify(await run("quick_view"))); });
-    await record("cross-host-opened", { id: remoteId });
+    const cover = () => document.querySelector(".quick-cover");
+    await record("cross-host-opened", { id: remoteId, covered: !!cover() });
+    if (cover()) {
+      if (!cover().textContent.includes("fixture")) throw Error("Wrong source application");
+      const [path] = await run("workspace_roots");
+      const verified = name => waitFor(async () => (await run("workspace_children", { path }))
+        .some(item => item.name === name), name);
+      async function changeVisibility(hidden) {
+        cover().click();
+        await waitFor(async () => (await run("quick_view")).cover?.hidden === hidden &&
+          cover()?.textContent.includes(hidden ? "恢复" : "隐藏") && focusedEditor(), "original app visibility")
+          .catch(async error => { throw Error(error + " " + JSON.stringify(await run("quick_view"))
+            + " " + document.activeElement?.className + " " + cover()?.outerHTML + " " + document.querySelector(".error")?.textContent); });
+      }
+      await verified("obstruction-verified.md");
+      await changeVisibility(true);
+      await record("cover-hidden", { id: remoteId });
+      await verified("document-order-verified.md");
+      await changeVisibility(false);
+      await record("cover-restored", { id: remoteId });
+    }
     // Physical Cmd+K, sent after checking WindowServer, starts the return journey.
     const back = await waitFor(() => document.querySelector(".spotlight input"));
     back.value = "after-reopen-marker";

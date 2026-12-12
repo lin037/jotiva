@@ -64,10 +64,18 @@ pub enum View {
         pinned: bool,
         standalone: bool,
         source: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cover: Option<CoveringApp>,
     },
     Search {
         host: Option<HostId>,
     },
+}
+
+#[derive(Clone, Serialize)]
+pub struct CoveringApp {
+    pub name: String,
+    pub hidden: bool,
 }
 
 #[derive(Clone, Serialize)]

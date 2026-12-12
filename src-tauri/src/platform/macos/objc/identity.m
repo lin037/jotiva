@@ -10,6 +10,28 @@ NSArray *JotSystemWindows(CGWindowListOption options) {
     return CFBridgingRelease(CGWindowListCopyWindowInfo(options | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
 }
 
+// WindowServer lists windows front to back. Do not infer a target when
+// multiple visible windows of that application share the same AX bounds.
+bool JotWindowCoveredByApp(CGRect document, pid_t target, pid_t source, NSArray *windows) {
+    if (source == target || CGRectIsEmpty(document)) return false;
+    bool overlaps = false, found = false;
+    for (NSDictionary *row in windows) {
+        pid_t pid = [row[(__bridge NSString *)kCGWindowOwnerPID] intValue];
+        if ((pid != source && pid != target) ||
+            [row[(__bridge NSString *)kCGWindowLayer] intValue] != 0 ||
+            [row[(__bridge NSString *)kCGWindowAlpha] doubleValue] <= 0) continue;
+        CGRect frame;
+        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)row[(__bridge NSString *)kCGWindowBounds], &frame)) continue;
+        if (pid == target && CGRectEqualToRect(frame, document)) {
+            if (found || !overlaps) return false; // Ambiguous target or no obstruction above it.
+            found = true;
+        } else if (!found && pid == source && CGRectIntersectsRect(frame, document)) {
+            overlaps = true;
+        }
+    }
+    return found;
+}
+
 static NSString *digest(NSString *value) {
     NSData *data = [value dataUsingEncoding:NSUTF8StringEncoding];
     unsigned char bytes[CC_SHA256_DIGEST_LENGTH];

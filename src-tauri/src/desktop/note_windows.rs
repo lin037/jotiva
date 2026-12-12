@@ -52,13 +52,20 @@ impl NoteWindow {
             || (self.host == active && !docked)
     }
 
-    pub fn view(&self, id: NoteId, notes: &Notes, from_dock: bool) -> QuickView {
+    pub fn view(
+        &self,
+        id: NoteId,
+        notes: &Notes,
+        from_dock: bool,
+        cover: Option<events::CoveringApp>,
+    ) -> QuickView {
         let view = if !self.visible {
             View::Hidden
         } else if self.search {
             View::Search { host: self.host }
         } else if self.expanded || from_dock {
             View::Edit {
+                cover,
                 id,
                 cursor: self.cursor.clone(),
                 pinned: self.pinned,
@@ -208,6 +215,7 @@ pub(super) fn update(
     let (view, floating, warm) = {
         let mut desktop = state.lock().unwrap();
         let from_dock = desktop.dock_note == Some(id);
+        let cover = desktop.covering_app(id);
         let Some(note) = desktop.note_windows.get_mut(&id) else {
             return Ok(());
         };
@@ -228,7 +236,7 @@ pub(super) fn update(
         note.visible = visible;
         note.focus = visible.then_some(focus || note.focus == Some(true));
         (
-            app.library(|data| note.view(id, &data.notes, from_dock)),
+            app.library(|data| note.view(id, &data.notes, from_dock, cover)),
             note.host.is_some() || note.pinned || note.search,
             warm,
         )

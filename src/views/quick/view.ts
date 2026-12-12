@@ -86,7 +86,7 @@ export async function mount() {
   }
 
   function showEditPane(next: NonNullable<typeof chrome>, view: Extract<QuickView, { kind: "edit" }>) {
-    next.show("edit", view.pinned, view.source ?? undefined);
+    next.show("edit", view.pinned, view.source ?? undefined, view);
     showNote(next);
     root.dataset.mode = "edit";
     editPane.removeAttribute("data-preparing");
