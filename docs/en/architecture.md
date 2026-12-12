@@ -45,6 +45,7 @@ Application state lives under Tauri's `app_data_dir()` (`~/Library/Application S
 | Path | Contents |
 | --- | --- |
 | `notes/inbox/*.md` | Plain Markdown files shown under Unfiled (created empty when you start a window note). |
+| `notes/recent-files-v1.json` | Up to 256 unassociated external files with path, ID, revision, update time and content fingerprint. After a restart, reopening an evicted file registers it again. |
 | `notes/<id>.json` | Revision, title, path, source, and a content fingerprint. Normal documents load their text from disk. A record can carry recovery text when first publication is pending or the original file is unavailable. |
 | `notes/window-bindings.json`, `notes/sources.json` | Window attachments and registered sources (`notes/closing-sources/` tracks pending unbinds across restarts). |
 | `note-layouts.json` | Per-source note positions, folded state, and original screen bounds for restoring on the current display. |
@@ -53,7 +54,11 @@ Application state lives under Tauri's `app_data_dir()` (`~/Library/Application S
 | `themes/` | Imported CSS theme files. |
 | `filing.json` | Jev filing toggle, protocol, service URL, and model name (API keys stay in the OS credential store). |
 
-For large libraries, Jotiva caches record pages under `app_cache_dir()/note-records-v1/`. Jotiva can rebuild it from the records and documents on disk. It checks registered files when loading the library and using search. Unavailable records appear under **Archive → Recovery**.
+For large libraries, Jotiva caches record pages under `app_cache_dir()/note-records-v1/`. Jotiva can rebuild it from the records and documents on disk. It checks registered files when loading the library and using search. Records remain available for synchronization when the original files become readable again.
+
+On startup, numbered records take precedence over the external file index. After atomic writes of the next ID and index, cleanup removes only byte-identical, recognized metadata without text. Managed documents, window associations, recovery text and unknown records are retained. Individual updates compact on the next launch. Moves and trash operations first materialize affected records for rollback.
+
+The desktop host connects `surface.table.widthStorage` to IndexedDB. It loads preferences by document ID, matches section and header fingerprints and column count, and retains the 1,024 most recently adjusted tables. In a combined checkout, run `pnpm build:editor` at the engine root before building the desktop app. Vite picks up the matching local editor, Worker and Wasm. Set `JOT_EDITOR=registry` to exercise the pinned standalone dependency. Published version 0.5.1 predates this width API.
 
 ---
 

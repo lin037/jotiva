@@ -57,7 +57,7 @@ In the main window, click the title-bar search field or press **`Cmd+K`** (macOS
 <details>
 <summary>Platform attachment details & macOS Accessibility troubleshooting</summary>
 
-- **macOS**: Grant **Accessibility** permission under **Settings → Window attachments** so Jotiva can identify other apps' windows. If macOS asks for permission again after an update, request it there. If Accessibility is enabled in System Settings but Jotiva still asks for permission, quit Jotiva and reopen it from Applications. If the prompt persists, re-add the current app under **System Settings → Privacy & Security → Accessibility**.
+- **macOS**: Grant **Accessibility** permission under **Settings → Note Windows** so Jotiva can identify other apps' windows. If macOS asks for permission again after an update, request it there. If Accessibility is enabled in System Settings but Jotiva still asks for permission, quit Jotiva and reopen it from Applications. If the prompt persists, re-add the current app under **System Settings → Privacy & Security → Accessibility**.
 - **Windows**: Choose a window from the list or drag a document onto the target window.
 - **Linux**: Window attachment works in EWMH-compatible X11 sessions. Native Wayland supports standalone notes. Global shortcut availability depends on your desktop session.
 
@@ -75,23 +75,42 @@ Press **`Cmd+O`** / **`Ctrl+O`** to open a local Markdown or UTF-8 `.txt` file, 
 - **Typewriter mode**: Enable it under **Settings → Editor → Editor preferences**. The caret follows your typing near the center, with extra scroll room below the last line. It works in both Live Preview and Source mode.
 - **Instant source toggle**: Press **`Cmd+/`** / **`Ctrl+/`** anytime to switch to full Markdown source, and press again to return to Live Preview.
 
+### Saving preferences
+
+The page heading indicates how changes are saved. Appearance, Editor, Note Windows and Shortcuts save automatically. Use **Save settings** for global image preferences and the AI filing form. Switching sections with unsaved changes lets you stay or discard them. Folder rules and API keys have their own confirmation steps.
+
+### Choose and import writing fonts
+
+In the editor settings, choose the writing font. Maple Mono, JetBrains Mono, Kai and Georgia use locally installed fonts with system fallbacks. **Import font…** adds a TTF or OTF to Jotiva only. Imported files persist across restarts and identical files share a single copy. Select an imported font and choose **Remove font** to delete the local copy without affecting the original file. Check that your license permits the intended use and export.
+
 ### Export PDF and images
 
-Choose **File → Export…** or use the context menu on a workspace file, archive item, or document tab. Select **PDF**, **Page images (PNG)**, or **Long image (PNG)**. The preview updates as you change the layout. The output includes the entire document.
+Choose **File → Export…** or use the context menu on a workspace file, archive item, or document tab. For PDF and paginated PNGs, choose A3, A4, A5, B4, B5, Letter or Legal, orientation, margins, and one to four columns. Use **Preview pages** to page through the full document. Saving a PDF or generating paginated PNGs reuses that pagination when the settings match. For a long PNG, adjust the layout width and output scale independently. PDF and PNG can match the editor theme or use light or dark colors. The **Academic paper** preset uses a serif typeface, wider margins, and print-friendly tables.
 
 Choose a destination after clicking **Export…**. The dialog starts in Downloads and remembers your last successful destination. PDF and long-image exports save one file. Page images are numbered inside a subfolder named after the document.
 
 Hover over or click **Exports** at the bottom of the window to check progress, cancel or retry a job, or open a completed export.
 
+### Export Word and LaTeX
+
+Install [Pandoc](https://pandoc.org/installing.html) to export Word or LaTeX from the same dialog. Headings, tables, and supported equations stay editable. Local images are embedded or included in the project. Mermaid is exported as code, and online images as links.
+
+- **Word (.docx)** uses default styles. Choose an existing `.docx` to use its paragraph, heading, and page styles.
+- **LaTeX project (ZIP)** includes `main.tex`, `body.tex`, and local images. Extract the archive and compile `main.tex` with XeLaTeX and CTeX, or include `body.tex` and the images in your own template. Use the preamble in `main.tex` to identify the required packages. The Academic paper preset adds numbered sections and adjusts margins and line spacing.
+
 ### Mouse-free navigation, tabs, and multiple windows
 - **Keyboard region switching** uses **`F6`** / **`Shift+F6`** to cycle through regions. Use `1`, `2`, or `3` with `Option` on macOS or `Alt` on Windows / Linux to focus the editor, Workspace, or Archive. Navigate and edit tables directly with `Tab`, `Enter`, and table shortcuts (see [Shortcut Reference](shortcuts.md)).
-- **Workspace sidebar**: Click **Add workspace folder…** to add codebases, blogs, or note directories. Creating a new document writes an empty file immediately and lets you type its name inline (adding a numeric suffix if the name is taken).
+- **Workspace sidebar**. Click **Add workspace folder…** or drop a folder onto **Workspace** or its file tree to add the original directory. Creating a new document writes an empty file immediately and lets you type its name inline (adding a numeric suffix if the name is taken).
 - **Outline & section folding**: Jump through long documents using the right-hand **Document outline**, or fold/unfold sections with `Control+Shift+O` / `Ctrl+Shift+O`.
 - **Mermaid flowcharts** can wrap to the document width and offer an overview for tall diagrams.
 - **Preview tabs & side-by-side windows**: Single-clicking a file in the sidebar opens it in an italic **preview tab** that gets reused as you browse. Start editing, double-click the file/tab, or choose **Keep tab** to keep it open (or disable **Preview files on single click** in **Settings → Editor**). Right-click a file or tab and select **Open in new window** to compare two documents side by side.
 
+### Table widths
+
+Drag a header divider or focus it and use the arrow keys to resize adjacent columns. Double-click a divider or press Enter to reset the table. Adjustments stay on this device and leave the Markdown untouched. Tables with duplicate headers in the same section keep adjustments only in the current view.
+
 ### Auto-save & conflict-safe merging
-Jotiva auto-saves shortly after you pause typing, or immediately when you press **`Cmd+S`** / **`Ctrl+S`**. If the same file is edited across multiple windows, non-overlapping changes merge automatically. If an external change or overlap occurs, choose **Keep a copy and reload** to save your unsaved edits into **Archive → Unfiled** before reloading the file from disk.
+Jotiva auto-saves shortly after you pause typing, or immediately when you press **`Cmd+S`** / **`Ctrl+S`**. The editor updates when another app saves or replaces an open file. Jotiva can merge edits to different parts of the document. If edits overlap, choose **Keep a copy and reload** to save your unsaved edits into **Archive → Unfiled** before reloading the file from disk.
 
 ---
 
@@ -100,7 +119,6 @@ Jotiva auto-saves shortly after you pause typing, or immediately when you press 
 Jotiva separates active project directories from incoming quick thoughts so you can write first and organize later:
 - **Workspace**: Folders you actively maintain (codebases, blogs, vaults). Removing a folder from the workspace **only removes its sidebar entry—it never deletes files on disk**. Dragging a file to another folder moves it on disk.
 - **Archive**: New quick notes start in **Archive → Unfiled**. When you are ready to organize them, move them manually from the status bar path menu or context menu (**Move to archive folder…**), or ask **AI Filing** for a folder suggestion.
-- **Recovery**: Under **Archive → Recovery**, locate a document that has moved or restore its saved text to **Unfiled** when a copy is available. **Forget record** removes the Jotiva record and its saved text.
 
 Right-click the file tree background to add a folder. Use the context menu or F2 to rename a workspace folder inline. Drop Markdown or text files from your file manager onto a workspace or archive folder, or copy the files, select the folder, and paste. Jotiva opens the copies and adds a number to duplicate filenames. Drag the divider above Window Notes to resize the file tree and notes panel. Drag the divider between **Active** and **Closed apps** to resize them. When **Closed apps** is collapsed, drag its divider up to expand it.
 

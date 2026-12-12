@@ -77,7 +77,7 @@ Quick notes, workspace tabs, and standalone document windows share the same edit
 - **Distraction-free Live Preview**: Markdown syntax reveals only inside the active block around your cursor and hides when you move away. Click directly into table cells to edit or tick checkboxes to update the file. Toggle full Markdown source anytime with `Cmd+/` or `Ctrl+/`.
 - **Complete technical writing toolkit**: Write inline and block LaTeX math, code blocks (wrapped or horizontally scrollable), theme-aware Mermaid diagrams (flowcharts, sequence diagrams, Gantt charts), collapsible headings, and a live document outline in one `.md` file.
 - **Long documents**. The editor updates the visible area first and keeps the scroll position, selection, and undo history when switching tabs. Enable typewriter mode to keep the caret near the middle while typing.
-- **Document export**. Use **File → Export…** to preview the layout and export the entire document as a PDF, paginated PNGs, or one long PNG. [Export guide](docs/en/user-guide.md#export-pdf-and-images)
+- **Document export**. Use **File → Export…** to preview actual page breaks and export a PDF, paginated PNGs, or one long PNG. With Pandoc installed, export Word and LaTeX projects as well. [Export guide](docs/en/user-guide.md#export-pdf-and-images)
 
 ### 5. Per-Folder Image Management
 
