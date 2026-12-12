@@ -797,6 +797,39 @@ def check_preview_tabs(page):
     print("Preview replacement, typing, double-click pinning and opt-out passed.")
 
 
+def check_text_file(page):
+    editor = page.locator("[data-jot-editor-mode]")
+    page.locator(".cm-content[contenteditable=true]").wait_for()
+    page.evaluate("""() => {
+      const original = window.fixtureNote;
+      window.fixtureNote = async (action, args) => {
+        const result = await original(action, args);
+        if (action === 'save' && args.markdown.endsWith("literal")) window.txtSaved = true;
+        return result;
+      };
+    }""")
+    assert editor.get_attribute("data-jot-editor-mode") == "source", editor.get_attribute("data-jot-editor-mode")
+    visible(page, records[1]["markdown"])
+    expect(page.locator(".cm-content a, .cm-content img, .cm-content .jot-table")).to_have_count(0)
+    page.locator(".cm-content").focus()
+    page.keyboard.press("Meta+ArrowDown" if page.evaluate("/Mac/.test(navigator.platform)") else "Control+End")
+    page.keyboard.press("Enter")
+    page.keyboard.type("literal")
+    expected = "# title\n\n**bold** [text](./a.md)\n\n- item\nliteral"
+    page.wait_for_function("window.txtSaved === true")
+    assert records[1]["markdown"] == expected
+    command(page, "mode.cycle")
+    expect(editor).to_have_attribute("data-jot-editor-mode", "live-preview")
+    expect(page.locator('.cm-content a[href="./a.md"]')).to_have_count(1)
+    command(page, "mode.cycle")
+    expect(editor).to_have_attribute("data-jot-editor-mode", "source")
+    visible(page, expected)
+    page.reload()
+    page.locator(".cm-content[contenteditable=true]").wait_for()
+    expect(editor).to_have_attribute("data-jot-editor-mode", "source")
+    visible(page, expected)
+
+
 def check_links(page):
     page.bring_to_front()
     primary = page.evaluate("/Mac|iPhone|iPad/.test(navigator.platform) ? 'Meta' : 'Control'")
@@ -827,6 +860,7 @@ def main():
         "links": ("main", "Check heading anchors, website delegation and local document tab reuse"),
         "open-metadata": ("main", "A pending card read must not prevent typing in a ready workspace editor"),
         "keyboard-flow": ("main", "Keyboard focus across windows and reading position across tabs"),
+        "text-file": ("main", "Open TXT literally and opt into Markdown preview"),
         "first-input": ("main", "Type at the first visible heading of a 20,000-line document and verify the saved text"),
         "open-recovery": ("main", "Recover text typed before the editor Worker fails to open"),
         "sync": ("main", "Multi-window revision sync, conflicts, document actions and tabs"),
@@ -851,7 +885,7 @@ def main():
     if options.outline is not None:
         selected.append("outline")
         outline_document = Path(options.outline).read_text(encoding="utf-8") if options.outline else sample_document()
-    selected = selected or ["sync", "refocus", "keyboard-flow", "history", "resume", "preview", "outline", "open-metadata", "open-recovery", "export"]
+    selected = selected or ["sync", "refocus", "text-file", "keyboard-flow", "history", "resume", "preview", "outline", "open-metadata", "open-recovery", "export"]
     dist = PROJECT / "dist"
     if not (dist / "index.html").is_file():
         parser.error("Run pnpm build first")
@@ -913,6 +947,8 @@ def run(dist, selected, cases, outline_document=None):
                 if case == "filing":
                     records[1]["markdown"] = ""
                     records[1]["location"] = {"folder": None, "path": "/notes/inbox/新便签.md"}
+                if case == "text-file":
+                    records[1].update(file="/work/notes.TXT", markdown="# title\n\n**bold** [text](./a.md)\n\n- item")
                 if case == "links":
                     records[1]["markdown"] = (
                         "开头\n\n[帮助](https://example.test/help) [本地文档](./2.md) "
@@ -932,6 +968,8 @@ def run(dist, selected, cases, outline_document=None):
                         check_heading_caret(page)
                     elif case == "export":
                         check_export_and_gallery(page, base)
+                    elif case == "text-file":
+                        check_text_file(page)
                     elif case == "links":
                         check_links(page)
                     elif case == "preview":

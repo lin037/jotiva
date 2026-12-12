@@ -126,7 +126,7 @@ export class NoteEditor {
   ) {}
 
   static async open(root: HTMLElement, id: NoteId, status: HTMLElement, {
-    compact = false, counter, mode = "live-preview", history, onCard, onEdit, initialFocus,
+    compact = false, counter, mode, history, onCard, onEdit, initialFocus,
   }: {
     compact?: boolean;
     counter?: HTMLElement;
@@ -197,10 +197,12 @@ export class NoteEditor {
       };
       // Older published builds still honor the history limit and ignore the optional detail policy.
       const observability = { maxOperations: 64, detail: "summary" } as const;
+      const plainTextSource = /\.txt$/i.test(note.file ?? note.location?.path ?? "");
       editor = new MarkdownEditor({
         observability,
         root,
-        mode,
+        mode: mode ?? (plainTextSource ? "source" : "live-preview"),
+        ...(plainTextSource ? { plainTextSource } : {}),
         history,
         locale: language,
         ...noteImages(id),
@@ -232,7 +234,7 @@ export class NoteEditor {
         onError: report,
       });
       editor.commands.unregister("mode.preview");
-      const refreshShortcuts = bindEditorShortcuts(editor);
+      const refreshShortcuts = bindEditorShortcuts(editor, plainTextSource);
       session = new NoteEditor(id, note.source, note.version, initial, editor, worker, status,
         note.file ? "file" : note.location?.folder != null ? "archive" : "draft", onCard, onEdit);
       if (note.filingTicket !== undefined) session.#openedFiling = { version: note.version, ticket: note.filingTicket };
