@@ -90,7 +90,7 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
     try {
       await api.saveSettings({ preferences:next });
       committed = preferences = next;
-      bindLabel(status, "text", localized("已自动保存"));
+      bindLabel(status, "text", "");
       autoSaved();
     } catch (error) {
       preferences = committed;
@@ -132,7 +132,7 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
       return record(control, id);
     }, "recording-key");
     control.id = id.startsWith("global:") ? "key-" + id.slice(7) : "key-local-" + id;
-    if (fields.length) control.id += "-" + (fields.length + 1);
+    if (inlineFeedback) control.id += "-2";
     const clear = button(localized("清除"), () => {
       showFeedback();
       return setKey(id, null);
@@ -183,7 +183,6 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
       [localized("全局快捷键"), localized("即使正在使用其他应用，也可以触发这些操作。")],
       [localized("录入"), localized("点击当前键位，然后按下新组合键。若键位与其他操作冲突，可选择是否替换。")],
     ])));
-  for (const [id, label] of globalActions) globalGroup.append(createKeyField("global:" + id, label));
   shortcuts.append(globalGroup);
   const groups = new Map<string, HTMLElement>();
   function group(title: string) {
@@ -196,18 +195,24 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
     }
     return section;
   }
-  for (const row of commands) group(row.group).append(createKeyField(row.id, row.label));
   const fixed = element("details", "settings-group");
-  shortcuts.append(fixed);
   fixed.append(disclosureSummary(localized("内置导航与系统快捷键（只读）")));
-  for (const row of fixedShortcuts) fixed.append(field(() => message(row.label), element("kbd", "settings-key", row.key)));
-  shortcuts.append(empty);
+  function showShortcuts() {
+    showShortcutFeedback();
+    if (fixed.parentElement) return;
+    for (const [id, label] of globalActions) globalGroup.append(createKeyField("global:" + id, label));
+    for (const row of commands) group(row.group).append(createKeyField(row.id, row.label));
+    for (const row of fixedShortcuts) fixed.append(field(() => message(row.label), element("kbd", "settings-key", row.key)));
+    shortcuts.append(fixed, empty);
+    filterShortcuts();
+  }
   let composing = false;
   let query = "";
   let searchChord: string | undefined;
   let fixedOpenBeforeSearch: boolean | undefined;
   function filterShortcuts() {
     let found = false;
+    if (!fixed.parentElement) return;
     for (const section of [globalGroup, ...groups.values(), fixed]) {
       const heading = section.querySelector("h2")?.textContent ?? "";
       const rows = Array.from(section.querySelectorAll<HTMLElement>(".settings-field"));
@@ -323,7 +328,7 @@ export async function mountShortcuts(page: HTMLElement, current: SettingsView, n
   page.append(shortcuts);
 
   return {
-    preferences: () => preferences, persist, createKeyField, showShortcutFeedback,
+    preferences: () => preferences, persist, createKeyField, showShortcutFeedback, showShortcuts,
     stopRecording,
   };
 }

@@ -10,7 +10,6 @@ import "./styles/index.css";
 const views = {
   main: () => import("./views/workspace/view"),
   quick: () => import("./views/quick/view"),
-  settings: () => import("./views/settings/view"),
 } as const;
 
 const label = getCurrentWindow().label;
@@ -35,6 +34,9 @@ if (exporting) {
 } else if (id) {
   void Promise.all([import("./views/document/view"), bindAppearance(), loadLocalShortcuts()])
     .then(([view]) => view.mount(Number(id))).catch(report);
+} else if (label === "settings") {
+  void Promise.all([import("./views/settings/view"), bindAppearance(), loadLocalShortcuts()])
+    .then(([view, , settings]) => view.mount(settings)).catch(report);
 } else if (quick || label in views) {
   void Promise.all([views[quick ? "quick" : label as keyof typeof views](), bindAppearance(), loadLocalShortcuts()])
     .then(([view]) => view.mount()).catch(report);

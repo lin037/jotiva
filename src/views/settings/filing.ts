@@ -79,7 +79,10 @@ export function mountFilingSettings(page: HTMLElement) {
   const draft = (): FilingState => ({enabled:allowFiling.checked, mode:displayedMode, protocol:displayedProtocol,
     profiles:{...profiles, [displayedProtocol]:connection()}});
   const isDirty = () => !!saved && JSON.stringify(draft()) !== JSON.stringify(saved);
-  const discard = () => { if (saved) displaySettings(saved); };
+  function discard() {
+    if (saved) displaySettings(saved);
+    clearFeedback();
+  }
   const test = button(localized("测试连接"), async () => {
     busy = true;
     clearFeedback();
@@ -97,7 +100,7 @@ export function mountFilingSettings(page: HTMLElement) {
     }
     finally { busy = false; syncControls(); }
   });
-  const revert = button(localized("放弃更改"), () => { discard(); clearFeedback(); });
+  const revert = button(localized("放弃更改"), discard);
   actions.append(test, saveStatus, revert, save);
   const loadNotice = element("p", "settings-detail settings-filing-warning");
   loadNotice.setAttribute("role", "alert");
@@ -184,7 +187,7 @@ export function mountFilingSettings(page: HTMLElement) {
   model.addEventListener("input", syncControls);
   allowFiling.addEventListener("change", syncControls);
   function clearFeedback() {
-    saveStatus.textContent = "";
+    bindLabel(saveStatus, "text", isDirty() ? localized("有未保存的更改") : "");
     actionError.hidden = true;
   }
   filing.addEventListener("input", clearFeedback);

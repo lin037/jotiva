@@ -97,9 +97,11 @@ export async function loadLocalShortcuts() {
       applyLocalShortcuts(payload);
     }),
   ]);
-  const {preferences} = await api.readSettings();
+  const settings = await api.readSettings();
+  const {preferences} = settings;
   if (!dockUpdated) dockShortcut = preferences.dock;
   if (!updated) applyLocalShortcuts(preferences.local ?? {});
+  return settings;
 }
 
 function chordForEvent(event: KeyboardEvent) {
