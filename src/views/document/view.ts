@@ -100,6 +100,7 @@ export async function mount(id: NoteId) {
   const palette = () => openCommandPalette({ command: id => editor?.command(id), file: () => editor?.file(),
     terminal: () => api.workspaceRequest({ action: "terminal" }) });
   bindWindowShortcuts({
+    editor: () => editor?.focus(),
     "command.palette":palette,
     main: () => api.showMain(), pin: () => pin.click(), tile: () => editor?.command("tile"),
     fileNote: () => editor?.file(), newDocument: create, save: () => editor?.save(), search: api.showFind,

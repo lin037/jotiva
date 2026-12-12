@@ -30,7 +30,12 @@ import "../styles/dialog.css";
 type DocumentStorage = "draft" | "archive" | "file";
 
 type DocumentId = MarkdownEditorOptions["session"]["documentId"];
-export type TabSession = Cursor & { history: MarkdownEditorOptions["history"] };
+type ViewportSnapshot = ReturnType<MarkdownEditor["input"]["view"]["scrollSnapshot"]>;
+export type TabSession = Cursor & {
+  history: MarkdownEditorOptions["history"];
+  version: number;
+  snapshot: ViewportSnapshot;
+};
 
 const mermaidOptions = {
   ...adaptiveFlowcharts,
@@ -104,7 +109,7 @@ export class NoteEditor {
   #menuAttached = false;
   #pausedViewport: {
     top: number;
-    snapshot: ReturnType<MarkdownEditor["input"]["view"]["scrollSnapshot"]>;
+    snapshot: ViewportSnapshot;
   } | undefined;
 
   private constructor(
@@ -129,7 +134,7 @@ export class NoteEditor {
     history?: MarkdownEditorOptions["history"];
     onCard?: (card: Card) => void;
     onEdit?: () => void;
-    initialFocus?: { cursor?: Cursor | undefined; allowed: () => boolean };
+    initialFocus?: { cursor?: TabSession | undefined; allowed: () => boolean };
   } = {}) {
     root.classList.add("jot-editor");
     root.dataset.jotContext = compact ? "quick" : "workspace";
@@ -248,7 +253,11 @@ export class NoteEditor {
       const active = root.ownerDocument.activeElement;
       if (!ready.inputPane.hidden && initialFocus?.allowed() &&
           (active === focusOrigin || active === root.ownerDocument.body)) {
-        session.focus(initialFocus.cursor);
+        // A fresh live view starts with source line heights. Restore the source anchor
+        // across projection changes only when it belongs to this document version.
+        const tab = initialFocus.cursor;
+        if (tab && tab.version === note.version) session.#pausedViewport = { top: tab.top, snapshot: tab.snapshot };
+        session.focus(tab);
       }
       await editor.open();
       ready.setLocale(language);
@@ -759,7 +768,7 @@ export class NoteEditor {
       throw error;
     }
     if (keepTab && this.version) {
-      tab = { ...this.cursor(), history: undefined };
+      tab = { ...this.cursor(), history: undefined, version: this.version, snapshot: input.scrollSnapshot() };
       try {
         tab.history = this.editor.captureHistory();
       } catch (error) {

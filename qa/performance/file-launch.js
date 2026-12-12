@@ -19,6 +19,8 @@ if (api.metadata.currentWindow.label === "main") {
       const bounds = row?.getBoundingClientRect();
       if (!frame.heading && row?.textContent.includes("Launch benchmark heading") && viewport &&
           bounds.height && bounds.bottom > viewport.top && bounds.top < viewport.bottom) frame.heading = stamp();
+      if (frame.heading && !frame.focused && editor === document.activeElement && editor.isContentEditable)
+        frame.focused = stamp();
       if (frame.heading && editor === document.activeElement && editor.closest("[data-jot-editor-ready]") &&
           document.querySelector(".workspace-location")?.dataset.fileMenuPath?.endsWith("/launch.md")) {
         frame.editable = stamp();

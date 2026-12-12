@@ -273,7 +273,7 @@ def verify_shortcut_settings(browser, url):
 
     in_app = page.locator(".settings-group").filter(has=settings.get_by_role("heading", name="应用内快捷键"))
     assert in_app.locator("[data-command]").evaluate_all("rows => rows.map(row => row.dataset.command)") == [
-        "move", "fileNote", "search", "toggleReferences", "main", "quickStatus", "pin", "returnHost", "attach", "locate", "dockWindow",
+        "move", "fileNote", "search", "toggleReferences", "main", "quickStatus", "pin", "returnHost", "attach", "locate", "editor", "dockWindow",
     ]
     status_row = in_app.locator('[data-command="quickStatus"]')
     inline_status = status_row.locator(".recording-key")

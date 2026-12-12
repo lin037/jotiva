@@ -7,6 +7,7 @@ import tempfile
 from playwright.sync_api import expect
 
 from cases.caret import check_heading_caret
+from cases.keyboard_flow import check_keyboard_flow
 from cases.first_input import check_first_input, check_open_metadata, check_open_recovery
 from cases.outline import check_outline, sample_document
 from cases.export_document import EXPORT_IPC, check_export_and_gallery, export_fixture, export_sample
@@ -825,6 +826,7 @@ def main():
     cases = {
         "links": ("main", "Check heading anchors, website delegation and local document tab reuse"),
         "open-metadata": ("main", "A pending card read must not prevent typing in a ready workspace editor"),
+        "keyboard-flow": ("main", "Keyboard focus across windows and reading position across tabs"),
         "first-input": ("main", "Type at the first visible heading of a 20,000-line document and verify the saved text"),
         "open-recovery": ("main", "Recover text typed before the editor Worker fails to open"),
         "sync": ("main", "Multi-window revision sync, conflicts, document actions and tabs"),
@@ -849,7 +851,7 @@ def main():
     if options.outline is not None:
         selected.append("outline")
         outline_document = Path(options.outline).read_text(encoding="utf-8") if options.outline else sample_document()
-    selected = selected or ["sync", "refocus", "history", "resume", "preview", "outline", "open-metadata", "open-recovery", "export"]
+    selected = selected or ["sync", "refocus", "keyboard-flow", "history", "resume", "preview", "outline", "open-metadata", "open-recovery", "export"]
     dist = PROJECT / "dist"
     if not (dist / "index.html").is_file():
         parser.error("Run pnpm build first")
@@ -888,6 +890,8 @@ def run(dist, selected, cases, outline_document=None):
                 check_open_metadata(context.new_page(), f"{base}?window=main")
             elif case == "open-recovery":
                 check_open_recovery(context, base, records)
+            elif case == "keyboard-flow":
+                check_keyboard_flow(context, base, records)
             elif case == "first-input":
                 source = "# Launch benchmark heading\n\n" + "".join(
                     f"## Section {i}\n\n- [ ] **任务 {i}** with inline `code` and text.\n\n" for i in range(4999)
