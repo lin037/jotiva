@@ -17,7 +17,7 @@ This guide covers baseline checks, the Playwright WebKit test suite, native desk
 
 The additional Word and LaTeX tests require an [official Pandoc build](https://github.com/jgm/pandoc/releases/tag/3.9.0.2). CI pins 3.9.0.2 and verifies its SHA-256. Some Linux distributions store data files separately, which makes the Word templates unavailable in the sandbox.
 
-GitHub Actions runs frontend builds, Rust checks across all three platforms, macOS WebKit integration tests, and Ubuntu X11 / Wayland smoke runs on pull requests and pushes to `main` or `verify/**`. [CI Workflow](https://github.com/lin037/jotiva/actions/workflows/ci.yml)
+GitHub Actions runs frontend builds, Rust checks across all three platforms, macOS WebKit integration tests, and Ubuntu X11 / Wayland smoke runs on pull requests and pushes to `verify/**`. [CI Workflow](https://github.com/lin037/jotiva/actions/workflows/ci.yml)
 
 ---
 
@@ -98,7 +98,7 @@ Run on an unlocked, logged-in macOS desktop and avoid touching the keyboard/mous
 
 ## 4. Signed Releases & Auto-Updater (Maintainers)
 
-1. Match the version in `package.json`, `src-tauri/Cargo.toml`, the `jot` entry in `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`. Add the release notes at `.github/release-notes/vX.Y.Z.md`. After CI passes, tag the reviewed commit on `main` as `vX.Y.Z`.
+1. Match the version in `package.json`, `src-tauri/Cargo.toml`, the `jot` entry in `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`. Add the release notes at `.github/release-notes/vX.Y.Z.md`. Include code, tests, version changes and bilingual notes in one PR from this repository. Once CI passes, merge it and tag the merge on `main` as `vX.Y.Z`. The release verifies the PR result and the tested Git tree. Missing or mismatched evidence stops publication. Merging and releasing do not repeat the full CI suite.
 2. To validate signed candidates first, set `JOTIVA_SIGNED_RELEASE=true` and run [Release packages](../../.github/workflows/release.yml) on the tag with `publish` off. Verify the source revision, `SHA256SUMS`, the platform URLs and signatures in `latest.json`, and the contents of `HelloJotiva.zip`.
 3. Test a clean install and an upgrade from the previous release with isolated data. Verify the version, saved notes and preferences after restart. Publish those exact files with the release notes, then check the public update feed. Enabling `publish` on another run builds new packages.
 

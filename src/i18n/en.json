@@ -237,6 +237,8 @@
   "已保存": "Saved",
   "新便签": "New note",
   "正在编辑": "Editing",
+  "输入法尚未结束，已取消关闭，请确认输入后重试": "Finish composing text and try closing again.",
+  "编辑器同步超时，请重试或另存副本": "Editor sync timed out. Retry or save a copy.",
   "保存失败": "Save failed",
   "另存副本并重新加载": "Keep a copy and reload",
   "打开失败，修改已保存到「未归档」": "The document could not open. Your edits were saved as a copy in Inbox.",

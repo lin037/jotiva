@@ -13,8 +13,9 @@ import time
 from ..harness import FRAME_OBSERVER, build_test_app
 
 HERE = Path(__file__).resolve().parent
+SHIFT = 1 << 17
 CMD, ALT, CTRL = (1 << 20, 1 << 19, 1 << 18)
-KEY_CODES = {'1': 18, '2': 19, '3': 20, '0': 29, 'p': 35, 'return': 36, 'n': 45, 'w': 13, 'k': 40, 'escape': 53, 'backquote': 50, 'right': 124, 'down': 125, 'tab': 48, 'o': 31, 'backslash': 42, 'slash': 44}
+KEY_CODES = {'r': 15, '1': 18, '2': 19, '3': 20, '0': 29, 'p': 35, 'return': 36, 'n': 45, 'w': 13, 'k': 40, 'escape': 53, 'backquote': 50, 'right': 124, 'down': 125, 'tab': 48, 'o': 31, 'backslash': 42, 'slash': 44}
 
 def wait(read, name, seconds=8):
     until = time.monotonic() + seconds
@@ -31,7 +32,9 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
     for path in state.glob('*.json'):
         path.unlink()
     data.mkdir()
-    (data / 'settings.json').write_text(json.dumps({'quick': 'Control+Shift+KeyU', 'search': None, 'dock': None}))
+    (data / 'settings.json').write_text(json.dumps({
+        'quick': None, 'standalone': 'Control+Shift+KeyU', 'focusNote': 'Control+Shift+KeyJ', 'search': None, 'dock': None,
+    }))
     folder = work / 'files'
     folder.mkdir(exist_ok=True)
     (folder / '01 First.md').write_text('first document')
@@ -65,8 +68,8 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
         send(name, False)
         wait(lambda: send('status') == f'status {fixture.pid} Fixture {name}', f'host {name}')
 
-    def capture():
-        assert send('s').startswith('key posted')
+    def capture(*, create=False):
+        assert send('s' if create else 'focus-note').startswith('key posted')
         wait(lambda: ui('quick').get('input') and ui('quick').get('focused'), 'editable capture')
 
     def inside(frame, screen):
@@ -82,7 +85,7 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
         assert send('type-digit') == 'posted'
         wait(lambda: '2' in ui('quick').get('text', ''), 'ordinary system keyboard input')
         assert inside(notes()[0], screens[0]), notes()
-        key('return')
+        key('r', CMD | SHIFT)
         wait(lambda: send('status') == f'status {fixture.pid} Fixture A', 'return without folding')
         assert send('screen A 1') == 'moved'
         wait(lambda: notes_on(1), 'mounted note followed host to second display')
@@ -130,7 +133,7 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
         wait(lambda: send('status') == f'status {fixture.pid} Fixture A', 'full-screen host focused')
         before = ui('quick')['text']
         previous_epoch = ui('quick')['epoch']
-        assert send('s').startswith('key posted')
+        assert send('focus-note').startswith('key posted')
         wait(lambda: ui('quick').get('epoch', -1) > previous_epoch and ui('quick').get('input') and ui('quick').get('view') == 'edit', 'full-screen hotkey delivered to editor')
         assert send('type-digit') == 'posted'
         wait(lambda: ui('quick').get('text', '').count('2') > before.count('2'), 'first digit in full-screen note')
@@ -143,7 +146,7 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
             return subprocess.check_output(['/usr/bin/osascript', '-l', 'JavaScript', str(HERE / 'spaces.js'),
                                             str(display), str(x), str(y), desktop], text=True).strip()
 
-        key('return')
+        key('r', CMD | SHIFT)
         host('A')
         assert send('click-host A') == 'clicked'
         for pinned in (False, True):
@@ -151,7 +154,7 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
                 capture()
                 key('p', CMD | ALT)
                 wait(lambda: ui('quick').get('pin') == 'true', 'pin before desktop change')
-                key('return')
+                key('r', CMD | SHIFT)
                 host('A')
             previous = switch('other')
             try:
@@ -170,9 +173,9 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
     def documents():
         key('backquote')
         wait(lambda: ui('main').get('focused') and ui('main').get('input'), 'main from quick')
-        key('3')
+        key('3', ALT)
         wait(lambda: ui('main').get('tree') == 'archive', 'archive focus')
-        key('2')
+        key('2', ALT)
         wait(lambda: ui('main').get('tree') == 'workspace', 'workspace focus')
         key('right', 0)
         wait(lambda: ui('main').get('childrenReady'), 'workspace files loaded')
@@ -180,14 +183,17 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
         wait(lambda: ui('main').get('row') == '01 First.md', 'first file focused')
         key('return', 0)
         wait(lambda: ui('main').get('input') and 'first document' in ui('main').get('text', ''), 'first file open')
-        key('2')
+        wait(lambda: ui('main').get('currentFile') == '01 First.md', 'first file selected in tree')
+        key('2', ALT)
         wait(lambda: ui('main').get('row') == '01 First.md', 'return to current file')
         key('down', 0)
         wait(lambda: ui('main').get('row') == '02 Second.md', 'second file focused')
         key('return', 0)
         wait(lambda: ui('main').get('input') and 'second document' in ui('main').get('text', ''), 'second file open')
-        key('tab', CTRL)
+        wait(lambda: ui('main').get('currentFile') == '02 Second.md', 'second file selected in tree')
+        key('tab', CTRL | SHIFT)
         wait(lambda: ui('main').get('input') and 'first document' in ui('main').get('text', ''), 'previous document')
+        wait(lambda: ui('main').get('currentFile') == '01 First.md', 'active file 01 First.md')
         key('k')
         wait(lambda: ui('main').get('search'), 'search all documents')
         key('0', 0)
@@ -195,7 +201,8 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
         wait(lambda: any(('02 Second' in item for item in ui('main').get('results', []))), 'indexed search result')
         key('return', 0)
         wait(lambda: ui('main').get('input') and 'second document' in ui('main').get('text', ''), 'open search result')
-        key('1')
+        wait(lambda: ui('main').get('currentFile') == '02 Second.md', 'active file 02 Second.md')
+        key('1', ALT)
         wait(lambda: ui('main').get('input'), 'editor focus')
         key('o', CMD | ALT)
 
@@ -204,8 +211,9 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
         wait(lambda: doc().get('input'), 'separate editable document')
         key('backquote')
         wait(lambda: ui('main').get('focused'), 'return to main')
-        key('tab', CTRL)
+        key('tab', CTRL | SHIFT)
         wait(lambda: 'first document' in ui('main').get('text', '') and ui('main').get('input'), 'different document on the left')
+        wait(lambda: ui('main').get('currentFile') == '01 First.md', 'active file 01 First.md')
         key('backslash')
         wait(lambda: doc().get('focused'), 'side by side')
         def tiled():
@@ -231,7 +239,7 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
         capture()
         key('p', CMD | ALT)
         wait(lambda: ui('quick').get('pin') == 'false', 'unpin')
-        key('return')
+        key('r', CMD | SHIFT)
         wait(lambda: send('status') == f'status {fixture.pid} Fixture A', 'return to host')
         assert ui('quick')['view'] == 'edit'
         host('B')
@@ -253,7 +261,7 @@ def exercise(case, work, binary, fixture_binary, data, space_display):
         assert 0 <= start_display < len(screens), screens
         assert send(f'screen A {start_display}') == 'moved'
         host('A')
-        capture()
+        capture(create=True)
         key('1', 0)
         wait(lambda: '1' in ui('quick').get('text', ''), 'first character')
         {'displays': displays, 'fullscreen': fullscreen_input, 'spaces': ordinary_spaces, 'documents': documents, 'capture': capture_and_pin}[case]()

@@ -2,6 +2,42 @@ import { t } from "../i18n";
 import type { MarkdownEditor } from "@jot-md/editor";
 import { range, singleTextEdit } from "@jot-md/editor/adapter";
 
+const COMPOSITION_END_MS = 1_500;
+const INPUT_SYNC_MS = 10_000;
+
+// Only bound passive waits. A late reply may finish syncing, but must never
+// resume a cancelled save or close. A disk write must run to completion.
+async function waitForEditor(ready: Promise<void>, ms: number, message: () => string) {
+  let timer = 0;
+  try {
+    await Promise.race([
+      ready,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error(message())), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function waitForInput(editor: MarkdownEditor, purpose: "sync" | "close" = "sync") {
+  const view = editor.input.view;
+  if (purpose === "close" && view.compositionStarted) {
+    const listener = new AbortController();
+    try {
+      const ended = new Promise<void>(resolve => {
+        view.contentDOM.addEventListener("compositionend", () => resolve(), { once: true, signal: listener.signal });
+        view.contentDOM.blur();
+      });
+      await waitForEditor(ended, COMPOSITION_END_MS, () => t("输入法尚未结束，已取消关闭，请确认输入后重试"));
+    } finally {
+      listener.abort();
+    }
+  }
+  await waitForEditor(editor.input.settled(), INPUT_SYNC_MS, () => t("编辑器同步超时，请重试或另存副本"));
+}
+
 /** Rebase an incoming edit onto a source which may have local, unsaved input. */
 function incomingChange(base: string, local: string, incoming: string) {
   const [remote] = singleTextEdit(base, incoming);
@@ -28,8 +64,8 @@ export async function applyIncoming(editor: MarkdownEditor, base: string, incomi
   const inputMoved = Symbol("queued input changed the source");
   const view = editor.input.view;
   for (;;) {
-    await editor.input.settled();
-    if (view.composing) return false;
+    await waitForInput(editor);
+    if (view.compositionStarted) return false;
     const before = view.state.doc;
     const current = editor.value;
     if (current === incoming) return true;

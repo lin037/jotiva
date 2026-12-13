@@ -8,8 +8,8 @@ process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 const read = (file) => readFile(file, 'utf8');
 const json = async (file) => JSON.parse(await read(file));
 const version = (await json('../node_modules/@jot-md/editor/package.json')).version;
-const release = (await json('../package.json')).dependencies['@jot-md/editor'];
-if (version !== release) throw Error('Reinstall the desktop lockfile before building the website.');
+const desktop = await json('../package.json');
+if (version !== desktop.dependencies['@jot-md/editor']) throw Error('Reinstall the desktop lockfile before building the website.');
 const date = '2026-12-12';
 const first = await json('data/first-edit-' + date + '.json');
 const tables = await json('data/static-tables-' + date + '.json');
@@ -78,7 +78,7 @@ const notices = await Promise.all(
 await writeFile('dist/licenses.txt', notices.join('\n\n'));
 for (const en of [false, true]) {
   const site = en ? 'dist/en' : 'dist';
-  await writeFile(site + '/index.html', render({ en, stats, version, icons: await read('icons.svg') }));
+  await writeFile(site + '/index.html', render({ en, stats, version, release: desktop.version, icons: await read('icons.svg') }));
   for (const portrait of [false, true]) {
     const name = 'jotiva' + (portrait ? '-portrait' : '') + (en ? '-en' : '') + '.mp4';
     const source = portrait ? '../docs/assets/films/' : 'assets/';

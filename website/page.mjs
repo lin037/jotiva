@@ -2,12 +2,11 @@ import { samples } from './samples.js';
 
 const repo = 'https://github.com/lin037/jotiva';
 const component = 'https://github.com/lin037/jot-md-engine';
-const release = '0.4.0';
 const iconsOS = ['mac', 'win', 'linux'];
 const systems = ['macOS', 'Windows', 'Linux'];
 const svg = (id) => '<svg class="icon" aria-hidden="true"><use href="#' + id + '"/></svg>';
 
-export function render({ en, icons, stats, version }) {
+export function render({ en, icons, stats, version, release }) {
   const t = (cn, english) => (en ? english : cn);
   const root = en ? '../' : './',
     lang = t('zh-CN', 'en'),

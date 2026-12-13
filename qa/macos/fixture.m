@@ -453,12 +453,13 @@ int main(int argc, char **argv) {
                         AXError pressed = click_quick_close(jot_pid);
                         printf("native close %d %.3f\n", pressed, sent);
                         fflush(stdout);
-                    } else if ([@[@"s", @"q", @"w", @"k", @"return"] containsObject:command]) {
+                    } else if ([@[@"s", @"focus-note", @"q", @"w", @"k", @"return"] containsObject:command]) {
                         bool quit = [command isEqualToString:@"q"];
                         bool close = [command isEqualToString:@"w"];
                         bool find = [command isEqualToString:@"k"];
                         bool enter = [command isEqualToString:@"return"];
-                        bool quick = [command isEqualToString:@"s"];
+                        bool focusNote = [command isEqualToString:@"focus-note"];
+                        bool quick = focusNote || [command isEqualToString:@"s"];
                         pid_t expected = quick ? getpid() : jot_pid;
                         // A nonactivating note can own the keyboard while the host remains frontmost.
                         // Deliver Quit to our test process so a focus change cannot quit another app.
@@ -469,7 +470,7 @@ int main(int argc, char **argv) {
                             return;
                         }
                         if (close) fprintf(stderr, "Before Cmd+W: %s\n", close_command(jot_pid).UTF8String);
-                        CGKeyCode code = quit ? kVK_ANSI_Q : close ? kVK_ANSI_W : find ? kVK_ANSI_K : enter ? kVK_Return : quick_key;
+                        CGKeyCode code = quit ? kVK_ANSI_Q : close ? kVK_ANSI_W : find ? kVK_ANSI_K : enter ? kVK_Return : focusNote ? kVK_ANSI_J : quick_key;
                         CGEventRef down = CGEventCreateKeyboardEvent(NULL, code, true);
                         CGEventRef up = CGEventCreateKeyboardEvent(NULL, code, false);
                         CGEventFlags mods = enter ? 0 : quick ? kCGEventFlagMaskControl | kCGEventFlagMaskShift : kCGEventFlagMaskCommand;

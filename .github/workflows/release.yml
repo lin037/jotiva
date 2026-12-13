@@ -24,6 +24,10 @@ jobs:
   version:
     name: Check version
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     outputs:
       number: ${{ steps.version.outputs.number }}
       signed: ${{ steps.version.outputs.signed }}
@@ -60,9 +64,11 @@ jobs:
                   print(f"{platform}_signed={str(sign_installer).lower()}", file=output)
           PY
 
-  ci:
-    if: github.ref_type == 'tag'
-    uses: ./.github/workflows/ci.yml
+      - name: Require successful PR checks for the exact tagged tree
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/verify-release-ci.mjs
 
   macos:
     name: macOS universal installers
@@ -172,6 +178,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-web
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+        if: github.ref_type != 'tag'
       - name: Build NSIS installer
         shell: pwsh
         env:
@@ -332,7 +339,7 @@ jobs:
     name: GitHub Release
     if: github.ref_type == 'tag' && inputs.publish
     runs-on: ubuntu-24.04
-    needs: [version, ci, collect]
+    needs: [version, collect]
     permissions:
       contents: write
     timeout-minutes: 10

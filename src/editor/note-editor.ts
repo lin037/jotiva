@@ -13,7 +13,7 @@ import { currentAppearance, onAppearanceChange } from "../appearance/preferences
 import { events, notes, type Card, type EditorCursor as Cursor, type Note, type NoteId } from "../api";
 import { commands, matchesShortcut } from "../desktop/shortcuts";
 import { button, element, report } from "../ui/dom";
-import { applyIncoming } from "./document-sync";
+import { applyIncoming, waitForInput } from "./document-sync";
 import { noteImages } from "./images";
 import { diagramTheme } from "./diagram-theme";
 import { trackCharacterCount } from "./character-count";
@@ -302,6 +302,7 @@ export class NoteEditor {
         }
       }, { signal: session.#keys.signal });
       ready.input.view.contentDOM.addEventListener("compositionend", () => {
+        if (!opened.#closing && !opened.#removed) opened.scheduleSave();
         const version = opened.#afterComposition;
         if (version !== undefined) {
           opened.#afterComposition = undefined;
@@ -432,9 +433,15 @@ export class NoteEditor {
   save(): Promise<void> {
     window.clearTimeout(this.#timer);
     const save = this.#queue.run(async () => {
-      await this.editor.input.settled();
-      if (this.#removed || this.editor.confirmedValue === this.markdown) return;
+      await waitForInput(this.editor);
+      if (this.#removed) return;
       let markdown = this.editor.confirmedValue;
+      if (markdown === this.markdown) {
+        if (this.editor.value === markdown && this.status.textContent === t("正在编辑")) {
+          bindLabel(this.status, "text", localized(this.version ? "已保存" : "新便签"));
+        }
+        return;
+      }
       this.onEdit?.();
       try {
         this.version = await notes.save(this.id, this.version, markdown);
@@ -444,7 +451,7 @@ export class NoteEditor {
         if ((await notes.card(this.id)).version <= base) throw error;
         await this.applyDisk(await notes.read(this.id));
         if (base === this.version) throw error;
-        await this.editor.input.settled();
+        await waitForInput(this.editor);
         markdown = this.editor.confirmedValue;
         if (markdown === this.markdown) return;
         this.version = await notes.save(this.id, this.version, markdown);
@@ -526,16 +533,15 @@ export class NoteEditor {
     window.clearTimeout(this.#timer);
     this.editor.setReadOnly(true);
     await this.#queue.idle();
-    await this.editor.input.settled();
     if (this.editor.value !== this.markdown) await this.preserveCopy(this.editor.value);
   }
 
   private async keepEdits() {
     this.editor.setReadOnly(true);
     try {
-      await this.editor.input.settled();
-      const draft = this.editor.confirmedValue;
+      const draft = this.editor.value;
       const copy = await this.preserveCopy(draft);
+      await waitForInput(this.editor);
       let disk;
       try {
         disk = await notes.read(this.id);
@@ -549,7 +555,7 @@ export class NoteEditor {
       this.version = disk.version;
       this.markdown = normalizeInsertedText(disk.markdown);
       this.editor.setValue(this.markdown);
-      await this.editor.input.settled();
+      await waitForInput(this.editor);
       window.clearTimeout(this.#timer);
       bindLabel(this.status, "text", localized("修改副本已保存到「未归档」"));
     } finally {
@@ -697,7 +703,7 @@ export class NoteEditor {
   }
 
   async exportSnapshot() {
-    const [card] = await Promise.all([notes.card(this.id), this.editor.input.settled()]);
+    const [card] = await Promise.all([notes.card(this.id), waitForInput(this.editor)]);
     this.#keys.signal.throwIfAborted();
     return { noteId: this.id, source: this.editor.confirmedValue, title: card.title };
   }
@@ -744,27 +750,25 @@ export class NoteEditor {
     return this.editor.invalidateLayout();
   }
 
-  async close(keepTab = false): Promise<TabSession | undefined> {
-    const input = this.editor.input.view;
-    if (input.compositionStarted) {
-      const committed = new Promise<void>(resolve => {
-        input.contentDOM.addEventListener("compositionend", () => resolve(), { once: true });
-      });
-      input.contentDOM.blur();
-      await committed;
-    }
-    this.#closing = true;
-    let tab: TabSession | undefined;
+  async saveForClose() {
     try {
-      // A composition can send its last input just after compositionend.
-      await this.editor.input.settled();
-      this.editor.setReadOnly(true);
+      await waitForInput(this.editor, "close");
+      if (this.#closing) this.editor.setReadOnly(true);
       await this.save();
+      if (!this.#removed && (this.editor.input.view.compositionStarted || this.editor.value !== this.markdown)) {
+        throw new Error(t("有内容尚未同步完成，请先另存副本再重新加载"));
+      }
     } catch (error) {
+      if (!this.#removed) { this.editor.setReadOnly(false); this.showRecovery(); }
       this.#closing = false;
-      if (!this.#removed) this.editor.setReadOnly(false);
       throw error;
     }
+  }
+
+  async close(keepTab = false): Promise<TabSession | undefined> {
+    this.#closing = true;
+    await this.saveForClose();
+    let tab: TabSession | undefined;
     if (keepTab && this.version) {
       tab = { ...this.cursor(), history: undefined, ...captureTabViewport(this.editor, this.version, this.#restoredTab) };
       try {
