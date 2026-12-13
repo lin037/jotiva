@@ -28,7 +28,7 @@ The browser’s platform hints determine the initial shortcuts and installer lis
 
 ## Downloads, media and benchmarks
 
-Both pages link to [Jotiva v0.4.0](https://github.com/lin037/jotiva/releases/tag/v0.4.0). When updating the release in `page.mjs`, check all six installer links on both pages against the published assets. The README cover opens the [landscape player](https://lin037.github.io/jotiva/en/watch/). The [portrait player](https://lin037.github.io/jotiva/en/watch/portrait/) uses the same language. Both are static pages with native video controls. Link to the player pages, as GitHub may serve `?raw=1` links as binary downloads.
+Both pages read the desktop version from the root `package.json`. Deployment waits for that version to become the [latest GitHub release](https://github.com/lin037/jotiva/releases/latest) so the links point to published files. Check all six installer links on both pages against the release assets. The README cover opens the [landscape player](https://lin037.github.io/jotiva/en/watch/). The [portrait player](https://lin037.github.io/jotiva/en/watch/portrait/) uses the same language. Both are static pages with native video controls. Link to the player pages, as GitHub may serve `?raw=1` links as binary downloads.
 
 The build copies the two landscape films from `website/assets/` and the two portrait films from `docs/assets/films/`. Each page loads only the selected film. All four films use fictional book swap materials. The background is a compressed copy of `晨曦雪山映湖光.png`.
 

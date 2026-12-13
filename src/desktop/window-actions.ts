@@ -14,8 +14,8 @@ export function saveBeforeClose(confirm: () => Promise<void>) {
       await finishDocumentNames();
       await confirm();
     } catch (error) {
-      await api.cancelQuit();
       report(error);
+      void api.cancelQuit().catch(report);
     } finally {
       root.inert = false;
       closing = false;

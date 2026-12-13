@@ -250,7 +250,7 @@ export async function mount() {
     saveBeforeClose(async () => {
       await queue.idle();
       const epoch = presented >= 0 ? presented : (await api.quickView()).epoch;
-      await editor?.save();
+      await editor?.saveForClose();
       // Closing search restores a view inside this same window. It must be
       // focusable when the native close response delivers that view.
       if (root.dataset.mode === "search" || root.dataset.mode === "dock") root.inert = false;

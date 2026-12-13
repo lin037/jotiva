@@ -1,7 +1,7 @@
 from playwright.sync_api import expect
 
 
-PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a61sAAAAASUVORK5CYII="
+PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
 
 
 def export_sample():
@@ -128,10 +128,15 @@ def check_export_and_gallery(page, base):
     first = page.get_by_alt_text("First image", exact=True)
     first.scroll_into_view_if_needed()
     assert first.evaluate("image => image.decode().then(() => image.naturalWidth === 1)")
-    first.hover()
+    # The preview button covers this 1px image as soon as the pointer enters.
+    box = first.bounding_box()
+    assert box and box["width"] > 0 and box["height"] > 0
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.locator(".jot-image-preview-trigger:visible").click()
     gallery = page.locator(".jot-image-preview[open]")
     expect(gallery.get_by_alt_text("First image")).to_be_visible()
+    # The thumbnail can render before the Worker returns the gallery list.
+    expect(gallery.get_by_role("button", name="下一张")).to_be_enabled()
     page.keyboard.press("ArrowRight")
     expect(gallery.get_by_alt_text("Second image")).to_be_visible()
     page.keyboard.press("Escape")

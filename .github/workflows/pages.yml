@@ -2,6 +2,9 @@ name: Publish Jotiva website
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: [Release packages]
+    types: [completed]
   push:
     branches: [main]
     paths:
@@ -20,8 +23,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  published:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v')))
+    runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.version.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" == "v$version" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Keep the existing download links until v$version is published."
+          fi
+
   build:
-    if: github.ref == 'refs/heads/main'
+    needs: published
+    if: needs.published.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

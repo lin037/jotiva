@@ -8,6 +8,11 @@ window.Worker = class extends Worker {
   }
   terminate() { --workerMetrics.live; super.terminate(); }
   postMessage(message, ...args) {
+    if (window.holdEdit && message.body?.transaction) {
+      window.holdEdit = false;
+      window.releaseEdit = () => super.postMessage(message, ...args);
+      return;
+    }
     if (window.holdFirstOpen && message.body?.type === "open-document") {
       window.holdFirstOpen = false;
       window.releaseFirstOpen = () => super.postMessage(message, ...args);
@@ -62,7 +67,8 @@ window.__TAURI_INTERNALS__ = {
       case "plugin:window|set_title": return;
       case "plugin:window|close": notify("tauri://close-requested"); return;
       case "live_terminals": return 0;
-      case "close_editor_window": window.wasClosed = true; return;
+      case "cancel_quit": window.quitCancelled = true; return;
+      case "close_quick": case "close_editor_window": window.wasClosed = true; return;
       case "document_menu": window.menu = args; return;
       case "workspace_tab_menu": window.multipleTabs = args.multiple; return;
       case "read_settings": return {preferences:{quick:"Control+Shift+Space",search:null,dock:null,local:{}}};

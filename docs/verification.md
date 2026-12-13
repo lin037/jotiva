@@ -17,7 +17,7 @@
 
 Word 和 LaTeX 的补充测试需要 [Pandoc 官方发行版](https://github.com/jgm/pandoc/releases/tag/3.9.0.2)。CI 固定使用 3.9.0.2 并校验 SHA-256。部分 Linux 发行版将数据文件单独存放，沙箱内无法读取 Word 模板。
 
-GitHub Actions 会在推送到 `main` 或 `verify/**` 分支、触发 Pull Request 时自动运行前端构建、三端 Rust 检查、macOS WebKit 集成测试以及 Ubuntu X11／Wayland 桌面回放。[查看 CI 工作流](https://github.com/lin037/jotiva/actions/workflows/ci.yml)
+GitHub Actions 会在 Pull Request 和推送到 `verify/**` 分支时自动运行前端构建、三端 Rust 检查、macOS WebKit 集成测试以及 Ubuntu X11／Wayland 桌面回放。[查看 CI 工作流](https://github.com/lin037/jotiva/actions/workflows/ci.yml)
 
 ---
 
@@ -98,7 +98,7 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
 
 ## 4. 正式发布、签名与自动更新（维护者）
 
-1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 中的 `jot` 和 `src-tauri/tauri.conf.json` 的版本号，发布说明放在 `.github/release-notes/vX.Y.Z.md`。CI 通过后，在 `main` 上给已审核的提交打标签 `vX.Y.Z`。
+1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 中的 `jot` 和 `src-tauri/tauri.conf.json` 的版本号，发布说明放在 `.github/release-notes/vX.Y.Z.md`。在同仓库的一个 PR 中提交代码、测试、版本号和双语说明。完整 CI 通过后合入 `main`，给合并提交打标签 `vX.Y.Z`。发布工作流核对该 PR 的 CI 结果和已测试的 Git 文件树，证据缺失或不匹配时停止。合并和发版不会重复跑完整 CI。
 2. 如需先验收签名包，将 `JOTIVA_SIGNED_RELEASE` 设为 `true`，对该标签运行 [Release packages](../.github/workflows/release.yml)，关闭 `publish`。核对源码提交、`SHA256SUMS`、`latest.json` 中各平台的下载地址和签名，以及 `HelloJotiva.zip` 中的示例与配图。
 3. 用隔离数据验证全新安装和从上一版升级，重启后核对版本、笔记和偏好设置。将同一批验收过的文件和发布说明上传到 GitHub Release，再检查公开更新渠道。重新勾选 `publish` 运行工作流会重新构建安装包。
 

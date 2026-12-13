@@ -28,7 +28,7 @@ python3 -m http.server 5180 --bind 127.0.0.1 --directory website/dist
 
 ## 下载、视频与性能数据
 
-两个页面均链接到 [Jotiva v0.4.0](https://github.com/lin037/jotiva/releases/tag/v0.4.0)。修改 `page.mjs` 中的版本号时，请对照已发布的文件，核对两种语言下的六个安装包链接。
+中英文页面从根目录 `package.json` 读取桌面版本号。只有该版本成为 [GitHub 最新发布版](https://github.com/lin037/jotiva/releases/latest) 后才会部署，避免下载链接提前生效。每次发布请对照实际文件核对两种语言下的六个安装包链接。
 
 README 封面打开[横屏播放页](https://lin037.github.io/jotiva/watch/)，也可以单独打开[竖屏播放页](https://lin037.github.io/jotiva/watch/portrait/)。两个页面均使用浏览器原生视频控件。请保留播放页链接，GitHub 的 `?raw=1` 文件链接可能触发下载。
 

@@ -31,6 +31,7 @@ function report() {
     search: active?.type === "search",
     tree: tree && (active.closest(".archive-tree") ? "archive" : "workspace"),
     childrenReady: !!document.querySelector(".workspace-files [data-file]"),
+    currentFile: document.querySelector('.workspace-files [data-file][aria-current="true"]')?.textContent,
     row: active?.closest(".library-tree button")?.textContent,
     tab: document.querySelector('[role=tab][aria-selected=true]')?.textContent,
     results: [...document.querySelectorAll("[role=option]")].map(row => row.textContent),

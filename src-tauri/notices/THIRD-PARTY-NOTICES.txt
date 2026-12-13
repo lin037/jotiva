@@ -15828,7 +15828,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
-npm @jot-md/editor 0.6.0
+npm @jot-md/editor 0.6.1
 npm @jot-md/editor-protocol 0.3.1
 
 MIT License

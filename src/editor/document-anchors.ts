@@ -1,4 +1,5 @@
 import type { MarkdownEditor } from "@jot-md/editor";
+import { waitForInput } from "./document-sync";
 
 function headingSlug(label: string): string {
   return label.trim().toLowerCase()
@@ -29,7 +30,7 @@ export async function revealDocumentAnchor(editor: MarkdownEditor, fragment: str
   let target: string;
   try { target = decodeURIComponent(fragment.slice(1)); }
   catch { return false; }
-  await editor.input.settled();
+  await waitForInput(editor);
   if (signal.aborted) return true;
   if (target && !await waitForOutline(editor, signal)) return signal.aborted;
 

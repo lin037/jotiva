@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 
 from cases.caret import check_heading_caret
 from cases.keyboard_flow import check_keyboard_flow
+from cases.composition import check_composition
 from cases.first_input import check_first_input, check_open_metadata, check_open_recovery
 from cases.outline import check_outline, sample_document
 from cases.export_document import EXPORT_IPC, check_export_and_gallery, export_fixture, export_sample
@@ -864,6 +865,7 @@ def main():
         "refocus": ("main", "Reload external changes on focus and preserve conflicting edits"),
         "preview": ("main", "Preview tab replacement, pinning and opt-out"),
         "history": ("main", "Tab undo/redo and history reset after an external edit"),
+        "composition": ("main", "IME cancellation, close retries in all window types and a stalled Worker"),
         "resume": ("quick", "Quick note resume, folded editor retention and stale frames"),
         "capacity": ("main", "Many tabs and scroll stability in a long document"),
         "filing": ("main", "Filing triggers and manual retry with mocked IPC"),
@@ -883,7 +885,7 @@ def main():
     if options.outline is not None:
         selected.append("outline")
         outline_document = Path(options.outline).read_text(encoding="utf-8") if options.outline else sample_document()
-    selected = selected or ["sync", "refocus", "text-file", "first-input", "keyboard-flow", "history", "resume", "preview", "outline", "open-metadata", "open-recovery", "export"]
+    selected = selected or ["sync", "refocus", "text-file", "first-input", "keyboard-flow", "history", "composition", "resume", "preview", "outline", "open-metadata", "open-recovery", "export"]
     dist = options.dist
     if not (dist / "index.html").is_file():
         parser.error("Run pnpm build first")
@@ -934,6 +936,8 @@ def run(dist, selected, cases, outline_document=None):
                 check_first_input(context.new_page(), f"{base}?window=main", source, saved)
             elif case == "sync":
                 check_document_sync(context, base)
+            elif case == "composition":
+                check_composition(context, base, records, saved)
             elif case == "refocus":
                 check_document_refocus(context, base)
             else:
